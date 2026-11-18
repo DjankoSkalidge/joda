@@ -35,11 +35,14 @@ class Pool:
         labels: list[str],
         annotations: dict[str, list[Box]],
         lost: set[str],
+        checked: dict[str, list[str]] | None = None,
     ):
         self.folder = folder
         self.labels = labels
         self._annotations = annotations
         self._lost = lost
+        # Checked Labels per annotated image; missing means the whole Label set.
+        self._checked = {name: list((checked or {}).get(name, labels)) for name in annotations}
 
     @property
     def metadata_path(self) -> Path:
@@ -58,14 +61,23 @@ class Pool:
                     "pass the Label set with --labels on the first run"
                 )
             return cls(folder, list(labels), {}, set())
-        stored_labels, annotations, lost = _parse_metadata(path)
-        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost)
+        stored_labels, annotations, lost, checked = _parse_metadata(path)
+        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost, checked)
 
     @classmethod
-    def create(cls, folder: Path, labels: list[str], annotations: dict[str, list[Box]]) -> Pool:
-        """Write a new Metadata file in `folder` in one go."""
+    def create(
+        cls,
+        folder: Path,
+        labels: list[str],
+        annotations: dict[str, list[Box]],
+        checked: dict[str, list[str]] | None = None,
+    ) -> Pool:
+        """Write a new Metadata file in `folder` in one go.
+
+        `checked` gives Checked Labels per image; an image not in it is checked for all Labels.
+        """
         _check_labels(labels)
-        pool = cls(folder, list(labels), dict(annotations), set())
+        pool = cls(folder, list(labels), dict(annotations), set(), checked)
         pool._write()
         return pool
 
@@ -87,7 +99,7 @@ class Pool:
         return [
             name
             for name in images
-            if name not in self._annotations and name not in self._lost
+            if (name not in self._annotations and name not in self._lost) or self.is_incomplete(name)
         ]
 
     def missing_images(self) -> list[str]:
@@ -99,18 +111,31 @@ class Pool:
         boxes = self._annotations.get(name)
         return None if boxes is None else list(boxes)
 
+    def checked_labels(self, name: str) -> list[str] | None:
+        """The Labels `name`'s Annotation was checked for, in Label set order; None if unannotated."""
+        if name not in self._annotations:
+            return None
+        return [label for label in self.labels if label in self._checked[name]]
+
+    def is_incomplete(self, name: str) -> bool:
+        """Annotated, but not yet checked for every Label in the Label set."""
+        checked = self.checked_labels(name)
+        return checked is not None and len(checked) < len(self.labels)
+
     def is_lost(self, name: str) -> bool:
         return name in self._lost
 
     def save_annotation(self, name: str, boxes: list[Box]) -> None:
-        """Record `name`'s Annotation, recovering it if it was Lost."""
+        """Record `name`'s Annotation, checked for the whole Label set; recovers a Lost image."""
         self._lost.discard(name)
         self._annotations[name] = list(boxes)
+        self._checked[name] = list(self.labels)
         self._write()
 
     def lose(self, name: str) -> None:
         """Mark `name` as a Lost image, discarding any Annotation."""
         self._annotations.pop(name, None)
+        self._checked.pop(name, None)
         self._lost.add(name)
         self._write()
 
@@ -119,7 +144,10 @@ class Pool:
             "version": FORMAT_VERSION,
             "labels": self.labels,
             "annotations": {
-                name: [asdict(box) for box in boxes]
+                name: {
+                    "checked": self.checked_labels(name),
+                    "boxes": [asdict(box) for box in boxes],
+                }
                 for name, boxes in sorted(self._annotations.items())
             },
             "lost": sorted(self._lost),
@@ -158,7 +186,9 @@ def _merge_labels(stored: list[str], given: list[str] | None) -> list[str]:
     return list(stored) + [label for label in given if label not in stored]
 
 
-def _parse_metadata(path: Path) -> tuple[list[str], dict[str, list[Box]], set[str]]:
+def _parse_metadata(
+    path: Path,
+) -> tuple[list[str], dict[str, list[Box]], set[str], dict[str, list[str]]]:
     """Read and validate the Metadata file; never modifies it."""
 
     def damaged(reason: str) -> JdasError:
@@ -190,9 +220,16 @@ def _parse_metadata(path: Path) -> tuple[list[str], dict[str, list[Box]], set[st
         raise damaged("'annotations' must be an object")
 
     annotations: dict[str, list[Box]] = {}
-    for name, boxes in data["annotations"].items():
+    checked: dict[str, list[str]] = {}
+    for name, record in data["annotations"].items():
+        if not isinstance(record, dict) or not {"checked", "boxes"} <= record.keys():
+            raise damaged(f"annotation of {name} must be an object with 'checked' and 'boxes'")
+        boxes, checked_labels = record["boxes"], record["checked"]
         if not isinstance(boxes, list):
-            raise damaged(f"annotation of {name} is not a list")
+            raise damaged(f"boxes of {name} are not a list")
+        if not isinstance(checked_labels, list) or not all(x in labels for x in checked_labels):
+            raise damaged(f"'checked' of {name} must list Labels from the Label set")
+        checked[name] = list(checked_labels)
         annotations[name] = []
         for raw in boxes:
             try:
@@ -212,4 +249,4 @@ def _parse_metadata(path: Path) -> tuple[list[str], dict[str, list[Box]], set[st
     both = sorted(set(lost) & annotations.keys())
     if both:
         raise damaged(f"images both annotated and lost: {', '.join(both)}")
-    return list(labels), annotations, set(lost)
+    return list(labels), annotations, set(lost), checked

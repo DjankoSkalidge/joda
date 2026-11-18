@@ -164,3 +164,37 @@ def test_skip_leaves_a_rotated_image_file_untouched(tmp_path):
     session.skip()
 
     assert (tmp_path / "a.jpg").read_bytes() == before
+
+
+def test_incomplete_image_shows_its_boxes_and_preselects_the_first_unchecked_label(tmp_path):
+    for name in ["a.jpg", "b.jpg"]:
+        make_image(tmp_path, name)
+    cat = Box("cat", 0.5, 0.5, 0.2, 0.2)
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [cat])
+    pool = Pool.open(tmp_path, labels=["cat", "dog", "bird"])
+
+    session = AnnotationSession(pool, pool.queue())
+
+    assert session.image_name == "a.jpg"
+    assert session.boxes == [cat]
+    assert session.still_to_check == ["dog", "bird"]
+    assert session.label == "dog"
+
+
+def test_unannotated_image_has_nothing_listed_still_to_check(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+    assert session.still_to_check == []
+
+
+def test_save_next_on_an_incomplete_image_completes_it(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
+    pool = Pool.open(tmp_path, labels=["cat", "dog"])
+    session = AnnotationSession(pool, pool.queue())
+
+    session.add_box(0.1, 0.1, 0.3, 0.3)  # a dog, with "dog" preselected
+    session.save_next()
+
+    reopened = Pool.open(tmp_path)
+    assert reopened.annotation("a.jpg") == [Box("dog", 0.2, 0.2, 0.2, 0.2)]
+    assert reopened.queue() == []

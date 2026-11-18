@@ -68,13 +68,13 @@ def plan_training_set(
 
     total = len(names)
     negative = {n for n in names if not pool.annotation(n)}
+    with_boxes = [g for g in groups if not set(g) <= negative]
+    negative_only = [g for g in groups if set(g) <= negative]
+
     # Share out groups with Boxes and Negative-only groups separately, so that
     # leaving out surplus Negative samples later shrinks every Split alike.
     splits: dict[str, list[str]] = {s: [] for s in SPLITS}
-    for kind in (
-        [g for g in groups if not set(g) <= negative],
-        [g for g in groups if set(g) <= negative],
-    ):
+    for kind in (with_boxes, negative_only):
         for split, members in _assign(kind, val, test).items():
             splits[split].extend(members)
 
@@ -94,16 +94,19 @@ def plan_training_set(
 
 def _usable_images(pool: Pool, warnings: list[str]) -> list[str]:
     """Annotated images present in the folder, at most one per file stem."""
-    unannotated = len(pool.queue())
+    unannotated = sum(1 for n in pool.images() if pool.annotation(n) is None and not pool.is_lost(n))
     if unannotated:
         warnings.append(f"{unannotated} Unannotated images are left out")
+    incomplete = sum(1 for n in pool.images() if pool.is_incomplete(n))
+    if incomplete:
+        warnings.append(f"{incomplete} Incomplete images (not checked for every Label) are left out")
     gone = [n for n in pool.missing_images() if pool.annotation(n) is not None]
     if gone:
         warnings.append(f"annotated but no longer in the folder, left out: {', '.join(gone)}")
 
     kept: dict[str, str] = {}  # stem -> image; label files are named by stem
     for name in pool.images():  # sorted, so the first in filename order wins
-        if pool.annotation(name) is None:
+        if pool.annotation(name) is None or pool.is_incomplete(name):
             continue
         stem = Path(name).stem
         if stem in kept:

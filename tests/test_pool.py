@@ -125,12 +125,14 @@ def test_duplicate_or_blank_labels_are_rejected(tmp_path):
         "[]",
         '{"version": 1, "labels": ["cat"]}',
         '{"version": 99, "labels": ["cat"], "annotations": {}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": [{"label": "cat"}]}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "lost": ["a.jpg"]}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}, "lost": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}, "lost": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": ["a.jpg"]}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "lost": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "lost": []}',
     ],
     ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
-         "unknown-label", "annotated-and-lost"],
+         "unknown-label", "annotated-and-lost", "old-layout", "unknown-checked-label"],
 )
 def test_damaged_metadata_is_refused_and_left_untouched(tmp_path, content):
     path = tmp_path / "jdas_metadata.json"
@@ -189,8 +191,11 @@ def test_metadata_file_layout(tmp_path):
         "version": 1,
         "labels": ["cat", "dog"],
         "annotations": {
-            "a.jpg": [],
-            "b.jpg": [{"label": "dog", "cx": 0.5, "cy": 0.25, "w": 0.2, "h": 0.1}],
+            "a.jpg": {"checked": ["cat", "dog"], "boxes": []},
+            "b.jpg": {
+                "checked": ["cat", "dog"],
+                "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.25, "w": 0.2, "h": 0.1}],
+            },
         },
         "lost": ["c.jpg"],
     }
@@ -211,3 +216,37 @@ def test_metadata_written_before_the_rename_to_lost_is_still_read(tmp_path):
     data = json.loads((tmp_path / "jdas_metadata.json").read_text())
     assert data["lost"] == ["a.jpg"]
     assert "excluded" not in data
+
+
+def test_saved_annotation_is_checked_for_the_whole_label_set(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    Pool.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
+
+    reopened = Pool.open(tmp_path)
+    assert reopened.checked_labels("a.jpg") == ["cat", "dog"]
+    assert not reopened.is_incomplete("a.jpg")
+
+
+def test_adding_a_label_makes_annotated_images_incomplete_and_queues_them_in_filename_order(tmp_path):
+    for name in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]:
+        make_image(tmp_path, name)
+    pool = Pool.open(tmp_path, labels=["cat"])
+    pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
+    pool.save_annotation("c.jpg", [])  # a Negative sample was only checked for cat
+    pool.lose("d.jpg")
+
+    widened = Pool.open(tmp_path, labels=["cat", "dog"])
+
+    assert widened.is_incomplete("a.jpg") and widened.is_incomplete("c.jpg")
+    assert widened.checked_labels("c.jpg") == ["cat"]
+    assert widened.queue() == ["a.jpg", "b.jpg", "c.jpg"]  # b is Unannotated, d is Lost
+
+
+def test_saving_an_incomplete_image_completes_it(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
+    widened = Pool.open(tmp_path, labels=["cat", "dog"])
+
+    widened.save_annotation("a.jpg", [Box("dog", 0.5, 0.5, 0.1, 0.1)])
+
+    assert Pool.open(tmp_path).queue() == []

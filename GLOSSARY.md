@@ -26,11 +26,19 @@ _Avoid_: Classes, label map
 An image whose Annotation contains zero Boxes — deliberately confirmed to contain no objects of interest.
 _Avoid_: Background image, empty image, unannotated image
 
+**Checked Labels**:
+The Labels an Annotation was checked for. A Label outside them means nobody has looked for it in that image yet, not that it is absent.
+_Avoid_: Done labels, reviewed labels
+
 ### Image status
 
 **Unannotated image**:
-An image in the folder that has neither an Annotation nor been Lost.
+An image in the Pool that has neither an Annotation nor been Lost.
 _Avoid_: Skipped image, negative sample
+
+**Incomplete image**:
+An annotated image whose Checked Labels do not cover the whole Label set, typically because a Label was added after it was annotated.
+_Avoid_: Partially annotated, outdated, stale
 
 **Skip**:
 Deferring an image without recording anything; it remains an Unannotated image.

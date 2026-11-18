@@ -182,7 +182,7 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None])
 
     queue = pool.queue(redo=args.redo)
     if not queue:
-        print("Nothing to annotate: every image is annotated or lost.")
+        print("Nothing to annotate: every image is annotated for every Label, or Lost.")
         return 0
 
     ui(AnnotationSession(pool, queue))
@@ -197,7 +197,11 @@ def _structure(args: argparse.Namespace) -> int:
     output = args.output or args.folder.resolve().parent / DEFAULT_OUTPUT_NAME
 
     plan = plan_training_set(
-        Pool.open(args.folder), val=args.val, test=args.test, negatives=args.negatives, seed=args.seed
+        Pool.open(args.folder),
+        val=args.val,
+        test=args.test,
+        negatives=args.negatives,
+        seed=args.seed,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)

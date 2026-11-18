@@ -53,6 +53,16 @@ class AnnotationSession:
         return None if self.done else self._queue[self._index]
 
     @property
+    def still_to_check(self) -> list[str]:
+        """Labels the current Incomplete image has not been checked for yet."""
+        if self.done:
+            return []
+        checked = self.pool.checked_labels(self.image_name)
+        if checked is None:
+            return []
+        return [label for label in self.pool.labels if label not in checked]
+
+    @property
     def image_path(self) -> Path | None:
         return None if self.done else self.pool.folder / self.image_name
 
@@ -121,3 +131,5 @@ class AnnotationSession:
         existing = None if self.done else self.pool.annotation(self.image_name)
         self._saved_boxes: list[Box] = existing or []
         self.boxes = list(self._saved_boxes)
+        if self.still_to_check:
+            self.label = self.still_to_check[0]

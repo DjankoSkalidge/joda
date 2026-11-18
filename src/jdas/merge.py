@@ -42,6 +42,7 @@ class _Copy:
     name: str
     lost: bool
     boxes: list[Box] | None
+    checked: list[str] | None  # Checked Labels; None when unannotated
 
 
 @dataclass
@@ -69,11 +70,11 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
                 f"annotated in {pool.folder} but no longer in the folder, left out: {', '.join(gone)}"
             )
         for name in pool.images():
-            copy = _Copy(i, name, pool.is_lost(name), pool.annotation(name))
+            copy = _Copy(i, name, pool.is_lost(name), pool.annotation(name), pool.checked_labels(name))
             digest = _digest(pool.folder / name)
             pictures.setdefault(digest, _Picture([])).copies.append(copy)
 
-    kept: list[tuple[_Copy, list[Box] | None]] = []
+    kept: list[tuple[_Copy, _Copy | None]] = []  # (file to copy, Annotation to keep)
     for picture in pictures.values():
         for copy in picture.copies:
             if copy.lost:
@@ -82,22 +83,24 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
                 report.inputs[copy.input].duplicates += 1
         if any(c.lost for c in picture.copies):
             continue  # someone decided this picture is unusable
-        kept.append((picture.first, _chosen_boxes(picture, pools, report)))
+        kept.append((picture.first, _chosen_annotation(picture, pools, report)))
         report.inputs[picture.first.input].copied += 1
 
     width = max(4, len(str(len(kept))))
     output.mkdir(parents=True, exist_ok=True)
     annotations: dict[str, list[Box]] = {}
+    checked: dict[str, list[str]] = {}
     sources: dict[str, str] = {}
-    for number, (copy, boxes) in enumerate(kept, start=1):
+    for number, (copy, chosen) in enumerate(kept, start=1):
         new_name = f"{number:0{width}d}{Path(copy.name).suffix}"
         shutil.copy2(pools[copy.input].folder / copy.name, output / new_name)
-        if boxes is not None:
-            annotations[new_name] = boxes
+        if chosen is not None:
+            annotations[new_name] = chosen.boxes
+            checked[new_name] = chosen.checked
         if copy.name in manifests[copy.input]:
             sources[new_name] = manifests[copy.input][copy.name]
 
-    Pool.create(output, pools[0].labels, annotations)
+    Pool.create(output, pools[0].labels, annotations, checked=checked)
     if sources:
         inputs_text = ", ".join(str(d.folder) for d in pools)
         write_manifest(output, f"merged by jdas from {inputs_text}", sources)
@@ -114,19 +117,22 @@ def _input_manifest(pool: Pool, report: MergeReport) -> dict[str, str]:
         return {}
 
 
-def _chosen_boxes(picture: _Picture, pools: list[Pool], report: MergeReport) -> list[Box] | None:
-    """The first Annotation among the copies; warn if later ones disagree."""
+def _chosen_annotation(picture: _Picture, pools: list[Pool], report: MergeReport) -> _Copy | None:
+    """The copy checked for the most Labels, the first input's on a tie.
+
+    Warns about tied copies whose Boxes differ.
+    """
     annotated = [c for c in picture.copies if c.boxes is not None]
     if not annotated:
         return None
-    chosen = annotated[0]
-    for other in annotated[1:]:
-        if other.boxes != chosen.boxes:
+    chosen = max(annotated, key=lambda c: len(c.checked or []))  # max keeps the first on a tie
+    for other in annotated:
+        if other is not chosen and len(other.checked or []) == len(chosen.checked or []) and other.boxes != chosen.boxes:
             report.warnings.append(
                 f"{pools[other.input].folder / other.name} is the same picture as "
                 f"{pools[chosen.input].folder / chosen.name} with different Boxes; kept the first"
             )
-    return chosen.boxes
+    return chosen
 
 
 def _digest(path: Path) -> str:

@@ -100,7 +100,10 @@ class AnnotationWindow:
         if self.session.done or self.image is None:
             return
         index, total = self.session.position
-        self.status.config(text=f"{index} / {total}    {self.session.image_name}")
+        status = f"{index} / {total}    {self.session.image_name}"
+        if self.session.still_to_check:
+            status += f"    check: {', '.join(self.session.still_to_check)}"
+        self.status.config(text=status)
         for label, button in self.label_buttons.items():
             selected = label == self.session.label
             button.config(relief="sunken" if selected else "raised", bd=4 if selected else 1)

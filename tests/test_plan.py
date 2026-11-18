@@ -274,3 +274,16 @@ def test_split_fractions_still_hold_after_surplus_negative_samples_are_left_out(
         total = len(all_names(plan))
         assert len(plan.splits["val"]) / total == pytest.approx(0.2, abs=0.03), seed
         assert len(plan.splits["test"]) / total == pytest.approx(0.1, abs=0.03), seed
+
+
+def test_incomplete_images_are_counted_in_a_warning_and_left_out(tmp_path):
+    pool_with(tmp_path, positives=10, labels=("cat",))
+    widened = Pool.open(tmp_path, labels=["cat", "dog"])
+    for name in ["p000.jpg", "p001.jpg", "p002.jpg"]:
+        widened.save_annotation(name, [CAT])  # checked for cat and dog again
+
+    plan = plan_training_set(Pool.open(tmp_path), val=0.2, negatives=0.0, seed=1)
+
+    assert all_names(plan) == ["p000.jpg", "p001.jpg", "p002.jpg"]
+    assert any("7 Incomplete" in w for w in plan.warnings)
+    assert not any("Unannotated" in w for w in plan.warnings)

@@ -265,3 +265,37 @@ def test_annotation_without_its_image_file_is_warned_about_and_left_out(tmp_path
 
     assert Pool.open(tmp_path / "merged").images() == ["0001.jpg", "0002.jpg"]
     assert any("2.jpg" in w and str(a) in w for w in report.warnings)
+
+
+def incomplete_pool(path, name, boxes, checked, labels=("cat", "dog")):
+    """A Pool with one image whose Annotation was checked only for `checked`."""
+    path.mkdir(parents=True)
+    n = next(_distinct)
+    Image.new("RGB", (16, 12), (n * 53 % 256, n * 97 % 256, n * 151 % 256)).save(path / name)
+    Pool.create(path, list(labels), {name: boxes}, checked={name: checked})
+    return path
+
+
+def test_checked_labels_are_carried_over(tmp_path):
+    a = incomplete_pool(tmp_path / "a", "1.jpg", [CAT], ["cat"])
+    b = pool_folder(tmp_path / "b", {"1.jpg": [DOG]})
+
+    merge_pools([a, b], tmp_path / "merged")
+
+    merged = Pool.open(tmp_path / "merged")
+    assert merged.checked_labels("0001.jpg") == ["cat"]
+    assert merged.is_incomplete("0001.jpg")
+    assert merged.checked_labels("0002.jpg") == ["cat", "dog"]
+
+
+def test_identical_picture_keeps_the_copy_checked_for_more_labels(tmp_path):
+    a = incomplete_pool(tmp_path / "a", "1.jpg", [CAT], ["cat"])
+    b = pool_folder(tmp_path / "b", {})
+    same_picture(a, "1.jpg", b, "1.jpg", [CAT, DOG])  # checked for cat and dog
+
+    report = merge_pools([a, b], tmp_path / "merged")
+
+    merged = Pool.open(tmp_path / "merged")
+    assert merged.annotation("0001.jpg") == [CAT, DOG]
+    assert not merged.is_incomplete("0001.jpg")
+    assert report.warnings == []

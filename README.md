@@ -119,6 +119,12 @@ Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Ent
 good), `Ctrl+Z` undo; right-click deletes a Box. Everything is stored in `jdas_metadata.json`
 in the Pool.
 
+**Adding a Label later:** pass the full set with the new Label at the end, e.g.
+`jdas annotate ~/yolo-training/pool --labels cat,dog`. Every image annotated before is now
+*Incomplete* (not yet checked for `dog`) and comes back in the queue, with its Boxes shown, the
+new Label preselected and `check: dog` in the status line. Save & Next marks it checked for every
+Label. You can stop and resume as usual; `structure` leaves Incomplete images out until then.
+
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > lost, so Box coordinates always match the pixels on disk (ADR 0003).
 
