@@ -25,6 +25,17 @@ in the folder.
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > lost, so Box coordinates always match the pixels on disk (ADR 0003).
 
+## Merge
+
+```bash
+jdas merge ~/sets/dogs ~/sets/guitars ~/sets/combined   # two or more folders, then the output
+```
+
+Copies every image except Lost ones into the output, renumbered `0001`, `0002`, … in the order
+the folders are given (ADR 0005), with a new `jdas_metadata.json` and, if any input has one, a
+merged `manifest.txt` under the new names. All folders must have the same Label set (in any
+order). Byte-identical pictures are kept once. The output folder must not exist or be empty.
+
 ## Structure
 
 ```bash

@@ -54,6 +54,10 @@ _Avoid_: Dataset (on its own), input folder, image folder
 The `jdas_metadata.json` file in a Dataset folder's root; the single source of truth for the Label set, every Annotation, and every Lost image.
 _Avoid_: Labels file, annotation file
 
+**Manifest**:
+The `manifest.txt` written by `dataset-picker` in a Dataset folder, recording the source (a photo, or a video and moment) of each image.
+_Avoid_: Source list, index
+
 ### Structuring
 
 **Training set**:

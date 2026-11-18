@@ -10,11 +10,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jdas.dataset import Box, Dataset, JdasError
+from jdas.manifest import MANIFEST_FILENAME, ForeignManifest, read_manifest
 
 SPLITS = ("train", "val", "test")
 DEFAULT_NEGATIVE_RATIO = 0.1
-MANIFEST_FILENAME = "manifest.txt"
-MANIFEST_MARKER = "# dataset-picker"
 _VIDEO_MOMENT = re.compile(r"^(.*)@\d+(\.\d+)?$")
 
 
@@ -179,7 +178,11 @@ def _source_groups(folder: Path, names: list[str], warnings: list[str]) -> list[
 
     Without a manifest, every image is a Source group of one.
     """
-    source_of = _read_manifest(folder / MANIFEST_FILENAME, warnings)
+    try:
+        source_of = read_manifest(folder)
+    except ForeignManifest:
+        warnings.append(f"{MANIFEST_FILENAME} is not from dataset-picker; video frames are not grouped")
+        source_of = {}
     groups: dict[str, list[str]] = {}
     for name in sorted(names):
         source = source_of.get(name)
@@ -187,25 +190,6 @@ def _source_groups(folder: Path, names: list[str], warnings: list[str]) -> list[
         key = f"video:{video[1]}" if video else f"image:{name}"
         groups.setdefault(key, []).append(name)
     return list(groups.values())
-
-
-def _read_manifest(path: Path, warnings: list[str]) -> dict[str, str]:
-    """Picture name -> source, from a dataset-picker manifest; empty if there is none."""
-    if not path.is_file():
-        return {}
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        lines = []
-    if not lines or not lines[0].startswith(MANIFEST_MARKER):
-        warnings.append(f"{MANIFEST_FILENAME} is not from dataset-picker; video frames are not grouped")
-        return {}
-    sources = {}
-    for line in lines:
-        if line and not line.startswith("#") and "\t" in line:
-            name, source = line.split("\t", 1)
-            sources[name] = source
-    return sources
 
 
 def write_yolo(plan: Plan, output: Path) -> None:

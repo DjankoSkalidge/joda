@@ -61,6 +61,14 @@ class Dataset:
         stored_labels, annotations, lost = _parse_metadata(path)
         return cls(folder, _merge_labels(stored_labels, labels), annotations, lost)
 
+    @classmethod
+    def create(cls, folder: Path, labels: list[str], annotations: dict[str, list[Box]]) -> Dataset:
+        """Write a new Metadata file in `folder` in one go."""
+        _check_labels(labels)
+        dataset = cls(folder, list(labels), dict(annotations), set())
+        dataset._write()
+        return dataset
+
     def images(self) -> list[str]:
         return sorted(
             p.name
