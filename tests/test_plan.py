@@ -287,3 +287,51 @@ def test_incomplete_images_are_counted_in_a_warning_and_left_out(tmp_path):
     assert all_names(plan) == ["p000.jpg", "p001.jpg", "p002.jpg"]
     assert any("7 Incomplete" in w for w in plan.warnings)
     assert not any("Unannotated" in w for w in plan.warnings)
+
+
+def test_count_caps_the_total_with_the_negative_ratio_inside_it(tmp_path):
+    pool = pool_with(tmp_path, positives=200, negatives=100)
+
+    plan = plan_training_set(pool, val=0.2, negatives=0.1, count=100, seed=1)
+
+    names = all_names(plan)
+    assert len(names) == 100
+    assert len([n for n in names if n.startswith("n")]) == 10
+    assert len(plan.splits["val"]) == 20
+
+
+def test_count_keeps_or_drops_whole_source_groups(tmp_path):
+    pool = pool_with(tmp_path, positives=100)
+    write_manifest(tmp_path, [(f"p{i:03d}.jpg", f"/v/clip{i // 5}.mp4@{i % 5}.000") for i in range(100)])
+
+    plan = plan_training_set(pool, negatives=0.0, count=52, seed=4)
+
+    kept = set(all_names(plan))
+    assert 48 <= len(kept) <= 56
+    for clip in range(20):
+        frames = {f"p{clip * 5 + k:03d}.jpg" for k in range(5)}
+        assert frames <= kept or not (frames & kept), f"clip{clip} was cut in two"
+
+
+def test_same_seed_and_count_select_the_same_images(tmp_path):
+    pool = pool_with(tmp_path, positives=50, negatives=20)
+
+    first = plan_training_set(pool, count=30, seed=9)
+    again = plan_training_set(pool, count=30, seed=9)
+
+    assert first.splits == again.splits
+
+
+def test_count_above_the_usable_images_uses_them_all_with_a_warning(tmp_path):
+    pool = pool_with(tmp_path, positives=20)
+
+    plan = plan_training_set(pool, negatives=0.0, count=500, seed=1)
+
+    assert len(all_names(plan)) == 20
+    assert any("--count 500" in w and "20 usable" in w for w in plan.warnings)
+
+
+def test_count_below_one_is_refused(tmp_path):
+    pool = pool_with(tmp_path, positives=20)
+    with pytest.raises(JdasError, match="--count"):
+        plan_training_set(pool, count=0, seed=1)

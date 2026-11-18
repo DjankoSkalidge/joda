@@ -144,11 +144,14 @@ order). Byte-identical pictures are kept once. The output folder must not exist 
 ```bash
 jdas structure ~/yolo-training/pool                  # writes ~/yolo-training/training_set
 jdas structure ~/yolo-training/pool out --val 0.2 --test 0.1 --negatives 0.1 --seed 42
+jdas structure ~/yolo-training/pool small --count 300    # about 300 images, e.g. for a quick test run
 ```
 
 Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `data.yaml`)
 divided into train/val[/test] Splits; Lost and Unannotated images are left out. `--negatives`
 (default 0.1) is the share of Negative samples in every Split; surplus ones are left out.
+`--count N` uses about N images in total instead of all of them, picked at random by Source
+group (so near the target rather than exactly on it), with the Negative ratio inside the N.
 Frames from one video (per the Pool's `manifest.txt`) stay in one Split (ADR 0004). The output
 folder must not exist or be empty. The seed and options are recorded in `jdas_structure.json`,
 so the same Training set can be rebuilt.

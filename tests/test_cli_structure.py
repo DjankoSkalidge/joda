@@ -42,7 +42,7 @@ def test_structure_writes_to_an_explicit_output_folder_with_the_given_options(fo
 
     assert code == 0
     record = json.loads((out / "jdas_structure.json").read_text())
-    assert record["options"] == {"val": 0.1, "test": 0.1, "negatives": 0.0, "format": "yolo"}
+    assert record["options"] == {"val": 0.1, "test": 0.1, "negatives": 0.0, "count": None, "format": "yolo"}
     assert sum(record["counts"].values()) == 90
 
 
@@ -93,3 +93,13 @@ def test_only_the_yolo_format_is_accepted(folder):
     with pytest.raises(SystemExit) as exit_info:
         main(["structure", str(folder), "--format", "coco"])
     assert exit_info.value.code == 2
+
+
+def test_count_option_caps_the_training_set_and_is_recorded(folder, tmp_path):
+    out = tmp_path / "small"
+
+    assert main(["structure", str(folder), str(out), "--count", "50", "--seed", "1"]) == 0
+
+    record = json.loads((out / "jdas_structure.json").read_text())
+    assert record["options"]["count"] == 50
+    assert sum(record["counts"].values()) == 50

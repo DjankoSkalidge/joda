@@ -74,6 +74,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Negative ratio in every Split, 0 to below 1 (default 0.1; "
         "an explicit ratio that cannot be reached is an error)",
     )
+    structure.add_argument(
+        "--count", type=int, metavar="N",
+        help="use about N images in total, picked at random by Source group, with the Negative "
+        "ratio inside them (default: every usable image)",
+    )
     structure.add_argument("--seed", type=int, help="seed for a repeatable split (default: random, recorded)")
     structure.add_argument("--format", choices=["yolo"], default="yolo", help="output format (default yolo)")
 
@@ -202,6 +207,7 @@ def _structure(args: argparse.Namespace) -> int:
         test=args.test,
         negatives=args.negatives,
         seed=args.seed,
+        count=args.count,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)

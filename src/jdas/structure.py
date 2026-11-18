@@ -47,7 +47,10 @@ def plan_training_set(
     test: float = 0.0,
     negatives: float | None = None,
     seed: int | None = None,
+    count: int | None = None,
 ) -> Plan:
+    if count is not None and count < 1:
+        raise JdasError(f"--count must be at least 1, got {count}")
     for flag, value in (("--val", val), ("--test", test)):
         if not 0.0 <= value < 1.0:
             raise JdasError(f"{flag} must be at least 0 and below 1, got {value}")
@@ -70,6 +73,15 @@ def plan_training_set(
     negative = {n for n in names if not pool.annotation(n)}
     with_boxes = [g for g in groups if not set(g) <= negative]
     negative_only = [g for g in groups if set(g) <= negative]
+    if count is not None:
+        if count > total:
+            warnings.append(f"--count {count} is more than the {total} usable images; using them all")
+        else:
+            # Pick the Negative ratio's share of `count` from Negative-only groups
+            # (as far as they go) and the rest from groups with Boxes.
+            wanted_negatives = min(round(ratio * count), sum(len(g) for g in negative_only))
+            with_boxes = _take(with_boxes, count - wanted_negatives)
+            negative_only = _take(negative_only, wanted_negatives)
 
     # Share out groups with Boxes and Negative-only groups separately, so that
     # leaving out surplus Negative samples later shrinks every Split alike.
@@ -88,7 +100,7 @@ def plan_training_set(
                 + (", grouped by video" if len(groups) < total else "")
                 + "); annotate more images or change --val/--test"
             )
-    options = {"val": val, "test": test, "negatives": ratio}
+    options = {"val": val, "test": test, "negatives": ratio, "count": count}
     return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
 
 
@@ -155,6 +167,17 @@ def _apply_negative_ratio(
         warnings.append(
             f"only {available} Negative samples, below the default {ratio}; using as many as possible"
         )
+
+
+def _take(groups: list[list[str]], target: int) -> list[list[str]]:
+    """Whole Source groups, in the given (shuffled) order, totalling as close to `target` as they can."""
+    taken: list[list[str]] = []
+    size = 0
+    for group in groups:
+        if size < target and abs(size + len(group) - target) <= abs(size - target):
+            taken.append(group)
+            size += len(group)
+    return taken
 
 
 def _assign(groups: list[list[str]], val: float, test: float) -> dict[str, list[str]]:

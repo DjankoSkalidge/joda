@@ -93,7 +93,7 @@ def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
 
     record = json.loads((out / "jdas_structure.json").read_text())
     assert record["seed"] == 7
-    assert record["options"] == {"val": 0.2, "test": 0.0, "negatives": 0.1, "format": "yolo"}
+    assert record["options"] == {"val": 0.2, "test": 0.0, "negatives": 0.1, "count": None, "format": "yolo"}
     assert record["source"] == str((tmp_path / "images").resolve())
     assert record["counts"] == {split: len(names) for split, names in plan.splits.items()}
     assert sum(record["counts"].values()) == 10
