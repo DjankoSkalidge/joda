@@ -1,8 +1,8 @@
-import pytest
 
 from conftest import make_image
+
 from jdas.cli import main
-from jdas.dataset import Dataset
+from jdas.pool import Pool
 
 
 class FakeUI:
@@ -28,7 +28,7 @@ def test_annotate_opens_the_ui_on_the_unannotated_images(tmp_path):
     code, session = run(["annotate", str(tmp_path), "--labels", "cat, dog"])
 
     assert code == 0
-    assert session.dataset.labels == ["cat", "dog"]
+    assert session.pool.labels == ["cat", "dog"]
     assert session.image_name == "a.jpg"
     assert session.position == (1, 2)
 
@@ -46,7 +46,7 @@ def test_first_run_without_labels_is_an_error(tmp_path, capsys):
 def test_leaving_out_a_stored_label_is_an_error(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
     make_image(tmp_path, "b.jpg")
-    Dataset.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", [])
+    Pool.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", [])
 
     code, session = run(["annotate", str(tmp_path), "--labels", "cat"])
 
@@ -64,7 +64,7 @@ def test_folder_that_does_not_exist_is_an_error(tmp_path, capsys):
 
 def test_nothing_to_annotate_exits_without_opening_the_ui(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
-    Dataset.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
 
     code, session = run(["annotate", str(tmp_path)])
 
@@ -76,7 +76,7 @@ def test_nothing_to_annotate_exits_without_opening_the_ui(tmp_path, capsys):
 def test_redo_opens_only_the_named_images(tmp_path):
     for name in ["a.jpg", "b.jpg", "c.jpg"]:
         make_image(tmp_path, name)
-    Dataset.open(tmp_path, labels=["cat"]).save_annotation("b.jpg", [])
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("b.jpg", [])
 
     code, session = run(["annotate", str(tmp_path), "--redo", "b.jpg", "c.jpg"])
 
@@ -88,7 +88,7 @@ def test_redo_opens_only_the_named_images(tmp_path):
 def test_missing_images_are_warned_about_but_annotation_continues(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
     make_image(tmp_path, "b.jpg")
-    Dataset.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
     (tmp_path / "a.jpg").unlink()
 
     code, session = run(["annotate", str(tmp_path)])

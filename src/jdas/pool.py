@@ -1,4 +1,4 @@
-"""A dataset folder and its Metadata file (see GLOSSARY.md)."""
+"""A pool and its Metadata file (see GLOSSARY.md)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class Box:
     h: float
 
 
-class Dataset:
+class Pool:
     def __init__(
         self,
         folder: Path,
@@ -46,7 +46,7 @@ class Dataset:
         return self.folder / METADATA_FILENAME
 
     @classmethod
-    def open(cls, folder: Path | str, labels: list[str] | None = None) -> Dataset:
+    def open(cls, folder: Path | str, labels: list[str] | None = None) -> Pool:
         folder = Path(folder)
         if labels is not None:
             _check_labels(labels)
@@ -62,12 +62,12 @@ class Dataset:
         return cls(folder, _merge_labels(stored_labels, labels), annotations, lost)
 
     @classmethod
-    def create(cls, folder: Path, labels: list[str], annotations: dict[str, list[Box]]) -> Dataset:
+    def create(cls, folder: Path, labels: list[str], annotations: dict[str, list[Box]]) -> Pool:
         """Write a new Metadata file in `folder` in one go."""
         _check_labels(labels)
-        dataset = cls(folder, list(labels), dict(annotations), set())
-        dataset._write()
-        return dataset
+        pool = cls(folder, list(labels), dict(annotations), set())
+        pool._write()
+        return pool
 
     def images(self) -> list[str]:
         return sorted(

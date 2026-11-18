@@ -4,7 +4,7 @@ Box coordinates are relative to the image as displayed with its EXIF orientation
 
 ## Considered Options
 
-- **Leave originals untouched, rotate copies in the structuring tool**: rejected so that the dataset folder itself is the single source of truth and any downstream tool reading it sees coordinates that match the pixels.
+- **Leave originals untouched, rotate copies in the structuring tool**: rejected so that the pool itself is the single source of truth and any downstream tool reading it sees coordinates that match the pixels.
 
 ## Consequences
 

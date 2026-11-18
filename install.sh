@@ -19,6 +19,12 @@ fi
 
 uv sync --project "$project" "$@"
 
+# 'jdas add-to-pool' reads video frames with ffmpeg; everything else works without it.
+if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+    echo "warning: ffmpeg is not installed; 'jdas add-to-pool' will skip videos." >&2
+    echo "  Install it with your package manager, e.g. 'sudo apt install ffmpeg'" >&2
+fi
+
 # The annotation UI needs Tkinter. uv-managed Pythons ship it; a system Python
 # on Debian/Ubuntu often does not.
 if ! "$project/.venv/bin/python" -c "import tkinter" 2>/dev/null; then

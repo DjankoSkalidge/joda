@@ -1,6 +1,6 @@
 # jDAS
 
-Data annotation and structuring: turning a folder of images into a structured object-detection dataset.
+Data annotation and structuring: from your own photos and videos to a Training set for an object-detection model.
 
 ## Language
 
@@ -19,7 +19,7 @@ A named object class that a Box can be tagged with, e.g. `cat`.
 _Avoid_: Class, category, tag
 
 **Label set**:
-The ordered list of Labels belonging to a dataset. The order determines the class IDs at export.
+The ordered list of Labels belonging to a Pool. The order determines the class IDs at export.
 _Avoid_: Classes, label map
 
 **Negative sample**:
@@ -37,32 +37,42 @@ Deferring an image without recording anything; it remains an Unannotated image.
 _Avoid_: Lose, ignore
 
 **Lose**:
-Deciding an image must never be part of the dataset (e.g. blurry or irrelevant), making it a Lost image.
+Deciding an image must never be part of a Training set (e.g. blurry or irrelevant), making it a Lost image.
 _Avoid_: Exclude, Skip, reject, delete
 
 **Lost image**:
 An image that has been Lost. It has no Annotation and does not count as unannotated.
 _Avoid_: Excluded image, skipped image, rejected, deleted
 
+### Gathering
+
+**Source Media**:
+The photos and videos in the folder tree that pictures are picked from to add to a Pool.
+_Avoid_: Library, input, originals
+
+**Share Type**:
+How a pick's count is divided among the folders that directly hold Source Media: `equal`, `square` (square root of a folder's size) or `random` (all Source Media together, no division).
+_Avoid_: Weighting, distribution
+
+**Pool**:
+A big folder of images to annotate, filled by picking from Source Media or by hand. It holds the Metadata file and usually a Manifest, and is structured into a Training set once annotated.
+_Avoid_: Dataset, Dataset folder, input folder, image folder
+
 ### Storage
 
-**Dataset folder**:
-The folder of source images being annotated, holding the Metadata file.
-_Avoid_: Dataset (on its own), input folder, image folder
-
 **Metadata file**:
-The `jdas_metadata.json` file in a Dataset folder's root; the single source of truth for the Label set, every Annotation, and every Lost image.
+The `jdas_metadata.json` file in a Pool's root; the single source of truth for the Label set, every Annotation, and every Lost image.
 _Avoid_: Labels file, annotation file
 
 **Manifest**:
-The `manifest.txt` written by `dataset-picker` in a Dataset folder, recording the source (a photo, or a video and moment) of each image.
+The `manifest.txt` in a Pool, recording the source (a photo, or a video and moment) of each picked image, so a Pool can be added to without picking a source twice.
 _Avoid_: Source list, index
 
 ### Structuring
 
 **Training set**:
-The folder the structuring tool produces from a Dataset folder: copies of the annotated images and their labels, divided into Splits, ready for a training tool.
-_Avoid_: Structured dataset, output dataset, Dataset (on its own)
+The folder the structuring tool produces from a Pool: copies of the annotated images and their labels, divided into Splits, ready for a training tool.
+_Avoid_: Dataset, structured dataset, output dataset
 
 **Split**:
 One of the named parts of a Training set: **train** (learned from), **val** (scored during training) and the optional **test** (held back for a final check).

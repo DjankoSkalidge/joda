@@ -1,0 +1,332 @@
+"""Picking images and video frames at random from Source Media into a Pool."""
+
+from __future__ import annotations
+
+import logging
+import random
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from jdas.add_to_pool import checks
+from jdas.add_to_pool.shares import ShareType, allocate, weight
+from jdas.manifest import (
+    MANIFEST_FILENAME,
+    ManifestWriter,
+    Pick,
+    earlier_picks,
+    has_manifest,
+    next_number,
+)
+from jdas.media import (
+    VIDEO_EXTENSIONS,
+    MediaTypes,
+    VideoInfo,
+    frame_at,
+    probe_video,
+    save_jpeg,
+    source_media_by_folder,
+)
+from jdas.pool import METADATA_FILENAME, JdasError
+
+log = logging.getLogger(__name__)
+
+DEFAULT_MIN_SIZE = 320  # pixels on the shorter side; half of YOLO's 640 training size
+MIN_VIDEO_SECONDS = 1.0
+VIDEO_WINDOW = (0.10, 0.90)  # frames are taken between these shares of a video's length
+MIN_FRAME_GAP = 0.10  # frames of one video lie at least this share of its length apart
+FRAME_TRIES = 3  # moments tried in a video before it is given up
+_MOMENT_DRAWS = 50  # random moments drawn when looking for one far enough from the others
+JPEG_QUALITY = 95
+
+
+@dataclass(frozen=True)
+class Result:
+    pool: Path
+    written: int
+    seed: int
+
+
+def is_pool(folder: Path) -> bool:
+    """A folder holding a Manifest or a Metadata file is a Pool."""
+    return has_manifest(folder) or (folder / METADATA_FILENAME).is_file()
+
+
+def add_to_pool(
+    source: Path,
+    pool: Path,
+    *,
+    count: int,
+    types: MediaTypes = MediaTypes.BOTH,
+    share_type: ShareType = ShareType.EQUAL,
+    seed: int | None = None,
+    min_size: int = DEFAULT_MIN_SIZE,
+    filter_blur: float | None = None,
+    ignore: frozenset[str] = frozenset(),
+    command: str = "",
+) -> Result:
+    """Add up to `count` randomly picked pictures from `source` to the Pool.
+
+    The Pool is created when missing. Numbering continues after the highest
+    numbered image already there, and no source is picked twice.
+    """
+    now = datetime.now()
+    source = source.resolve()
+    pool = pool.resolve()
+    _check_pool(pool)
+
+    groups = _gather(source, pool, types, ignore, share_type)
+    if not groups:
+        wanted = {MediaTypes.IMAGES: "images", MediaTypes.VIDEOS: "videos"}
+        raise JdasError(f"no {wanted.get(types, 'images or videos')} found in {source}")
+    if pool.is_dir() and any(pool.iterdir()) and not has_manifest(pool):
+        log.warning("%s has no %s; starting one, so the images already there have no "
+                    "recorded source", pool, MANIFEST_FILENAME)
+
+    seed = secrets.randbelow(2**31) if seed is None else seed
+    pool.mkdir(parents=True, exist_ok=True)
+    picker = _Picker(
+        rng=random.Random(seed),
+        pool=pool,
+        min_size=min_size,
+        filter_blur=filter_blur,
+        earlier=earlier_picks(pool),
+    )
+    options = [f"--count {count}", f"--types {types.value}", f"--share-type {share_type.value}",
+               f"--min-size {min_size}",
+               f"--filter-blur {filter_blur:g}" if filter_blur is not None else "--filter-blur off",
+               *(f"--ignore {name}" for name in sorted(ignore))]
+    picker.manifest = ManifestWriter(pool, {
+        "date": now.isoformat(timespec="seconds"),
+        "command": command or "(not recorded)",
+        "source": str(source),
+        "seed": str(seed),
+        "options": " ".join(options),
+    })
+    try:
+        picker.run(groups, count, share_type)
+    finally:
+        picker.manifest.close(picker.written, count)
+
+    if picker.written < count:
+        log.warning("only %d of %d pictures written to %s: the source has no more usable media",
+                    picker.written, count, pool)
+    else:
+        log.info("written: %d pictures to %s (seed %d)", picker.written, pool, seed)
+    return Result(pool, picker.written, seed)
+
+
+def _check_pool(pool: Path) -> None:
+    """Refuse a file, or a folder of other things that is not a Pool."""
+    if pool.exists() and not pool.is_dir():
+        raise JdasError(f"{pool} is not a folder")
+    if not pool.is_dir() or not any(pool.iterdir()):
+        return
+    if (pool / MANIFEST_FILENAME).exists() and not has_manifest(pool):
+        raise JdasError(f"{pool / MANIFEST_FILENAME} is not a Manifest; move it out of the way first")
+    if not is_pool(pool):
+        raise JdasError(
+            f"{pool} is not empty and is not a Pool (no {MANIFEST_FILENAME} or {METADATA_FILENAME}); "
+            "choose another folder"
+        )
+
+
+def _gather(
+    source: Path,
+    pool: Path,
+    types: MediaTypes,
+    ignore: frozenset[str],
+    share_type: ShareType,
+) -> dict[Path, list[Path]]:
+    """The Source Media to pick from, keyed by the folder that gets a share (one key for random).
+
+    The Pool itself and any other Pool inside `source` are never picked from.
+    """
+    by_folder = source_media_by_folder(
+        source, ignore, prune=lambda folder: folder == pool or is_pool(folder)
+    )
+    groups: dict[Path, list[Path]] = {}
+    for folder, media in by_folder.items():
+        items = []
+        if types is not MediaTypes.VIDEOS:
+            items += media.images
+        if types is not MediaTypes.IMAGES:
+            items += media.videos
+        if items:
+            groups[folder] = items
+    if share_type is ShareType.RANDOM and groups:
+        return {source: [item for items in groups.values() for item in items]}
+    return groups
+
+
+def _is_video(path: Path) -> bool:
+    return path.suffix.lower() in VIDEO_EXTENSIONS
+
+
+@dataclass
+class _Picker:
+    rng: random.Random
+    pool: Path
+    min_size: int
+    filter_blur: float | None
+    earlier: list[Pick]
+    manifest: ManifestWriter | None = None
+    written: int = 0
+    _moments: dict[Path, list[float]] = field(default_factory=dict)  # frames taken per video
+    _videos: dict[Path, VideoInfo | None] = field(default_factory=dict)  # None: unusable
+    _used_images: set[Path] = field(default_factory=set)
+    _number: int = 0
+
+    def __post_init__(self) -> None:
+        for pick in self.earlier:
+            if pick.seconds is None:
+                self._used_images.add(pick.source)
+            else:
+                self._moments.setdefault(pick.source, []).append(pick.seconds)
+        self._number = next_number(self.pool)
+
+    def run(self, groups: dict[Path, list[Path]], count: int, share_type: ShareType) -> None:
+        # Fresh items first: images not used before, videos with no frame taken yet.
+        fresh = {}
+        for folder, items in groups.items():
+            unused = [
+                item for item in items if item not in self._used_images and item not in self._moments
+            ]
+            self.rng.shuffle(unused)
+            fresh[folder] = unused
+        weights = {folder: weight(share_type, len(items)) for folder, items in groups.items()}
+
+        while self.written < count:
+            open_folders = {folder: items for folder, items in fresh.items() if items}
+            if not open_folders:
+                break
+            quotas = allocate(
+                count - self.written,
+                {folder: weights[folder] for folder in open_folders},
+                {folder: len(items) for folder, items in open_folders.items()},
+                self.rng,
+            )
+            for folder, quota in quotas.items():
+                taken = 0
+                while taken < quota and fresh[folder]:
+                    if self._take(fresh[folder].pop()):
+                        taken += 1
+
+        # Fresh Source Media has run out: more frames from videos, round by round.
+        videos = sorted({item for items in groups.values() for item in items if _is_video(item)})
+        self.rng.shuffle(videos)
+        while self.written < count and videos:
+            for video in list(videos):
+                if self.written >= count:
+                    break
+                if not self._take(video):
+                    videos.remove(video)
+
+    def _take(self, item: Path) -> bool:
+        """Write one picture from the item; False when it gave none worth keeping."""
+        if _is_video(item):
+            return self._take_frame(item)
+        picture = self._image(item)
+        if picture is None:
+            return False
+        self._used_images.add(item)
+        self._write(picture, Pick(item))
+        return True
+
+    def _image(self, path: Path) -> Image.Image | None:
+        try:
+            with Image.open(path) as image:
+                if min(image.size) < self.min_size:
+                    log.debug("skipped %s: smaller than %d px", path, self.min_size)
+                    return None
+                picture = _flatten(ImageOps.exif_transpose(image))
+        except Exception as error:  # noqa: BLE001 - one corrupt or unsupported file must not stop a run
+            log.warning("cannot read %s: %s", path, error)
+            return None
+        reason = self._rejection(picture)
+        if reason:
+            log.debug("skipped %s: %s", path, reason)
+            return None
+        return picture
+
+    def _take_frame(self, video: Path) -> bool:
+        info = self._video_info(video)
+        if info is None:
+            return False
+        for _ in range(FRAME_TRIES):
+            moment = self._free_moment(video, info)
+            if moment is None:
+                return False
+            frame = frame_at(video, moment)
+            if frame is None:
+                log.debug("no frame at %.1fs in %s", moment, video)
+                continue
+            if min(frame.size) < self.min_size:
+                log.debug("skipped %s: smaller than %d px", video, self.min_size)
+                self._videos[video] = None
+                return False
+            reason = self._rejection(frame)
+            if reason:
+                log.debug("skipped %s at %.1fs: %s", video, moment, reason)
+                continue
+            self._moments.setdefault(video, []).append(moment)
+            self._write(frame, Pick(video, moment))
+            return True
+        log.debug("gave up on %s after %d tries", video, FRAME_TRIES)
+        self._videos[video] = None
+        return False
+
+    def _video_info(self, video: Path) -> VideoInfo | None:
+        """The video's info, or None when it is too short, too small or already given up."""
+        if video not in self._videos:
+            info = probe_video(video)
+            if info.duration is not None and info.duration < MIN_VIDEO_SECONDS:
+                log.debug("skipped %s: shorter than %g s", video, MIN_VIDEO_SECONDS)
+                info = None
+            elif info.width and info.height and min(info.width, info.height) < self.min_size:
+                log.debug("skipped %s: smaller than %d px", video, self.min_size)
+                info = None
+            self._videos[video] = info
+        return self._videos[video]
+
+    def _free_moment(self, video: Path, info: VideoInfo) -> float | None:
+        """A random moment in the middle of the video, far enough from frames already taken."""
+        taken = self._moments.get(video, [])
+        if not info.duration:  # length unknown: only the first frame
+            return None if taken else 0.0
+        start, end = (share * info.duration for share in VIDEO_WINDOW)
+        gap = MIN_FRAME_GAP * info.duration
+        for _ in range(_MOMENT_DRAWS):
+            moment = round(self.rng.uniform(start, end), 3)
+            if all(abs(moment - other) >= gap for other in taken):
+                return moment
+        return None
+
+    def _rejection(self, picture: Image.Image) -> str | None:
+        reason = checks.blank_reason(picture)
+        if reason is None and self.filter_blur is not None:
+            score = checks.blur_score(picture)
+            if score < self.filter_blur:
+                reason = f"blurry (score {score:.0f}, below {self.filter_blur:g})"
+        return reason
+
+    def _write(self, picture: Image.Image, pick: Pick) -> None:
+        name = f"{self._number:04d}.jpg"
+        save_jpeg(picture, self.pool / name, quality=JPEG_QUALITY)
+        assert self.manifest is not None
+        self.manifest.add(name, pick)
+        log.debug("%s <- %s", name, pick)
+        self._number += 1
+        self.written += 1
+
+
+def _flatten(image: Image.Image) -> Image.Image:
+    """RGB, with any transparent areas turned white."""
+    if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
+        rgba = image.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(background, rgba).convert("RGB")
+    return image.convert("RGB")

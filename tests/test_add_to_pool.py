@@ -1,0 +1,351 @@
+"""add-to-pool end to end, on made-up images and (where ffmpeg exists) videos.
+
+Ported from the dataset-picker tests when the tool moved here.
+"""
+
+import itertools
+import random
+import shutil
+import subprocess
+import zlib
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from jdas import cli
+from jdas.add_to_pool import checks
+from jdas.add_to_pool.shares import ShareType, allocate
+from jdas.add_to_pool.tool import add_to_pool
+from jdas.manifest import MANIFEST_FILENAME, Pick, earlier_picks
+from jdas.media import MediaTypes
+from jdas.pool import JdasError, Pool
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+
+
+def noise(path, size=(400, 400), seed=0):
+    """A detailed image: neither blank nor blurry."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixels = np.random.default_rng(seed).integers(0, 256, (size[1], size[0], 3), dtype=np.uint8)
+    Image.fromarray(pixels).save(path)
+
+
+def images(folder, number, prefix="img"):
+    for index in range(number):
+        noise(folder / f"{prefix}{index:03d}.png", seed=zlib.crc32(f"{folder}/{index}".encode()))
+
+
+def video(path, seconds=10, size="400x400"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s={size}:d={seconds}:r=10",
+         "-c:v", "mpeg4", "-q:v", "2", str(path)],
+        check=True,
+    )
+
+
+def picks(pool):
+    return earlier_picks(pool)
+
+
+def sources(pool):
+    return [pick.source for pick in picks(pool)]
+
+
+# --- dividing picks -----------------------------------------------------------------------
+
+
+def test_equal_shares_pass_what_a_small_folder_cannot_fill_to_the_others():
+    caps = {"alice": 5000, "bob": 200, "carol": 20}
+    quotas = allocate(300, {k: 1.0 for k in caps}, caps, random.Random(0))
+    assert quotas == {"alice": 140, "bob": 140, "carol": 20}
+
+
+def test_square_shares_follow_the_square_root_of_size():
+    caps = {"big": 1600, "small": 100}
+    quotas = allocate(50, {"big": 40.0, "small": 10.0}, caps, random.Random(0))
+    assert quotas == {"big": 40, "small": 10}
+
+
+def test_shares_never_exceed_what_there_is():
+    quotas = allocate(100, {"a": 1.0, "b": 1.0}, {"a": 3, "b": 4}, random.Random(0))
+    assert quotas == {"a": 3, "b": 4}
+
+
+def test_rounding_still_hands_out_every_pick():
+    quotas = allocate(10, {k: 1.0 for k in "abc"}, {k: 100 for k in "abc"}, random.Random(0))
+    assert sum(quotas.values()) == 10
+    assert sorted(quotas.values()) == [3, 3, 4]
+
+
+# --- usefulness checks --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("colour, word", [(5, "dark"), (250, "light"), (128, "flat")])
+def test_blank_pictures_are_recognised(colour, word):
+    assert word in checks.blank_reason(Image.new("RGB", (400, 400), (colour,) * 3))
+
+
+def test_a_dim_but_detailed_picture_is_not_blank():
+    pixels = np.random.default_rng(0).integers(10, 100, (400, 400, 3), dtype=np.uint8)
+    assert checks.blank_reason(Image.fromarray(pixels)) is None
+
+
+def test_a_smooth_gradient_scores_as_blurry_and_noise_as_sharp():
+    gradient = Image.fromarray(np.tile(np.linspace(0, 255, 400, dtype=np.uint8), (400, 1)))
+    detailed = Image.fromarray(np.random.default_rng(0).integers(0, 256, (400, 400), dtype=np.uint8))
+    assert checks.blur_score(gradient) < 20
+    assert checks.blur_score(detailed) > 100
+
+
+def test_a_pick_reads_back_from_its_manifest_text(tmp_path):
+    for pick in (Pick(tmp_path / "a@b.jpg"), Pick(tmp_path / "trip.mp4", 83.25)):
+        assert Pick.parse(str(pick)) == pick
+
+
+# --- the tool -----------------------------------------------------------------------------
+
+
+def test_writes_numbered_jpegs_and_a_manifest(tmp_path):
+    images(tmp_path / "src" / "a", 5)
+    result = add_to_pool(tmp_path / "src", tmp_path / "out", count=3, seed=7, command="jdas x")
+    assert result.written == 3
+    names = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert names == ["0001.jpg", "0002.jpg", "0003.jpg", MANIFEST_FILENAME]
+    with Image.open(tmp_path / "out" / "0001.jpg") as picture:
+        assert picture.format == "JPEG"
+        assert picture.size == (400, 400)  # never resized
+    text = (tmp_path / "out" / MANIFEST_FILENAME).read_text()
+    assert text.startswith("# dataset-picker run ")
+    assert "# seed: 7\n" in text and "# command: jdas x\n" in text
+    assert "--count 3 --types both --share-type equal --min-size 320 --filter-blur off" in text
+    assert text.endswith("# written: 3 of 3\n")
+    assert all(path.is_absolute() for path in sources(tmp_path / "out"))
+
+
+def test_the_same_seed_picks_the_same_files(tmp_path):
+    images(tmp_path / "src" / "a", 10)
+    images(tmp_path / "src" / "b", 10)
+    add_to_pool(tmp_path / "src", tmp_path / "one", count=6, seed=42)
+    add_to_pool(tmp_path / "src", tmp_path / "two", count=6, seed=42)
+    assert sources(tmp_path / "one") == sources(tmp_path / "two")
+
+
+def test_without_a_seed_one_is_chosen_and_recorded(tmp_path):
+    images(tmp_path / "src", 3)
+    result = add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
+    assert f"# seed: {result.seed}\n" in (tmp_path / "out" / MANIFEST_FILENAME).read_text()
+
+
+def test_equal_share_gives_a_small_folder_all_it_has(tmp_path):
+    images(tmp_path / "src" / "big", 30)
+    images(tmp_path / "src" / "small", 3)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=10, seed=1)
+    folders = [path.parent.name for path in sources(tmp_path / "out")]
+    assert folders.count("small") == 3 and folders.count("big") == 7
+
+
+def test_square_share_gives_bigger_folders_more(tmp_path):
+    images(tmp_path / "src" / "big", 16)
+    images(tmp_path / "src" / "small", 4)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=6, seed=1, share_type=ShareType.SQUARE)
+    folders = [path.parent.name for path in sources(tmp_path / "out")]
+    assert folders.count("big") == 4 and folders.count("small") == 2
+
+
+def test_every_folder_holding_media_gets_its_own_share(tmp_path):
+    images(tmp_path / "src" / "alice" / "2020", 10)
+    images(tmp_path / "src" / "alice" / "2021", 10)
+    images(tmp_path / "src" / "bob", 10)
+    images(tmp_path / "src", 10, prefix="loose")
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=8, seed=3)
+    folders = [path.parent.name for path in sources(tmp_path / "out")]
+    assert {name: folders.count(name) for name in set(folders)} == {
+        "2020": 2, "2021": 2, "bob": 2, "src": 2,
+    }
+
+
+def test_random_share_picks_from_one_pool(tmp_path):
+    images(tmp_path / "src" / "a", 4)
+    images(tmp_path / "src" / "b", 4)
+    result = add_to_pool(tmp_path / "src", tmp_path / "out", count=8, share_type=ShareType.RANDOM)
+    assert result.written == 8
+
+
+def test_count_is_an_upper_bound(tmp_path):
+    images(tmp_path / "src", 2)
+    assert add_to_pool(tmp_path / "src", tmp_path / "out", count=50).written == 2
+
+
+def test_useless_images_are_skipped(tmp_path):
+    noise(tmp_path / "src" / "good.png")
+    noise(tmp_path / "src" / "tiny.png", size=(300, 600))
+    Image.new("RGB", (400, 400), "black").save(tmp_path / "src" / "black.png")
+    (tmp_path / "src" / "broken.jpg").write_bytes(b"not an image")
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=10)
+    assert [path.name for path in sources(tmp_path / "out")] == ["good.png"]
+
+
+def test_min_size_can_be_lowered(tmp_path):
+    noise(tmp_path / "src" / "small.png", size=(200, 200))
+    assert add_to_pool(tmp_path / "src", tmp_path / "out", count=1, min_size=100).written == 1
+
+
+def test_filter_blur_skips_blurry_images(tmp_path):
+    noise(tmp_path / "src" / "sharp.png")
+    gradient = np.tile(np.linspace(0, 255, 400, dtype=np.uint8), (400, 1))
+    Image.fromarray(gradient).convert("RGB").save(tmp_path / "src" / "soft.png")
+    add_to_pool(tmp_path / "src", tmp_path / "all", count=5)
+    add_to_pool(tmp_path / "src", tmp_path / "sharp", count=5, filter_blur=50)
+    assert len(sources(tmp_path / "all")) == 2
+    assert [path.name for path in sources(tmp_path / "sharp")] == ["sharp.png"]
+    assert "--filter-blur 50" in (tmp_path / "sharp" / MANIFEST_FILENAME).read_text()
+
+
+def test_transparent_areas_become_white(tmp_path):
+    pixels = np.random.default_rng(0).integers(0, 256, (400, 400, 4), dtype=np.uint8)
+    pixels[:200, :, 3] = 0  # top half fully transparent
+    pixels[200:, :, 3] = 255
+    (tmp_path / "src").mkdir()
+    Image.fromarray(pixels, "RGBA").save(tmp_path / "src" / "cut-out.png")
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
+    with Image.open(tmp_path / "out" / "0001.jpg") as picture:
+        assert all(value > 245 for value in picture.getpixel((200, 50)))
+
+
+def test_metadata_is_not_copied(tmp_path):
+    pixels = np.random.default_rng(0).integers(0, 256, (400, 400, 3), dtype=np.uint8)
+    exif = Image.Exif()
+    exif[0x010F] = "Camera maker"
+    (tmp_path / "src").mkdir()
+    Image.fromarray(pixels).save(tmp_path / "src" / "photo.jpg", exif=exif)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
+    with Image.open(tmp_path / "out" / "0001.jpg") as picture:
+        assert not picture.getexif()
+
+
+def test_ignored_and_reserved_names_are_never_picked(tmp_path):
+    noise(tmp_path / "src" / "a" / "profile.png")
+    noise(tmp_path / "src" / "a" / "car.png")
+    noise(tmp_path / "src" / "a" / "real.png")
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=5, ignore=frozenset({"CAR.png"}))
+    assert [path.name for path in sources(tmp_path / "out")] == ["real.png"]
+
+
+def test_earlier_pools_and_the_pool_itself_are_never_picked_from(tmp_path):
+    images(tmp_path / "src", 3)
+    add_to_pool(tmp_path / "src", tmp_path / "src" / "first", count=3)
+    add_to_pool(tmp_path / "src", tmp_path / "src" / "second", count=10)
+    second = sources(tmp_path / "src" / "second")
+    assert second and all(path.parent == (tmp_path / "src").resolve() for path in second)
+
+
+def test_an_empty_pool_is_an_error_and_writes_nothing(tmp_path):
+    images(tmp_path / "src", 3)
+    with pytest.raises(JdasError, match="no videos"):
+        add_to_pool(tmp_path / "src", tmp_path / "out", count=1, types=MediaTypes.VIDEOS)
+    assert not (tmp_path / "out").exists()
+
+
+@needs_ffmpeg
+def test_a_video_gives_one_frame_from_its_middle_before_any_second(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=10)
+    images(tmp_path / "src", 2)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=3, seed=5)
+    moments = [pick.seconds for pick in picks(tmp_path / "out") if pick.seconds is not None]
+    assert len(moments) == 1 and 1.0 <= moments[0] <= 9.0
+
+
+@needs_ffmpeg
+def test_videos_give_spread_out_frames_once_the_pool_runs_dry(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=10)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=4, seed=5)
+    moments = sorted(pick.seconds for pick in picks(tmp_path / "out"))
+    assert len(moments) == 4
+    assert all(1.0 <= m <= 9.0 for m in moments)
+    assert all(b - a >= 1.0 for a, b in itertools.pairwise(moments))
+    with Image.open(tmp_path / "out" / "0001.jpg") as picture:
+        assert picture.size == (400, 400)
+
+
+@needs_ffmpeg
+def test_short_and_small_videos_are_skipped(tmp_path):
+    video(tmp_path / "src" / "short.mp4", seconds=0.5)
+    video(tmp_path / "src" / "small.mp4", seconds=5, size="160x120")
+    assert add_to_pool(tmp_path / "src", tmp_path / "out", count=3).written == 0
+
+
+@needs_ffmpeg
+def test_types_images_leaves_videos_out(tmp_path):
+    video(tmp_path / "src" / "clip.mp4")
+    images(tmp_path / "src", 1)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=5, types=MediaTypes.IMAGES)
+    assert [pick.seconds for pick in picks(tmp_path / "out")] == [None]
+
+
+def test_adding_again_continues_the_numbering_and_never_repeats_a_source(tmp_path):
+    images(tmp_path / "src", 5)
+    add_to_pool(tmp_path / "src", tmp_path / "pool", count=3, seed=1)
+    first = sources(tmp_path / "pool")
+    add_to_pool(tmp_path / "src", tmp_path / "pool", count=3, seed=1)
+    every = sources(tmp_path / "pool")
+    assert every[:3] == first
+    assert len(every) == 5 and len(set(every)) == 5  # nothing picked twice
+    names = sorted(p.name for p in (tmp_path / "pool").glob("*.jpg"))
+    assert names == [f"{n:04d}.jpg" for n in range(1, 6)]
+    text = (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
+    assert text.count("# dataset-picker run ") == 2
+    assert "# written: 2 of 3\n" in text
+
+
+def test_pool_without_a_manifest_gets_one_with_a_warning_and_numbering_continues(tmp_path, caplog):
+    images(tmp_path / "src", 3)
+    pool = tmp_path / "pool"
+    pool.mkdir()
+    noise(pool / "0007.png", seed=99)  # e.g. left by merging Pools
+    Pool.create(pool, ["cat"], {"0007.png": []})
+
+    add_to_pool(tmp_path / "src", pool, count=2, seed=1)
+
+    assert "no manifest.txt" in caplog.text
+    assert sorted(p.name for p in pool.glob("*.jpg")) == ["0008.jpg", "0009.jpg"]
+    assert len(sources(pool)) == 2
+    assert Pool.open(pool).queue() == ["0008.jpg", "0009.jpg"]  # picked images await annotation
+
+
+def test_a_folder_that_is_not_a_pool_is_refused_and_left_alone(tmp_path):
+    images(tmp_path / "src", 2)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "notes.txt").write_text("mine")
+    with pytest.raises(JdasError, match="not a Pool"):
+        add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["notes.txt"]
+
+
+def test_a_foreign_manifest_txt_is_refused(tmp_path):
+    images(tmp_path / "src", 2)
+    (tmp_path / "pool").mkdir()
+    (tmp_path / "pool" / MANIFEST_FILENAME).write_text("shopping list\n")
+    with pytest.raises(JdasError, match="not a Manifest"):
+        add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
+
+
+# --- the command line ---------------------------------------------------------------------
+
+
+def test_cli_filter_blur_alone_means_50_and_the_command_is_recorded(tmp_path):
+    images(tmp_path / "src", 2)
+    code = cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"),
+                     "--count", "1", "--share-type", "square", "--filter-blur"])
+    assert code == 0
+    text = (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
+    assert "--share-type square" in text and "--filter-blur 50" in text
+    assert "# command: jdas add-to-pool " in text
+
+
+def test_cli_reports_source_without_media(tmp_path, capsys):
+    (tmp_path / "src").mkdir()
+    assert cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "1"]) == 1
+    assert "no images or videos" in capsys.readouterr().err
+    assert not (tmp_path / "pool").exists()

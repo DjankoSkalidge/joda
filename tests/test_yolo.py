@@ -1,9 +1,9 @@
 import json
 
 import pytest
-
 from conftest import make_image
-from jdas.dataset import Box, Dataset, JdasError
+
+from jdas.pool import Box, JdasError, Pool
 from jdas.structure import plan_training_set, write_yolo
 
 
@@ -11,15 +11,15 @@ from jdas.structure import plan_training_set, write_yolo
 def plan(tmp_path):
     folder = tmp_path / "images"
     folder.mkdir()
-    dataset = Dataset.open(folder, labels=["cat", "dog"])
+    pool = Pool.open(folder, labels=["cat", "dog"])
     make_image(folder, "a.jpg")
-    dataset.save_annotation("a.jpg", [Box("dog", 0.5, 0.25, 0.2, 0.1), Box("cat", 0.1, 0.9, 0.05, 0.05)])
+    pool.save_annotation("a.jpg", [Box("dog", 0.5, 0.25, 0.2, 0.1), Box("cat", 0.1, 0.9, 0.05, 0.05)])
     make_image(folder, "b.png")
-    dataset.save_annotation("b.png", [])
+    pool.save_annotation("b.png", [])
     for i in range(8):
         make_image(folder, f"c{i}.jpg")
-        dataset.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
-    return plan_training_set(dataset, val=0.2, seed=7)  # default ratio: one negative, kept
+        pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
+    return plan_training_set(pool, val=0.2, seed=7)  # default ratio: one negative, kept
 
 
 def split_of(plan, name):
@@ -75,13 +75,13 @@ def test_data_yaml_names_every_label_in_stored_order_with_an_absolute_path(plan,
 def test_data_yaml_lists_test_only_when_the_test_split_has_images(tmp_path):
     folder = tmp_path / "images"
     folder.mkdir()
-    dataset = Dataset.open(folder, labels=["cat"])
+    pool = Pool.open(folder, labels=["cat"])
     for i in range(10):
         make_image(folder, f"c{i}.jpg")
-        dataset.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
+        pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
     out = tmp_path / "training_set"
 
-    write_yolo(plan_training_set(dataset, val=0.2, test=0.2, negatives=0.0, seed=1), out)
+    write_yolo(plan_training_set(pool, val=0.2, test=0.2, negatives=0.0, seed=1), out)
 
     assert "test: images/test\n" in (out / "data.yaml").read_text()
 

@@ -1,4 +1,4 @@
-"""The merge tool: combine Dataset folders into one (see ADR 0005)."""
+"""The merge tool: combine Pools into one (see ADR 0005)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,13 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jdas.dataset import METADATA_FILENAME, Box, Dataset, JdasError
-from jdas.manifest import MANIFEST_FILENAME, ForeignManifest, read_manifest, write_manifest
+from jdas.manifest import (
+    MANIFEST_FILENAME,
+    ForeignManifest,
+    read_manifest,
+    write_manifest,
+)
+from jdas.pool import METADATA_FILENAME, Box, JdasError, Pool
 
 
 @dataclass
@@ -50,22 +55,22 @@ class _Picture:
         return self.copies[0]
 
 
-def merge_datasets(inputs: list[Path], output: Path) -> MergeReport:
-    datasets = _open_inputs([Path(folder) for folder in inputs])
+def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
+    pools = _open_inputs([Path(folder) for folder in inputs])
     _check_output(output)
     report = MergeReport([InputReport(Path(folder)) for folder in inputs])
 
-    manifests = [_input_manifest(d, report) for d in datasets]
+    manifests = [_input_manifest(d, report) for d in pools]
     pictures: dict[str, _Picture] = {}  # content digest -> picture, in first-seen order
-    for i, dataset in enumerate(datasets):
-        gone = [n for n in dataset.missing_images() if dataset.annotation(n) is not None]
+    for i, pool in enumerate(pools):
+        gone = [n for n in pool.missing_images() if pool.annotation(n) is not None]
         if gone:
             report.warnings.append(
-                f"annotated in {dataset.folder} but no longer in the folder, left out: {', '.join(gone)}"
+                f"annotated in {pool.folder} but no longer in the folder, left out: {', '.join(gone)}"
             )
-        for name in dataset.images():
-            copy = _Copy(i, name, dataset.is_lost(name), dataset.annotation(name))
-            digest = _digest(dataset.folder / name)
+        for name in pool.images():
+            copy = _Copy(i, name, pool.is_lost(name), pool.annotation(name))
+            digest = _digest(pool.folder / name)
             pictures.setdefault(digest, _Picture([])).copies.append(copy)
 
     kept: list[tuple[_Copy, list[Box] | None]] = []
@@ -77,7 +82,7 @@ def merge_datasets(inputs: list[Path], output: Path) -> MergeReport:
                 report.inputs[copy.input].duplicates += 1
         if any(c.lost for c in picture.copies):
             continue  # someone decided this picture is unusable
-        kept.append((picture.first, _chosen_boxes(picture, datasets, report)))
+        kept.append((picture.first, _chosen_boxes(picture, pools, report)))
         report.inputs[picture.first.input].copied += 1
 
     width = max(4, len(str(len(kept))))
@@ -86,30 +91,30 @@ def merge_datasets(inputs: list[Path], output: Path) -> MergeReport:
     sources: dict[str, str] = {}
     for number, (copy, boxes) in enumerate(kept, start=1):
         new_name = f"{number:0{width}d}{Path(copy.name).suffix}"
-        shutil.copy2(datasets[copy.input].folder / copy.name, output / new_name)
+        shutil.copy2(pools[copy.input].folder / copy.name, output / new_name)
         if boxes is not None:
             annotations[new_name] = boxes
         if copy.name in manifests[copy.input]:
             sources[new_name] = manifests[copy.input][copy.name]
 
-    Dataset.create(output, datasets[0].labels, annotations)
+    Pool.create(output, pools[0].labels, annotations)
     if sources:
-        inputs_text = ", ".join(str(d.folder) for d in datasets)
+        inputs_text = ", ".join(str(d.folder) for d in pools)
         write_manifest(output, f"merged by jdas from {inputs_text}", sources)
     return report
 
 
-def _input_manifest(dataset: Dataset, report: MergeReport) -> dict[str, str]:
+def _input_manifest(pool: Pool, report: MergeReport) -> dict[str, str]:
     try:
-        return read_manifest(dataset.folder)
+        return read_manifest(pool.folder)
     except ForeignManifest:
         report.warnings.append(
-            f"{dataset.folder / MANIFEST_FILENAME} is not from dataset-picker; its sources are not kept"
+            f"{pool.folder / MANIFEST_FILENAME} is not a Manifest; its sources are not kept"
         )
         return {}
 
 
-def _chosen_boxes(picture: _Picture, datasets: list[Dataset], report: MergeReport) -> list[Box] | None:
+def _chosen_boxes(picture: _Picture, pools: list[Pool], report: MergeReport) -> list[Box] | None:
     """The first Annotation among the copies; warn if later ones disagree."""
     annotated = [c for c in picture.copies if c.boxes is not None]
     if not annotated:
@@ -118,8 +123,8 @@ def _chosen_boxes(picture: _Picture, datasets: list[Dataset], report: MergeRepor
     for other in annotated[1:]:
         if other.boxes != chosen.boxes:
             report.warnings.append(
-                f"{datasets[other.input].folder / other.name} is the same picture as "
-                f"{datasets[chosen.input].folder / chosen.name} with different Boxes; kept the first"
+                f"{pools[other.input].folder / other.name} is the same picture as "
+                f"{pools[chosen.input].folder / chosen.name} with different Boxes; kept the first"
             )
     return chosen.boxes
 
@@ -132,7 +137,7 @@ def _digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def _open_inputs(inputs: list[Path]) -> list[Dataset]:
+def _open_inputs(inputs: list[Path]) -> list[Pool]:
     seen: set[Path] = set()
     for folder in inputs:
         if folder.resolve() in seen:
@@ -142,10 +147,10 @@ def _open_inputs(inputs: list[Path]) -> list[Dataset]:
             raise JdasError(f"{folder} is not a folder")
         if not (folder / METADATA_FILENAME).exists():
             raise JdasError(f"{folder} has no {METADATA_FILENAME}; run 'jdas annotate' on it first")
-    datasets = [Dataset.open(folder) for folder in inputs]
+    pools = [Pool.open(folder) for folder in inputs]
 
-    first = datasets[0]
-    for other in datasets[1:]:
+    first = pools[0]
+    for other in pools[1:]:
         if set(other.labels) != set(first.labels):
             extra = sorted(set(other.labels) - set(first.labels))
             missing = sorted(set(first.labels) - set(other.labels))
@@ -155,7 +160,7 @@ def _open_inputs(inputs: list[Path]) -> list[Dataset]:
             if missing:
                 parts.append(f"lacks {', '.join(missing)}")
             raise JdasError(f"Label sets differ: {other.folder} {' and '.join(parts)}")
-    return datasets
+    return pools
 
 
 def _check_output(output: Path) -> None:

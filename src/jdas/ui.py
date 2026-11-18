@@ -27,7 +27,7 @@ class AnnotationWindow:
         self.root = root
         self.session = session
         self.colors = {
-            label: PALETTE[i % len(PALETTE)] for i, label in enumerate(session.dataset.labels)
+            label: PALETTE[i % len(PALETTE)] for i, label in enumerate(session.pool.labels)
         }
         self.image: Image.Image | None = None
         self.photo: ImageTk.PhotoImage | None = None
@@ -48,7 +48,7 @@ class AnnotationWindow:
         labels_bar = tk.Frame(self.main)
         labels_bar.pack(fill="x", padx=8, pady=2)
         self.label_buttons: dict[str, tk.Button] = {}
-        for i, label in enumerate(session.dataset.labels, start=1):
+        for i, label in enumerate(session.pool.labels, start=1):
             text = f"{i}  {label}" if i <= 9 else label
             button = tk.Button(
                 labels_bar,

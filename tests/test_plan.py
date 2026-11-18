@@ -1,22 +1,22 @@
 import pytest
-
 from conftest import make_image
-from jdas.dataset import Box, Dataset, JdasError
+
+from jdas.pool import Box, JdasError, Pool
 from jdas.structure import plan_training_set
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
 
-def dataset_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog")):
-    """A Dataset folder with `positives` images holding one cat Box, and `negatives` Negative samples."""
-    dataset = Dataset.open(tmp_path, labels=list(labels))
+def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog")):
+    """A Pool with `positives` images holding one cat Box, and `negatives` Negative samples."""
+    pool = Pool.open(tmp_path, labels=list(labels))
     for i in range(positives):
         make_image(tmp_path, f"p{i:03d}.jpg")
-        dataset.save_annotation(f"p{i:03d}.jpg", [CAT])
+        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
     for i in range(negatives):
         make_image(tmp_path, f"n{i:03d}.jpg")
-        dataset.save_annotation(f"n{i:03d}.jpg", [])
-    return dataset
+        pool.save_annotation(f"n{i:03d}.jpg", [])
+    return pool
 
 
 def all_names(plan):
@@ -24,9 +24,9 @@ def all_names(plan):
 
 
 def test_images_are_divided_by_the_split_fractions(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
 
-    plan = plan_training_set(dataset, val=0.2, test=0.0, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.2, test=0.0, negatives=0.0, seed=1)
 
     assert len(plan.splits["train"]) == 8
     assert len(plan.splits["val"]) == 2
@@ -35,26 +35,26 @@ def test_images_are_divided_by_the_split_fractions(tmp_path):
 
 
 def test_test_split_is_filled_when_asked_for(tmp_path):
-    dataset = dataset_with(tmp_path, positives=20)
+    pool = pool_with(tmp_path, positives=20)
 
-    plan = plan_training_set(dataset, val=0.2, test=0.1, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.0, seed=1)
 
     sizes = {split: len(names) for split, names in plan.splits.items()}
     assert sizes == {"train": 14, "val": 4, "test": 2}
 
 
 def test_same_seed_gives_the_same_plan_and_a_seed_is_always_recorded(tmp_path):
-    dataset = dataset_with(tmp_path, positives=30)
+    pool = pool_with(tmp_path, positives=30)
 
-    first = plan_training_set(dataset, negatives=0.0, seed=42)
-    again = plan_training_set(dataset, negatives=0.0, seed=42)
-    other = plan_training_set(dataset, negatives=0.0, seed=43)
-    unseeded = plan_training_set(dataset, negatives=0.0)
+    first = plan_training_set(pool, negatives=0.0, seed=42)
+    again = plan_training_set(pool, negatives=0.0, seed=42)
+    other = plan_training_set(pool, negatives=0.0, seed=43)
+    unseeded = plan_training_set(pool, negatives=0.0)
 
     assert first.splits == again.splits
     assert first.splits != other.splits
     assert isinstance(unseeded.seed, int)
-    assert plan_training_set(dataset, negatives=0.0, seed=unseeded.seed).splits == unseeded.splits
+    assert plan_training_set(pool, negatives=0.0, seed=unseeded.seed).splits == unseeded.splits
 
 
 @pytest.mark.parametrize(
@@ -62,9 +62,9 @@ def test_same_seed_gives_the_same_plan_and_a_seed_is_always_recorded(tmp_path):
     [(-0.1, 0.0), (0.0, 1.0), (0.6, 0.5), (1.0, 0.0)],
 )
 def test_impossible_fractions_are_refused(tmp_path, val, test):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
     with pytest.raises(JdasError):
-        plan_training_set(dataset, val=val, test=test, negatives=0.0, seed=1)
+        plan_training_set(pool, val=val, test=test, negatives=0.0, seed=1)
 
 
 def write_manifest(folder, entries, marker="# dataset-picker run 2026-11-18"):
@@ -77,14 +77,14 @@ def split_of(plan, name):
 
 
 def test_frames_from_one_video_never_end_up_in_different_splits(tmp_path):
-    dataset = dataset_with(tmp_path, positives=60)
+    pool = pool_with(tmp_path, positives=60)
     # p000-p049: ten videos of five frames each; p050-p059: still photos.
     entries = [(f"p{i:03d}.jpg", f"/media/clip{i // 5}.mp4@{i % 5}.000") for i in range(50)]
     entries += [(f"p{i:03d}.jpg", f"/media/photos/IMG_{i}.jpg") for i in range(50, 60)]
     write_manifest(tmp_path, entries)
 
     for seed in range(20):
-        plan = plan_training_set(dataset, val=0.2, test=0.1, negatives=0.0, seed=seed)
+        plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.0, seed=seed)
         for clip in range(10):
             frames = {split_of(plan, f"p{clip * 5 + k:03d}.jpg") for k in range(5)}
             assert len(frames) == 1, f"seed {seed}: clip{clip} divided over {frames}"
@@ -92,38 +92,38 @@ def test_frames_from_one_video_never_end_up_in_different_splits(tmp_path):
 
 
 def test_split_sizes_stay_close_to_the_fractions_with_source_groups(tmp_path):
-    dataset = dataset_with(tmp_path, positives=100)
+    pool = pool_with(tmp_path, positives=100)
     write_manifest(tmp_path, [(f"p{i:03d}.jpg", f"/v/clip{i // 4}.mp4@{i % 4}.000") for i in range(100)])
 
-    plan = plan_training_set(dataset, val=0.2, test=0.0, negatives=0.0, seed=3)
+    plan = plan_training_set(pool, val=0.2, test=0.0, negatives=0.0, seed=3)
 
     assert 16 <= len(plan.splits["val"]) <= 24
 
 
 def test_without_a_manifest_every_image_stands_alone(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
 
-    plan = plan_training_set(dataset, val=0.5, test=0.0, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.5, test=0.0, negatives=0.0, seed=1)
 
     assert len(plan.splits["val"]) == 5
     assert plan.warnings == []
 
 
-def test_a_manifest_not_written_by_dataset_picker_is_ignored_with_a_warning(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+def test_a_foreign_manifest_txt_is_ignored_with_a_warning(tmp_path):
+    pool = pool_with(tmp_path, positives=10)
     write_manifest(tmp_path, [(f"p{i:03d}.jpg", "/v/one.mp4@1.000") for i in range(10)], marker="# shopping list")
 
-    plan = plan_training_set(dataset, val=0.5, test=0.0, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.5, test=0.0, negatives=0.0, seed=1)
 
     assert len(plan.splits["val"]) == 5  # not grouped
     assert any("manifest.txt" in w for w in plan.warnings)
 
 
 def test_manifest_lines_for_files_no_longer_in_the_folder_are_ignored(tmp_path):
-    dataset = dataset_with(tmp_path, positives=4)
+    pool = pool_with(tmp_path, positives=4)
     write_manifest(tmp_path, [("gone.jpg", "/v/a.mp4@1.000"), ("p000.jpg", "/v/a.mp4@2.000")])
 
-    plan = plan_training_set(dataset, val=0.25, test=0.0, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.25, test=0.0, negatives=0.0, seed=1)
 
     assert all_names(plan) == ["p000.jpg", "p001.jpg", "p002.jpg", "p003.jpg"]
 
@@ -133,9 +133,9 @@ def negatives_in(plan, split):
 
 
 def test_surplus_negative_samples_are_left_out_to_reach_the_ratio_in_every_split(tmp_path):
-    dataset = dataset_with(tmp_path, positives=90, negatives=60)
+    pool = pool_with(tmp_path, positives=90, negatives=60)
 
-    plan = plan_training_set(dataset, val=0.2, negatives=0.25, seed=5)
+    plan = plan_training_set(pool, val=0.2, negatives=0.25, seed=5)
 
     for split in ("train", "val"):
         share = len(negatives_in(plan, split)) / len(plan.splits[split])
@@ -145,34 +145,34 @@ def test_surplus_negative_samples_are_left_out_to_reach_the_ratio_in_every_split
 
 
 def test_negative_ratio_defaults_to_one_in_ten(tmp_path):
-    dataset = dataset_with(tmp_path, positives=90, negatives=60)
+    pool = pool_with(tmp_path, positives=90, negatives=60)
 
-    plan = plan_training_set(dataset, val=0.2, seed=5)
+    plan = plan_training_set(pool, val=0.2, seed=5)
 
     negatives = [n for n in all_names(plan) if n.startswith("n")]
     assert len(negatives) == pytest.approx(10, abs=1)
 
 
 def test_zero_negative_ratio_leaves_out_all_negative_samples(tmp_path):
-    dataset = dataset_with(tmp_path, positives=20, negatives=10)
+    pool = pool_with(tmp_path, positives=20, negatives=10)
 
-    plan = plan_training_set(dataset, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, negatives=0.0, seed=1)
 
     assert all(n.startswith("p") for n in all_names(plan))
     assert len(all_names(plan)) == 20
 
 
 def test_too_few_negative_samples_for_an_explicit_ratio_is_refused_with_the_maximum(tmp_path):
-    dataset = dataset_with(tmp_path, positives=95, negatives=5)
+    pool = pool_with(tmp_path, positives=95, negatives=5)
 
     with pytest.raises(JdasError, match=r"5 Negative samples.*at most 0\.0\d"):
-        plan_training_set(dataset, negatives=0.2, seed=1)
+        plan_training_set(pool, negatives=0.2, seed=1)
 
 
 def test_too_few_negative_samples_for_the_default_ratio_warns_and_uses_them_all(tmp_path):
-    dataset = dataset_with(tmp_path, positives=95, negatives=5)
+    pool = pool_with(tmp_path, positives=95, negatives=5)
 
-    plan = plan_training_set(dataset, seed=1)
+    plan = plan_training_set(pool, seed=1)
 
     assert len([n for n in all_names(plan) if n.startswith("n")]) == 5
     assert any("Negative samples" in w for w in plan.warnings)
@@ -180,49 +180,49 @@ def test_too_few_negative_samples_for_the_default_ratio_warns_and_uses_them_all(
 
 @pytest.mark.parametrize("ratio", [-0.1, 1.0])
 def test_impossible_negative_ratio_is_refused(tmp_path, ratio):
-    dataset = dataset_with(tmp_path, positives=10, negatives=10)
+    pool = pool_with(tmp_path, positives=10, negatives=10)
     with pytest.raises(JdasError, match="--negatives"):
-        plan_training_set(dataset, negatives=ratio, seed=1)
+        plan_training_set(pool, negatives=ratio, seed=1)
 
 
 def test_lost_images_are_left_out_without_a_warning(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
     make_image(tmp_path, "blurry.jpg")
-    dataset.lose("blurry.jpg")
+    pool.lose("blurry.jpg")
 
-    plan = plan_training_set(dataset, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, negatives=0.0, seed=1)
 
     assert "blurry.jpg" not in all_names(plan)
     assert plan.warnings == []
 
 
 def test_unannotated_images_are_counted_in_a_warning_and_left_out(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
     make_image(tmp_path, "todo1.jpg")
     make_image(tmp_path, "todo2.jpg")
 
-    plan = plan_training_set(dataset, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, negatives=0.0, seed=1)
 
     assert len(all_names(plan)) == 10
     assert any("2 Unannotated" in w for w in plan.warnings)
 
 
 def test_annotation_without_its_image_file_is_warned_about_and_left_out(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
     (tmp_path / "p003.jpg").unlink()
 
-    plan = plan_training_set(dataset, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, negatives=0.0, seed=1)
 
     assert "p003.jpg" not in all_names(plan)
     assert any("p003.jpg" in w for w in plan.warnings)
 
 
 def test_images_sharing_a_name_keep_only_the_first_with_a_one_line_note(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
     make_image(tmp_path, "p004.png")
-    dataset.save_annotation("p004.png", [CAT])
+    pool.save_annotation("p004.png", [CAT])
 
-    plan = plan_training_set(dataset, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, negatives=0.0, seed=1)
 
     assert "p004.jpg" in all_names(plan)
     assert "p004.png" not in all_names(plan)
@@ -235,41 +235,41 @@ def test_images_sharing_a_name_keep_only_the_first_with_a_one_line_note(tmp_path
     ids=["val-empty", "test-empty", "nothing-annotated"],
 )
 def test_a_split_that_ends_up_empty_is_refused(tmp_path, positives, val, test):
-    dataset = dataset_with(tmp_path, positives=positives)
+    pool = pool_with(tmp_path, positives=positives)
     with pytest.raises(JdasError, match="empty"):
-        plan_training_set(dataset, val=val, test=test, negatives=0.0, seed=1)
+        plan_training_set(pool, val=val, test=test, negatives=0.0, seed=1)
 
 
 def test_one_video_covering_the_whole_folder_cannot_be_split(tmp_path):
-    dataset = dataset_with(tmp_path, positives=10)
+    pool = pool_with(tmp_path, positives=10)
     write_manifest(tmp_path, [(f"p{i:03d}.jpg", f"/v/only.mp4@{i}.000") for i in range(10)])
 
     with pytest.raises(JdasError, match="empty"):
-        plan_training_set(dataset, val=0.2, negatives=0.0, seed=1)
+        plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
 
 
 def test_labels_without_boxes_in_val_or_test_are_named_in_short_warnings(tmp_path):
     # Every image holds a cat; "dog" and "bird" never appear anywhere.
-    dataset = dataset_with(tmp_path, positives=20, labels=("cat", "dog", "bird"))
+    pool = pool_with(tmp_path, positives=20, labels=("cat", "dog", "bird"))
 
-    plan = plan_training_set(dataset, val=0.2, test=0.1, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.0, seed=1)
 
     assert plan.label_gaps() == ["val: no dog", "val: no bird", "test: no dog", "test: no bird"]
 
 
 def test_no_label_gaps_for_a_test_split_that_was_not_asked_for(tmp_path):
-    dataset = dataset_with(tmp_path, positives=20, labels=("cat",))
+    pool = pool_with(tmp_path, positives=20, labels=("cat",))
 
-    plan = plan_training_set(dataset, val=0.2, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
 
     assert plan.label_gaps() == []
 
 
 def test_split_fractions_still_hold_after_surplus_negative_samples_are_left_out(tmp_path):
-    dataset = dataset_with(tmp_path, positives=90, negatives=90)
+    pool = pool_with(tmp_path, positives=90, negatives=90)
 
     for seed in range(10):
-        plan = plan_training_set(dataset, val=0.2, test=0.1, negatives=0.1, seed=seed)
+        plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.1, seed=seed)
 
         total = len(all_names(plan))
         assert len(plan.splits["val"]) / total == pytest.approx(0.2, abs=0.03), seed

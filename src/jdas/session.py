@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-
 from pathlib import Path
 
-from jdas.dataset import Box, Dataset
 from jdas.orientation import normalize_orientation
+from jdas.pool import Box, Pool
 
 # Normalised coordinates are stored with this many decimals (sub-pixel for any
 # realistic image size, and keeps the Metadata file readable).
@@ -37,11 +36,11 @@ class Summary:
 
 
 class AnnotationSession:
-    def __init__(self, dataset: Dataset, queue: list[str]):
-        self.dataset = dataset
+    def __init__(self, pool: Pool, queue: list[str]):
+        self.pool = pool
         self._queue = list(queue)
         self._index = 0
-        self.label = dataset.labels[0]
+        self.label = pool.labels[0]
         self.summary = Summary()
         self._load_current()
 
@@ -55,21 +54,21 @@ class AnnotationSession:
 
     @property
     def image_path(self) -> Path | None:
-        return None if self.done else self.dataset.folder / self.image_name
+        return None if self.done else self.pool.folder / self.image_name
 
     @property
     def position(self) -> tuple[int, int]:
         return self._index + 1, len(self._queue)
 
     def select_label(self, label: str) -> None:
-        if label not in self.dataset.labels:
+        if label not in self.pool.labels:
             raise ValueError(f"unknown label {label!r}")
         self.label = label
 
     def select_label_number(self, number: int) -> None:
         """Keyboard shortcut: 1 selects the first Label. Out of range is ignored."""
-        if 1 <= number <= len(self.dataset.labels):
-            self.label = self.dataset.labels[number - 1]
+        if 1 <= number <= len(self.pool.labels):
+            self.label = self.pool.labels[number - 1]
 
     @property
     def has_unsaved_changes(self) -> bool:
@@ -97,7 +96,7 @@ class AnnotationSession:
         # Boxes were drawn on the EXIF-rotated view; bake the rotation into the
         # file first so pixels and Annotation always agree (ADR 0003).
         normalize_orientation(self.image_path)
-        self.dataset.save_annotation(self.image_name, self.boxes)
+        self.pool.save_annotation(self.image_name, self.boxes)
         if self.boxes:
             self.summary.annotated += 1
         else:
@@ -110,7 +109,7 @@ class AnnotationSession:
 
     def lose(self) -> None:
         normalize_orientation(self.image_path)
-        self.dataset.lose(self.image_name)
+        self.pool.lose(self.image_name)
         self.summary.lost += 1
         self._advance()
 
@@ -119,6 +118,6 @@ class AnnotationSession:
         self._load_current()
 
     def _load_current(self) -> None:
-        existing = None if self.done else self.dataset.annotation(self.image_name)
+        existing = None if self.done else self.pool.annotation(self.image_name)
         self._saved_boxes: list[Box] = existing or []
         self.boxes = list(self._saved_boxes)

@@ -1,10 +1,10 @@
 import json
 
 import pytest
-
 from conftest import make_image
+
 from jdas.cli import main
-from jdas.dataset import Box, Dataset
+from jdas.pool import Box, Pool
 
 
 @pytest.fixture
@@ -12,17 +12,17 @@ def folder(tmp_path):
     """90 images with one cat Box each and 10 Negative samples."""
     folder = tmp_path / "images"
     folder.mkdir()
-    dataset = Dataset.open(folder, labels=["cat", "dog"])
+    pool = Pool.open(folder, labels=["cat", "dog"])
     for i in range(90):
         make_image(folder, f"p{i:03d}.jpg")
-        dataset.save_annotation(f"p{i:03d}.jpg", [Box("cat", 0.5, 0.5, 0.2, 0.2)])
+        pool.save_annotation(f"p{i:03d}.jpg", [Box("cat", 0.5, 0.5, 0.2, 0.2)])
     for i in range(10):
         make_image(folder, f"n{i:03d}.jpg")
-        dataset.save_annotation(f"n{i:03d}.jpg", [])
+        pool.save_annotation(f"n{i:03d}.jpg", [])
     return folder
 
 
-def test_structure_writes_training_set_next_to_the_dataset_folder_by_default(folder):
+def test_structure_writes_training_set_next_to_the_pool_folder_by_default(folder):
     code = main(["structure", str(folder), "--seed", "1"])
 
     out = folder.parent / "training_set"

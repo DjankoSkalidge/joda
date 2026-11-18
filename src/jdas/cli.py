@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import logging
+import shlex
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from jdas.dataset import METADATA_FILENAME, Dataset, JdasError
-from jdas.merge import merge_datasets
+from jdas.merge import merge_pools
+from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.session import AnnotationSession
 from jdas.structure import SPLITS, Plan, plan_training_set, write_yolo
 
@@ -21,7 +23,7 @@ def _parse_labels(value: str) -> list[str]:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="jdas", description="Data annotation and structuring for image datasets."
+        prog="jdas", description="Data annotation and structuring: from photos and videos to a Training set."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -53,10 +55,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="turn an annotated folder into a Training set split into train/val/test",
         description=(
             "Copy FOLDER's annotated images into a Training set divided into Splits. "
-            "Frames from one video (per dataset-picker's manifest.txt) stay in one Split."
+            "Frames from one video (per the Pool's manifest.txt) stay in one Split."
         ),
     )
-    structure.add_argument("folder", type=Path, help="the annotated Dataset folder")
+    structure.add_argument("folder", type=Path, help="the annotated Pool")
     structure.add_argument(
         "output",
         type=Path,
@@ -77,16 +79,65 @@ def _build_parser() -> argparse.ArgumentParser:
 
     merge = sub.add_parser(
         "merge",
-        help="combine annotated Dataset folders into a new one",
+        help="combine annotated Pools into a new one",
         description=(
-            "Copy every image except Lost ones from two or more Dataset folders into OUTPUT, "
+            "Copy every image except Lost ones from two or more Pools into OUTPUT, "
             "renumbered 0001, 0002, ... in the order given, with a merged jdas_metadata.json "
             "and manifest.txt. All folders must have the same Label set."
         ),
     )
-    merge.add_argument("folders", type=Path, nargs="+", metavar="FOLDER", help="Dataset folders, then OUTPUT")
+    merge.add_argument("folders", type=Path, nargs="+", metavar="FOLDER", help="Pools, then OUTPUT")
     merge.set_defaults(merge_parser=merge)
+
+    _add_add_to_pool(sub)
     return parser
+
+
+def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
+    from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD
+    from jdas.add_to_pool.shares import ShareType
+    from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE
+    from jdas.media import MediaTypes
+
+    parser = sub.add_parser(
+        "add-to-pool",
+        help="pick images and video frames at random from SOURCE into a Pool",
+        description="Pick up to N images and video frames at random from SOURCE (subfolders "
+        "included) and add them to POOL as numbered JPEGs, recording where each came from in "
+        "the Pool's manifest.txt. Adding again continues the numbering and never picks a "
+        "source twice.",
+    )
+    parser.add_argument("source", type=Path, help="the folder of photos and videos to pick from")
+    parser.add_argument("pool", type=Path, help="the Pool to add to; created if missing")
+    parser.add_argument("--count", type=int, required=True, metavar="N", help="how many pictures to add at most")
+    parser.add_argument(
+        "--types", choices=[t.value for t in MediaTypes], default=MediaTypes.BOTH.value,
+        help="pick from images, video frames, or both (default: both)",
+    )
+    parser.add_argument(
+        "--share-type", choices=[t.value for t in ShareType], default=ShareType.EQUAL.value,
+        help="how picks are divided among folders: equal per folder, square root of a folder's "
+        "size, or random over all Source Media (default: equal)",
+    )
+    parser.add_argument(
+        "--seed", type=int, metavar="N",
+        help="seed for the random picks, to repeat a run (default: a new one, kept in the manifest)",
+    )
+    parser.add_argument(
+        "--min-size", type=int, default=DEFAULT_MIN_SIZE, metavar="N",
+        help=f"skip images and videos whose shorter side is under N px (default: {DEFAULT_MIN_SIZE})",
+    )
+    parser.add_argument(
+        "--filter-blur", type=float, nargs="?", const=DEFAULT_BLUR_THRESHOLD, metavar="N",
+        help=f"skip pictures blurrier than N (default when given without N: "
+        f"{DEFAULT_BLUR_THRESHOLD:g}; higher is stricter)",
+    )
+    parser.add_argument(
+        "--ignore", action="append", default=[], metavar="NAME",
+        help="a filename never to pick, e.g. car.png; repeat for more",
+    )
+    parser.add_argument("--verbose", action="store_true", help="show per-file detail")
+    parser.set_defaults(add_parser=parser)
 
 
 def _default_ui(session: AnnotationSession) -> None:
@@ -100,9 +151,12 @@ def main(
     ui: Callable[[AnnotationSession], None] = _default_ui,
 ) -> int:
     args = _build_parser().parse_args(argv)
+    command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
     if args.command == "merge" and len(args.folders) < 3:
-        args.merge_parser.error("needs at least two Dataset folders and an output folder")
+        args.merge_parser.error("needs at least two Pools and an output folder")
     try:
+        if args.command == "add-to-pool":
+            return _add_to_pool(args, command_line)
         if args.command == "merge":
             return _merge(args.folders[:-1], args.folders[-1])
         if args.command == "structure":
@@ -116,9 +170,9 @@ def main(
 def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None]) -> int:
     if not args.folder.is_dir():
         raise JdasError(f"{args.folder} is not a folder")
-    dataset = Dataset.open(args.folder, labels=args.labels)
+    pool = Pool.open(args.folder, labels=args.labels)
 
-    missing = dataset.missing_images()
+    missing = pool.missing_images()
     if missing:
         print(
             f"jdas: warning: {len(missing)} recorded image(s) are no longer in the folder "
@@ -126,12 +180,12 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None])
             file=sys.stderr,
         )
 
-    queue = dataset.queue(redo=args.redo)
+    queue = pool.queue(redo=args.redo)
     if not queue:
         print("Nothing to annotate: every image is annotated or lost.")
         return 0
 
-    ui(AnnotationSession(dataset, queue))
+    ui(AnnotationSession(pool, queue))
     return 0
 
 
@@ -143,7 +197,7 @@ def _structure(args: argparse.Namespace) -> int:
     output = args.output or args.folder.resolve().parent / DEFAULT_OUTPUT_NAME
 
     plan = plan_training_set(
-        Dataset.open(args.folder), val=args.val, test=args.test, negatives=args.negatives, seed=args.seed
+        Pool.open(args.folder), val=args.val, test=args.test, negatives=args.negatives, seed=args.seed
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
@@ -157,7 +211,7 @@ def _structure(args: argparse.Namespace) -> int:
 
 
 def _summary_table(plan: Plan) -> str:
-    labels = plan.dataset.labels
+    labels = plan.pool.labels
     rows = [["Split", "Images", "Negatives", "", *labels]]
     for split in SPLITS:
         names = plan.splits[split]
@@ -180,7 +234,7 @@ def _summary_table(plan: Plan) -> str:
 
 
 def _merge(inputs: list[Path], output: Path) -> int:
-    report = merge_datasets(inputs, output)
+    report = merge_pools(inputs, output)
     for warning in report.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
     for entry in report.inputs:
@@ -191,4 +245,54 @@ def _merge(inputs: list[Path], output: Path) -> int:
             parts.append(f"{entry.duplicates} duplicate{'s' if entry.duplicates != 1 else ''} skipped")
         print(f"{entry.folder}: {', '.join(parts)}")
     print(f"Merged {report.total} images into {output}")
+    return 0
+
+
+class _CliFormatter(logging.Formatter):
+    """'jdas: warning: ...' for problems, the bare message for progress."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = record.getMessage()
+        if record.levelno >= logging.WARNING:
+            return f"jdas: {record.levelname.lower()}: {message}"
+        return message
+
+
+def _show_tool_messages(verbose: bool) -> None:
+    log = logging.getLogger("jdas")
+    if not any(isinstance(h.formatter, _CliFormatter) for h in log.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(_CliFormatter())
+        log.addHandler(handler)
+    log.setLevel(logging.DEBUG if verbose else logging.INFO)
+
+
+def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
+    from jdas.add_to_pool.shares import ShareType
+    from jdas.add_to_pool.tool import add_to_pool
+    from jdas.media import MediaTypes
+
+    parser = args.add_parser
+    if not args.source.is_dir():
+        parser.error(f"not a folder: {args.source}")
+    if args.count < 1:
+        parser.error("--count must be at least 1")
+    if args.min_size < 1:
+        parser.error("--min-size must be at least 1")
+    if args.filter_blur is not None and args.filter_blur < 0:
+        parser.error("--filter-blur must be 0 or more")
+
+    _show_tool_messages(args.verbose)
+    add_to_pool(
+        args.source,
+        args.pool,
+        count=args.count,
+        types=MediaTypes(args.types),
+        share_type=ShareType(args.share_type),
+        seed=args.seed,
+        min_size=args.min_size,
+        filter_blur=args.filter_blur,
+        ignore=frozenset(args.ignore),
+        command=command_line,
+    )
     return 0

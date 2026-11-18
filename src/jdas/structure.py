@@ -1,4 +1,4 @@
-"""The structuring tool: turn a Dataset folder into a Training set (see GLOSSARY.md)."""
+"""The structuring tool: turn a Pool into a Training set (see GLOSSARY.md)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jdas.dataset import Box, Dataset, JdasError
 from jdas.manifest import MANIFEST_FILENAME, ForeignManifest, read_manifest
+from jdas.pool import Box, JdasError, Pool
 
 SPLITS = ("train", "val", "test")
 DEFAULT_NEGATIVE_RATIO = 0.1
@@ -21,14 +21,14 @@ _VIDEO_MOMENT = re.compile(r"^(.*)@\d+(\.\d+)?$")
 class Plan:
     """Which annotated image goes into which Split; nothing is written yet."""
 
-    dataset: Dataset
+    pool: Pool
     splits: dict[str, list[str]]
     seed: int
     options: dict[str, float]  # val, test and the Negative ratio actually used
     warnings: list[str] = field(default_factory=list)
 
     def boxes(self, name: str) -> list[Box]:
-        return self.dataset.annotation(name) or []
+        return self.pool.annotation(name) or []
 
     def label_gaps(self) -> list[str]:
         """Short notes for each Label with no Boxes in a non-empty val or test Split."""
@@ -37,12 +37,12 @@ class Plan:
             if not self.splits[split]:
                 continue
             present = {box.label for name in self.splits[split] for box in self.boxes(name)}
-            gaps += [f"{split}: no {label}" for label in self.dataset.labels if label not in present]
+            gaps += [f"{split}: no {label}" for label in self.pool.labels if label not in present]
         return gaps
 
 
 def plan_training_set(
-    dataset: Dataset,
+    pool: Pool,
     val: float = 0.2,
     test: float = 0.0,
     negatives: float | None = None,
@@ -62,12 +62,12 @@ def plan_training_set(
     rng = random.Random(seed)
 
     warnings: list[str] = []
-    names = _usable_images(dataset, warnings)
-    groups = _source_groups(dataset.folder, names, warnings)
+    names = _usable_images(pool, warnings)
+    groups = _source_groups(pool.folder, names, warnings)
     rng.shuffle(groups)
 
     total = len(names)
-    negative = {n for n in names if not dataset.annotation(n)}
+    negative = {n for n in names if not pool.annotation(n)}
     # Share out groups with Boxes and Negative-only groups separately, so that
     # leaving out surplus Negative samples later shrinks every Split alike.
     splits: dict[str, list[str]] = {s: [] for s in SPLITS}
@@ -89,21 +89,21 @@ def plan_training_set(
                 + "); annotate more images or change --val/--test"
             )
     options = {"val": val, "test": test, "negatives": ratio}
-    return Plan(dataset, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
+    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
 
 
-def _usable_images(dataset: Dataset, warnings: list[str]) -> list[str]:
+def _usable_images(pool: Pool, warnings: list[str]) -> list[str]:
     """Annotated images present in the folder, at most one per file stem."""
-    unannotated = len(dataset.queue())
+    unannotated = len(pool.queue())
     if unannotated:
         warnings.append(f"{unannotated} Unannotated images are left out")
-    gone = [n for n in dataset.missing_images() if dataset.annotation(n) is not None]
+    gone = [n for n in pool.missing_images() if pool.annotation(n) is not None]
     if gone:
         warnings.append(f"annotated but no longer in the folder, left out: {', '.join(gone)}")
 
     kept: dict[str, str] = {}  # stem -> image; label files are named by stem
-    for name in dataset.images():  # sorted, so the first in filename order wins
-        if dataset.annotation(name) is None:
+    for name in pool.images():  # sorted, so the first in filename order wins
+        if pool.annotation(name) is None:
             continue
         stem = Path(name).stem
         if stem in kept:
@@ -174,14 +174,14 @@ def _pick_split(splits: dict[str, list[str]], targets: dict[str, int], size: int
 
 
 def _source_groups(folder: Path, names: list[str], warnings: list[str]) -> list[list[str]]:
-    """Group `names` by video source using dataset-picker's manifest (ADR 0004).
+    """Group `names` by video source using the Pool's Manifest (ADR 0004).
 
     Without a manifest, every image is a Source group of one.
     """
     try:
         source_of = read_manifest(folder)
     except ForeignManifest:
-        warnings.append(f"{MANIFEST_FILENAME} is not from dataset-picker; video frames are not grouped")
+        warnings.append(f"{MANIFEST_FILENAME} is not a Manifest; video frames are not grouped")
         source_of = {}
     groups: dict[str, list[str]] = {}
     for name in sorted(names):
@@ -200,7 +200,7 @@ def write_yolo(plan: Plan, output: Path) -> None:
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise JdasError(f"{output} is not empty; choose another output folder or delete it")
     output.mkdir(parents=True, exist_ok=True)
-    class_ids = {label: i for i, label in enumerate(plan.dataset.labels)}
+    class_ids = {label: i for i, label in enumerate(plan.pool.labels)}
     for split, names in plan.splits.items():
         if not names:
             continue
@@ -209,7 +209,7 @@ def write_yolo(plan: Plan, output: Path) -> None:
         images_dir.mkdir(parents=True, exist_ok=True)
         labels_dir.mkdir(parents=True, exist_ok=True)
         for name in names:
-            shutil.copy2(plan.dataset.folder / name, images_dir / name)
+            shutil.copy2(plan.pool.folder / name, images_dir / name)
             lines = [
                 f"{class_ids[b.label]} {b.cx:.6f} {b.cy:.6f} {b.w:.6f} {b.h:.6f}\n"
                 for b in plan.boxes(name)
@@ -218,7 +218,7 @@ def write_yolo(plan: Plan, output: Path) -> None:
 
     _write_data_yaml(plan, output)
     record = {
-        "source": str(plan.dataset.folder.resolve()),
+        "source": str(plan.pool.folder.resolve()),
         "seed": plan.seed,
         "options": {**plan.options, "format": "yolo"},
         "counts": {split: len(names) for split, names in plan.splits.items()},
@@ -233,5 +233,5 @@ def _write_data_yaml(plan: Plan, output: Path) -> None:
         if plan.splits[split]:
             lines.append(f"{split}: images/{split}")
     lines.append("names:")
-    lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.dataset.labels)]
+    lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.pool.labels)]
     (output / "data.yaml").write_text("\n".join(lines) + "\n")

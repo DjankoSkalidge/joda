@@ -1,8 +1,8 @@
 import pytest
+from conftest import make_image
 from PIL import Image
 
-from conftest import make_image
-from jdas.dataset import Box, Dataset
+from jdas.pool import Box, Pool
 from jdas.session import AnnotationSession
 
 
@@ -10,8 +10,8 @@ def start(tmp_path, names, labels=("cat", "dog"), redo=None):
     for name in names:
         if not (tmp_path / name).exists():
             make_image(tmp_path, name)
-    dataset = Dataset.open(tmp_path, labels=list(labels))
-    return AnnotationSession(dataset, dataset.queue(redo=redo))
+    pool = Pool.open(tmp_path, labels=list(labels))
+    return AnnotationSession(pool, pool.queue(redo=redo))
 
 
 def test_save_next_stores_drawn_boxes_and_moves_on(tmp_path):
@@ -25,7 +25,7 @@ def test_save_next_stores_drawn_boxes_and_moves_on(tmp_path):
     assert session.image_name == "b.jpg"
     assert session.position == (2, 2)
     assert session.boxes == []
-    assert Dataset.open(tmp_path).annotation("a.jpg") == [Box("cat", 0.3, 0.3, 0.4, 0.2)]
+    assert Pool.open(tmp_path).annotation("a.jpg") == [Box("cat", 0.3, 0.3, 0.4, 0.2)]
 
 
 def test_session_is_done_after_the_last_image(tmp_path):
@@ -65,7 +65,7 @@ def test_skip_records_nothing_and_image_returns_next_session(tmp_path):
     session.skip()
 
     assert session.image_name == "b.jpg"
-    assert Dataset.open(tmp_path, labels=["cat", "dog"]).queue() == ["a.jpg", "b.jpg"]
+    assert Pool.open(tmp_path, labels=["cat", "dog"]).queue() == ["a.jpg", "b.jpg"]
 
 
 def test_lose_marks_image_lost_and_moves_on(tmp_path):
@@ -74,7 +74,7 @@ def test_lose_marks_image_lost_and_moves_on(tmp_path):
     session.lose()
 
     assert session.image_name == "b.jpg"
-    assert Dataset.open(tmp_path).is_lost("a.jpg")
+    assert Pool.open(tmp_path).is_lost("a.jpg")
 
 
 def test_summary_counts_what_happened_this_session(tmp_path):
@@ -130,7 +130,7 @@ def test_has_unsaved_changes_only_after_editing_boxes(tmp_path):
 def test_redo_starts_with_the_existing_boxes(tmp_path):
     make_image(tmp_path, "a.jpg")
     existing = [Box("dog", 0.5, 0.5, 0.2, 0.2)]
-    Dataset.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", existing)
+    Pool.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", existing)
 
     session = start(tmp_path, ["a.jpg"], redo=["a.jpg"])
 
