@@ -1,0 +1,228 @@
+"""Tkinter window for the annotation tool (ADR 0001).
+
+Deliberately thin: it draws state and forwards events to AnnotationSession,
+which holds all behaviour and is what the tests cover.
+"""
+
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import messagebox
+
+from PIL import Image, ImageOps, ImageTk
+
+from jdas.session import AnnotationSession
+from jdas.viewport import Viewport
+
+# Distinct, readable on light and dark images; cycles for more than 10 labels.
+PALETTE = [
+    "#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231",
+    "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4",
+]
+CANVAS_BG = "#202020"
+
+
+class AnnotationWindow:
+    def __init__(self, root: tk.Tk, session: AnnotationSession):
+        self.root = root
+        self.session = session
+        self.colors = {
+            label: PALETTE[i % len(PALETTE)] for i, label in enumerate(session.dataset.labels)
+        }
+        self.image: Image.Image | None = None
+        self.photo: ImageTk.PhotoImage | None = None
+        self.view: Viewport | None = None
+        self.drag_start: tuple[float, float] | None = None
+        self.rubber_band: int | None = None
+
+        root.title("jdas annotate")
+        root.geometry("1100x800")
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+        self.main = tk.Frame(root)
+        self.main.pack(fill="both", expand=True)
+
+        self.status = tk.Label(self.main, anchor="w", font=("TkDefaultFont", 11, "bold"))
+        self.status.pack(fill="x", padx=8, pady=(6, 2))
+
+        labels_bar = tk.Frame(self.main)
+        labels_bar.pack(fill="x", padx=8, pady=2)
+        self.label_buttons: dict[str, tk.Button] = {}
+        for i, label in enumerate(session.dataset.labels, start=1):
+            text = f"{i}  {label}" if i <= 9 else label
+            button = tk.Button(
+                labels_bar,
+                text=text,
+                bg=self.colors[label],
+                activebackground=self.colors[label],
+                command=lambda lab=label: self.select_label(lab),
+            )
+            button.pack(side="left", padx=2)
+            self.label_buttons[label] = button
+
+        self.canvas = tk.Canvas(self.main, bg=CANVAS_BG, highlightthickness=0, cursor="crosshair")
+        self.canvas.pack(fill="both", expand=True, padx=8, pady=4)
+
+        actions = tk.Frame(self.main)
+        actions.pack(fill="x", padx=8, pady=(2, 8))
+        tk.Button(actions, text="Undo (Ctrl+Z)", command=self.undo).pack(side="left")
+        tk.Label(actions, text="Right-click a box to delete it", fg="gray").pack(side="left", padx=12)
+        tk.Button(actions, text="Save & Next (Enter)", command=self.save_next).pack(side="right")
+        tk.Button(actions, text="Skip (S)", command=self.skip).pack(side="right", padx=4)
+        tk.Button(actions, text="Lose (L)", command=self.lose).pack(side="right", padx=4)
+
+        self.canvas.bind("<Configure>", lambda _e: self.render())
+        self.canvas.bind("<ButtonPress-1>", self.on_press)
+        self.canvas.bind("<B1-Motion>", self.on_drag)
+        self.canvas.bind("<ButtonRelease-1>", self.on_release)
+        self.canvas.bind("<ButtonPress-3>", self.on_right_click)
+        root.bind("<Return>", lambda _e: self.save_next())
+        root.bind("<KeyPress-s>", lambda _e: self.skip())
+        root.bind("<KeyPress-l>", lambda _e: self.lose())
+        root.bind("<Control-z>", lambda _e: self.undo())
+        for n in range(1, 10):
+            root.bind(f"<KeyPress-{n}>", lambda _e, n=n: self.select_label_number(n))
+
+        self.load_image()
+
+    # --- state -> screen -------------------------------------------------
+
+    def load_image(self) -> None:
+        if self.session.done:
+            self.show_summary()
+            return
+        with Image.open(self.session.image_path) as raw:
+            # Show the image the way its EXIF tag says; Boxes are relative to this view.
+            self.image = ImageOps.exif_transpose(raw).convert("RGB")
+        self.render()
+
+    def render(self) -> None:
+        if self.session.done or self.image is None:
+            return
+        index, total = self.session.position
+        self.status.config(text=f"{index} / {total}    {self.session.image_name}")
+        for label, button in self.label_buttons.items():
+            selected = label == self.session.label
+            button.config(relief="sunken" if selected else "raised", bd=4 if selected else 1)
+
+        cw, ch = self.canvas.winfo_width(), self.canvas.winfo_height()
+        if cw < 2 or ch < 2:
+            return
+        self.view = Viewport.fit(self.image.size, (cw, ch))
+        left, top, width, height = self.view.image_rect
+        shown = self.image.resize((max(1, round(width)), max(1, round(height))), Image.LANCZOS)
+        self.photo = ImageTk.PhotoImage(shown)
+        self.canvas.delete("all")
+        self.canvas.create_image(left, top, image=self.photo, anchor="nw")
+        for box in self.session.boxes:
+            color = self.colors.get(box.label, "white")
+            x0, y0, x1, y1 = self.view.box_on_canvas(box)
+            self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=2)
+            tag_y = y0 - 16 if y0 - 16 >= top else y0
+            text = self.canvas.create_text(
+                x0 + 3, tag_y + 1, text=box.label, anchor="nw", fill="black",
+                font=("TkDefaultFont", 9, "bold"),
+            )
+            self.canvas.create_rectangle(self.canvas.bbox(text), fill=color, outline=color)
+            self.canvas.tag_raise(text)
+
+    def show_summary(self) -> None:
+        s = self.session.summary
+        self.main.destroy()
+        frame = tk.Frame(self.root, padx=40, pady=40)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text="All done", font=("TkDefaultFont", 18, "bold")).pack(pady=(0, 16))
+        for name, count in [
+            ("Annotated", s.annotated),
+            ("Negative samples", s.negative),
+            ("Lost", s.lost),
+            ("Skipped", s.skipped),
+        ]:
+            tk.Label(frame, text=f"{name}: {count}", font=("TkDefaultFont", 12)).pack(anchor="center")
+        tk.Button(frame, text="Close", command=self.root.destroy, width=12).pack(pady=(20, 0))
+        for key in ["<Return>", "<KeyPress-s>", "<KeyPress-l>", "<Control-z>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
+            self.root.unbind(key)
+        self.root.bind("<Return>", lambda _e: self.root.destroy())
+
+    # --- screen -> session -------------------------------------------------
+
+    def select_label(self, label: str) -> None:
+        self.session.select_label(label)
+        self.render()
+
+    def select_label_number(self, n: int) -> None:
+        self.session.select_label_number(n)
+        self.render()
+
+    def on_press(self, event: tk.Event) -> None:
+        self.drag_start = (event.x, event.y)
+
+    def on_drag(self, event: tk.Event) -> None:
+        if self.drag_start is None:
+            return
+        if self.rubber_band is not None:
+            self.canvas.delete(self.rubber_band)
+        self.rubber_band = self.canvas.create_rectangle(
+            *self.drag_start, event.x, event.y,
+            outline=self.colors[self.session.label], width=2, dash=(4, 2),
+        )
+
+    def on_release(self, event: tk.Event) -> None:
+        if self.rubber_band is not None:
+            self.canvas.delete(self.rubber_band)
+            self.rubber_band = None
+        start, self.drag_start = self.drag_start, None
+        if start is None or self.view is None:
+            return
+        corners = self.view.drag_to_corners(start, (event.x, event.y))
+        if corners is not None:
+            self.session.add_box(*corners)
+            self.render()
+
+    def on_right_click(self, event: tk.Event) -> None:
+        if self.view is None:
+            return
+        left, top, width, height = self.view.image_rect
+        if left <= event.x <= left + width and top <= event.y <= top + height:
+            if self.session.delete_at(*self.view.to_normalized(event.x, event.y)):
+                self.render()
+
+    def undo(self) -> None:
+        self.session.undo()
+        self.render()
+
+    def save_next(self) -> None:
+        self._act(self.session.save_next)
+
+    def skip(self) -> None:
+        self._act(self.session.skip)
+
+    def lose(self) -> None:
+        self._act(self.session.lose)
+
+    def _act(self, action) -> None:
+        if self.session.done:
+            return
+        try:
+            action()
+        except OSError as e:
+            messagebox.showerror("jdas", f"Could not write {self.session.image_name}:\n{e}")
+            return
+        self.load_image()
+
+    def on_close(self) -> None:
+        if (
+            not self.session.done
+            and self.session.has_unsaved_changes
+            and not messagebox.askyesno(
+                "jdas", "This image has unsaved boxes. Close anyway and lose them?"
+            )
+        ):
+            return
+        self.root.destroy()
+
+
+def run_annotation_window(session: AnnotationSession) -> None:
+    root = tk.Tk()
+    AnnotationWindow(root, session)
+    root.mainloop()

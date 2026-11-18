@@ -1,0 +1,166 @@
+import pytest
+from PIL import Image
+
+from conftest import make_image
+from jdas.dataset import Box, Dataset
+from jdas.session import AnnotationSession
+
+
+def start(tmp_path, names, labels=("cat", "dog"), redo=None):
+    for name in names:
+        if not (tmp_path / name).exists():
+            make_image(tmp_path, name)
+    dataset = Dataset.open(tmp_path, labels=list(labels))
+    return AnnotationSession(dataset, dataset.queue(redo=redo))
+
+
+def test_save_next_stores_drawn_boxes_and_moves_on(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+    assert session.image_name == "a.jpg"
+    assert session.position == (1, 2)
+
+    session.add_box(0.1, 0.2, 0.5, 0.4)
+    session.save_next()
+
+    assert session.image_name == "b.jpg"
+    assert session.position == (2, 2)
+    assert session.boxes == []
+    assert Dataset.open(tmp_path).annotation("a.jpg") == [Box("cat", 0.3, 0.3, 0.4, 0.2)]
+
+
+def test_session_is_done_after_the_last_image(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+
+    session.save_next()
+
+    assert session.done
+    assert session.image_name is None
+
+
+def test_first_label_is_preselected_and_selection_sticks_across_images(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+    assert session.label == "cat"
+
+    session.select_label("dog")
+    session.save_next()
+    session.add_box(0.0, 0.0, 0.5, 0.5)
+
+    assert session.boxes[0].label == "dog"
+
+
+def test_label_shortcut_selects_by_one_based_number(tmp_path):
+    session = start(tmp_path, ["a.jpg"], labels=["cat", "dog", "bird"])
+
+    session.select_label_number(3)
+    assert session.label == "bird"
+
+    session.select_label_number(4)  # no such label: ignored
+    assert session.label == "bird"
+
+
+def test_skip_records_nothing_and_image_returns_next_session(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+    session.add_box(0.1, 0.1, 0.2, 0.2)
+
+    session.skip()
+
+    assert session.image_name == "b.jpg"
+    assert Dataset.open(tmp_path, labels=["cat", "dog"]).queue() == ["a.jpg", "b.jpg"]
+
+
+def test_lose_marks_image_lost_and_moves_on(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+
+    session.lose()
+
+    assert session.image_name == "b.jpg"
+    assert Dataset.open(tmp_path).is_lost("a.jpg")
+
+
+def test_summary_counts_what_happened_this_session(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"])
+    session.add_box(0.1, 0.1, 0.2, 0.2)
+    session.save_next()  # annotated
+    session.save_next()  # negative sample
+    session.skip()
+    session.lose()
+    session.add_box(0.1, 0.1, 0.2, 0.2)
+    session.save_next()  # annotated
+
+    summary = session.summary
+    assert (summary.annotated, summary.negative, summary.skipped, summary.lost) == (2, 1, 1, 1)
+
+
+def test_undo_removes_the_most_recent_box(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+    session.add_box(0.0, 0.0, 0.2, 0.2)
+    session.add_box(0.5, 0.5, 0.7, 0.7)
+
+    session.undo()
+
+    assert session.boxes == [Box("cat", 0.1, 0.1, 0.2, 0.2)]
+    session.undo()
+    session.undo()  # nothing left: no error
+    assert session.boxes == []
+
+
+def test_delete_at_removes_the_topmost_box_under_the_point(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+    session.add_box(0.0, 0.0, 0.6, 0.6)  # big
+    session.select_label("dog")
+    session.add_box(0.4, 0.4, 0.8, 0.8)  # drawn later, overlaps big one
+
+    assert session.delete_at(0.5, 0.5) is True
+    assert [b.label for b in session.boxes] == ["cat"]
+    assert session.delete_at(0.9, 0.9) is False
+    assert len(session.boxes) == 1
+
+
+def test_has_unsaved_changes_only_after_editing_boxes(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+    assert not session.has_unsaved_changes
+
+    session.add_box(0.0, 0.0, 0.2, 0.2)
+    assert session.has_unsaved_changes
+
+    session.save_next()
+    assert not session.has_unsaved_changes
+
+
+def test_redo_starts_with_the_existing_boxes(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    existing = [Box("dog", 0.5, 0.5, 0.2, 0.2)]
+    Dataset.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", existing)
+
+    session = start(tmp_path, ["a.jpg"], redo=["a.jpg"])
+
+    assert session.boxes == existing
+    assert not session.has_unsaved_changes
+
+
+def make_rotated_jpeg(path):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate 90° clockwise to display
+    Image.new("RGB", (40, 20), "white").save(path, "JPEG", exif=exif.tobytes())
+
+
+@pytest.mark.parametrize("action", ["save_next", "lose"])
+def test_saving_or_losing_makes_a_rotated_image_upright(tmp_path, action):
+    make_rotated_jpeg(tmp_path / "a.jpg")
+    session = start(tmp_path, ["a.jpg"])
+
+    getattr(session, action)()
+
+    with Image.open(tmp_path / "a.jpg") as image:
+        assert image.size == (20, 40)
+        assert 0x0112 not in image.getexif()
+
+
+def test_skip_leaves_a_rotated_image_file_untouched(tmp_path):
+    make_rotated_jpeg(tmp_path / "a.jpg")
+    before = (tmp_path / "a.jpg").read_bytes()
+    session = start(tmp_path, ["a.jpg"])
+
+    session.skip()
+
+    assert (tmp_path / "a.jpg").read_bytes() == before

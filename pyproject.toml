@@ -1,0 +1,24 @@
+[project]
+name = "jdas"
+version = "0.1.0"
+description = "Data annotation and structuring: from a folder of images to a structured dataset"
+readme = "README.md"
+authors = [
+    { name = "DjankoSkalidge", email = "7383266+DjankoSkalidge@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pillow>=13.0.0",
+]
+
+[project.scripts]
+jdas = "jdas.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
