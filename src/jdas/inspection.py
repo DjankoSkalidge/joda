@@ -6,7 +6,6 @@ An Inspection never changes anything in the folder.
 from __future__ import annotations
 
 import enum
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
@@ -16,6 +15,7 @@ from PIL import Image, ImageOps
 from jdas.detector import Prediction
 from jdas.media import IMAGE_EXTENSIONS
 from jdas.pool import METADATA_FILENAME, Box, Pool
+from jdas.yolo_folder import read_data_yaml_names
 
 MIN_THRESHOLD = 0.05
 MAX_THRESHOLD = 0.95
@@ -82,46 +82,6 @@ def yolo_label_path(image: Path) -> Path | None:
         if parts[i] == "images":
             return Path(*parts[:i], "labels", *parts[i + 1 :]).with_suffix(".txt")
     return None
-
-
-def read_data_yaml_names(path: Path) -> dict[int, str] | None:
-    """The `names` of a YOLO data.yaml, in either the mapping or the list form; None if unreadable.
-
-    Only the forms jdas and Ultralytics write are understood, so no YAML library is needed.
-    """
-    try:
-        lines = path.read_text().splitlines()
-    except (OSError, UnicodeDecodeError):
-        return None
-    for i, line in enumerate(lines):
-        if not line.startswith("names:"):
-            continue
-        inline = line[len("names:") :].strip()
-        if inline.startswith("["):
-            items = [item for item in inline.strip("[]").split(",") if item.strip()]
-            return {n: _unquote(item) for n, item in enumerate(items)} or None
-        names = {}
-        for entry in lines[i + 1 :]:
-            if not entry.startswith((" ", "\t")):
-                break
-            key, sep, value = entry.strip().partition(":")
-            if not sep or not key.strip().isdigit():
-                return None
-            names[int(key)] = _unquote(value)
-        return names or None
-    return None
-
-
-def _unquote(text: str) -> str:
-    text = text.strip()
-    if len(text) >= 2 and text[0] == text[-1] == '"':
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            return text[1:-1]
-    if len(text) >= 2 and text[0] == text[-1] == "'":
-        return text[1:-1].replace("''", "'")
-    return text
 
 
 class YoloLabelBoxes:

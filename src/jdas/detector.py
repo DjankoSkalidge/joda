@@ -10,9 +10,11 @@ understood:
 - the standard export, shape (1, 4 + labels, N): a centre-x, centre-y, width,
   height box plus one score per label for each of N candidate boxes, before
   duplicates are removed;
-- an already-filtered export (`nms=True`, or a model that never produces
-  duplicates such as YOLO26), shape (1, N, 6): left, top, right, bottom, score,
-  label number.
+- an already-filtered export (`nms=True`, or an end-to-end export), shape
+  (1, N, 6): left, top, right, bottom in pixels, score, label number;
+- an RT-DETR export, also shape (1, N, 6) but centre-x, centre-y, width, height
+  as fractions of the model input, score, label number. It is told apart by the
+  model's description ("Ultralytics rt-detr-l model ...").
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -122,6 +125,35 @@ def decode(
     raise UnsupportedOutput(
         f"output of shape {list(output.shape)} for a model with {label_count} labels"
     )
+
+
+def decode_rtdetr(
+    output: np.ndarray, width: int, height: int, min_score: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Turn an RT-DETR output into (boxes as left/top/right/bottom in model-input pixels, scores, labels).
+
+    In theory RT-DETR proposes no duplicates, but Ultralytics' ONNX export was seen
+    to list one box twice, so duplicates are removed as for YOLO.
+    """
+    if output.ndim != 3 or output.shape[0] != 1 or output.shape[2] != 6:
+        raise UnsupportedOutput(f"RT-DETR output of shape {list(output.shape)}")
+    rows = output[0].astype(np.float32)
+    rows = rows[rows[:, 4] >= min_score]
+    centre_x, centre_y = rows[:, 0] * width, rows[:, 1] * height
+    box_width, box_height = rows[:, 2] * width, rows[:, 3] * height
+    boxes = np.stack(
+        [centre_x - box_width / 2, centre_y - box_height / 2,
+         centre_x + box_width / 2, centre_y + box_height / 2],
+        axis=1,
+    )
+    scores, labels = rows[:, 4], rows[:, 5].astype(np.int64)
+    kept = non_max_suppression(boxes, scores, labels)
+    return boxes[kept], scores[kept], labels[kept]
+
+
+def is_rtdetr(description: str) -> bool:
+    """Whether an Ultralytics model description names an RT-DETR model."""
+    return re.search(r"rt-?detr", description, re.IGNORECASE) is not None
 
 
 def non_max_suppression(
@@ -242,6 +274,7 @@ class Detector:
         self._width, self._height = input_size(model_input.shape, metadata.get("imgsz"))
         self._dtype = np.float16 if model_input.type == "tensor(float16)" else np.float32
         self._min_score = min_score
+        self.rtdetr = is_rtdetr(metadata.get("description", ""))
         self.device = "GPU" if self._session.get_providers()[0] == "CUDAExecutionProvider" else "CPU"
 
         try:  # one run on a blank image checks the output layout before any real work
@@ -266,8 +299,11 @@ class Detector:
     def _run(self, pixels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         boxed, transform = letterbox(pixels, self._width, self._height)
         tensor = (boxed.transpose(2, 0, 1)[None] / 255.0).astype(self._dtype)
-        output = self._session.run(None, {self._input_name: tensor})[0]
-        boxes, scores, labels = decode(np.asarray(output), len(self._names), self._min_score)
+        output = np.asarray(self._session.run(None, {self._input_name: tensor})[0])
+        if self.rtdetr:
+            boxes, scores, labels = decode_rtdetr(output, self._width, self._height, self._min_score)
+        else:
+            boxes, scores, labels = decode(output, len(self._names), self._min_score)
         return transform.to_image(boxes, pixels.shape[1], pixels.shape[0]), scores, labels
 
 

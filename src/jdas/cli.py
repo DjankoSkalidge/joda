@@ -25,6 +25,7 @@ from jdas.structure import SPLITS, Plan, plan_training_set, write_yolo
 
 if TYPE_CHECKING:
     from jdas.detector import Detector
+    from jdas.train import Trainer
 
 DEFAULT_OUTPUT_NAME = "training_set"
 
@@ -108,7 +109,47 @@ def _build_parser() -> argparse.ArgumentParser:
 
     _add_add_to_pool(sub)
     _add_inspect(sub)
+    _add_train(sub)
     return parser
+
+
+def _add_train(sub: argparse._SubParsersAction) -> None:
+    from jdas.train import FAMILIES, SETTINGS
+
+    train = sub.add_parser(
+        "train",
+        help="train a model on a Training set, test it and export it to ONNX",
+        description="Train a model family on a YOLO Training set with Ultralytics (run through "
+        "uvx, so PyTorch is not a jdas dependency), then test the best model and offer to "
+        "export it to ONNX.",
+    )
+    families = train.add_subparsers(dest="family", required=True, metavar="FAMILY")
+    settings = " ".join(f"{key}={value}" for key, value in SETTINGS.items())
+    for family in FAMILIES.values():
+        parser = families.add_parser(
+            family.name,
+            help=f"train a model of the {family.title} family (default {family.default_model})",
+            description=f"Train a model of the {family.title} family on FOLDER, a YOLO Training set with "
+            "data.yaml, images/ and labels/. Training output is shown as it runs. Then best.pt is "
+            "tested on the test Split (or val, if there is none) and, after asking, exported to "
+            f"ONNX. Settings: {settings}; on the GPU if there is one.",
+        )
+        parser.add_argument("folder", type=Path, help="the Training set (with data.yaml)")
+        parser.add_argument(
+            "runs", type=Path, nargs="?",
+            help="where Training runs go; each gets its own folder (default: 'runs' next to FOLDER)",
+        )
+        parser.add_argument(
+            "--model", metavar="MODEL",
+            help=f"a model name such as {family.default_model} (downloaded) or a .pt file to "
+            f"continue from (default: {family.default_model})",
+        )
+        parser.add_argument(
+            "--name", metavar="NAME",
+            help="the Training run's folder name (default: model and Training set, e.g. "
+            f"{family.default_model}-training_set_1)",
+        )
+        parser.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
 
 
 def _add_inspect(sub: argparse._SubParsersAction) -> None:
@@ -209,6 +250,8 @@ def main(
     ui: Callable[[AnnotationSession], None] = _default_ui,
     inspect_ui: Callable[[InspectionSession, list[str]], None] = _default_inspect_ui,
     load_model: Callable[[Path, float], Detector] = _default_load_model,
+    trainer: Trainer | None = None,
+    ask: Callable[[str], bool | None] | None = None,
 ) -> int:
     args = _build_parser().parse_args(argv)
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
@@ -223,6 +266,8 @@ def main(
             return _structure(args)
         if args.command == "inspect":
             return _inspect(args, inspect_ui, load_model)
+        if args.command == "train":
+            return _train(args, command_line, trainer, ask)
         return _annotate(args, ui)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
@@ -288,6 +333,28 @@ def _inspect(
     else:
         print("No images marked.", file=sys.stderr)
     return 0
+
+
+def _train(
+    args: argparse.Namespace,
+    command_line: str,
+    trainer: Trainer | None,
+    ask: Callable[[str], bool | None] | None,
+) -> int:
+    from jdas.train import FAMILIES, Ultralytics, ask_in_terminal, run_training
+
+    outcome = run_training(
+        FAMILIES[args.family],
+        args.folder,
+        args.runs,
+        model=args.model,
+        name=args.name,
+        yes=args.yes,
+        ask=ask or ask_in_terminal,
+        trainer=trainer or Ultralytics(),
+        command_line=command_line,
+    )
+    return 130 if outcome.interrupted else 0
 
 
 def _structure(args: argparse.Namespace) -> int:

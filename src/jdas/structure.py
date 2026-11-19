@@ -253,8 +253,10 @@ def write_yolo(plan: Plan, output: Path) -> None:
 
 
 def _write_data_yaml(plan: Plan, output: Path) -> None:
-    # Strings are written JSON-quoted, which is valid YAML for any label name.
-    lines = [f"path: {json.dumps(str(output.resolve()))}"]
+    # No 'path:' line: Ultralytics then uses the folder holding data.yaml, so a
+    # Training set keeps working after it is moved. Strings are written
+    # JSON-quoted, which is valid YAML for any label name.
+    lines = []
     for split in SPLITS:
         if plan.splits[split]:
             lines.append(f"{split}: images/{split}")

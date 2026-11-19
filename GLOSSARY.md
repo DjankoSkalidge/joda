@@ -90,6 +90,14 @@ _Avoid_: Section, eval, partition, fold
 Images that are near-duplicates because they come from the same source, such as frames from one video. A Source group is never divided across Splits; an image with no shared source is a Source group of one.
 _Avoid_: Cluster, video group, batch
 
+**Training run**:
+One training of a model on a Training set, with its own folder holding the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`).
+_Avoid_: Experiment, job, training (for the result)
+
+**Model family**:
+A kind of detection model that `jdas train` can train, such as YOLO or RT-DETR. It decides the default model, the training tool and what a Training set must look like.
+_Avoid_: Architecture, backend, framework
+
 **Negative ratio**:
 The fraction of images in each Split that are Negative samples.
 _Avoid_: Negative percentage, background ratio

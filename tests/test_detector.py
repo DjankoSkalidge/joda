@@ -66,6 +66,28 @@ def test_filtered_output_gives_the_same_boxes():
     assert labels.tolist() == [0, 1]
 
 
+def test_rtdetr_output_is_scaled_from_fractions_of_the_model_input():
+    # As measured on a real export: centre-x, centre-y, width, height as fractions, score, label.
+    output = np.array([[[0.5, 0.25, 0.5, 0.25, 0.9, 1], [0.1, 0.1, 0.1, 0.1, 0.1, 0]]], dtype=np.float32)
+    boxes, scores, labels = detector.decode_rtdetr(output, width=64, height=32, min_score=0.25)
+    assert boxes.tolist() == [[16, 4, 48, 12]]
+    assert scores == pytest.approx([0.9])
+    assert labels.tolist() == [1]
+
+
+def test_rtdetr_duplicates_are_removed():
+    row = [0.5, 0.5, 0.2, 0.2, 0.9, 0]
+    boxes, _, _ = detector.decode_rtdetr(np.array([[row, row]], dtype=np.float32), 64, 64, 0.25)
+    assert len(boxes) == 1
+
+
+def test_rtdetr_models_are_recognised_by_their_description():
+    assert detector.is_rtdetr("Ultralytics rt-detr-l model ")
+    assert detector.is_rtdetr("Ultralytics RTDETR-x model trained on data.yaml")
+    assert not detector.is_rtdetr("Ultralytics YOLO26n model trained on data.yaml")
+    assert not detector.is_rtdetr("")
+
+
 def test_an_unknown_output_layout_is_an_error():
     with pytest.raises(detector.UnsupportedOutput):
         detector.decode(np.zeros((1, 40, 100), dtype=np.float32), label_count=2, min_score=0.25)
@@ -130,6 +152,19 @@ def test_a_real_model_gives_predictions_normalised_to_the_original_image(tmp_pat
     [found] = loaded.predict(Image.new("RGB", (256, 128)))
     assert found.box.label == "car"
     assert found.confidence == pytest.approx(0.9)
+    assert (found.box.cx, found.box.cy, found.box.w, found.box.h) == pytest.approx((0.5, 0.5, 0.5, 0.5))
+
+
+def test_a_real_rtdetr_model_gives_predictions_normalised_to_the_original_image(tmp_path):
+    # A car centred in the 64 x 64 input, half its width and a quarter of its height.
+    output = [[[0.5, 0.5, 0.5, 0.25, 0.9, 0], [0.5, 0.5, 0.1, 0.1, 0.01, 1]]]
+    model = tiny_model(tmp_path / "m.onnx", output,
+                       {**NAMES, "description": "Ultralytics rt-detr-l model trained on data.yaml"})
+    loaded = detector.load_detector(model, min_score=0.05)
+    # A 256 x 128 image is scaled by 0.25 and padded 16 px above and below, so the
+    # 32 x 16 px box in the input is 128 x 64 px in the image.
+    [found] = loaded.predict(Image.new("RGB", (256, 128)))
+    assert found.box.label == "car"
     assert (found.box.cx, found.box.cy, found.box.w, found.box.h) == pytest.approx((0.5, 0.5, 0.5, 0.5))
 
 

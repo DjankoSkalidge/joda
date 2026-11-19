@@ -57,13 +57,14 @@ def test_negative_sample_gets_an_empty_label_file(plan, tmp_path):
     assert (out / "labels" / split_of(plan, "b.png") / "b.txt").read_text() == ""
 
 
-def test_data_yaml_names_every_label_in_stored_order_with_an_absolute_path(plan, tmp_path):
+def test_data_yaml_names_every_label_in_stored_order_and_no_path(plan, tmp_path):
+    # Without 'path:', Ultralytics uses the folder holding data.yaml, so the
+    # Training set keeps working after it is moved or renamed.
     out = tmp_path / "training_set"
 
     write_yolo(plan, out)
 
     assert (out / "data.yaml").read_text() == (
-        f'path: "{out.resolve()}"\n'
         "train: images/train\n"
         "val: images/val\n"
         "names:\n"

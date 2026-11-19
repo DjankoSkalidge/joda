@@ -5,7 +5,8 @@ object-detection model.
 
 Domain terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions in [docs/adr](docs/adr).
 The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **structure** into a Training set,
-then train a model ([training101.md](training101.md)) and **inspect** what it finds.
+then **train** a model and **inspect** what it finds. [training101.md](training101.md) walks
+through the whole way.
 
 ## Install
 
@@ -152,7 +153,8 @@ jdas structure ~/yolo-training/pool out --val 0.2 --test 0.1 --negatives 0.1 --s
 jdas structure ~/yolo-training/pool small --count 300    # about 300 images, e.g. for a quick test run
 ```
 
-Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `data.yaml`)
+Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `data.yaml`; the
+`data.yaml` has no `path:` line, so the folder can be moved or renamed)
 divided into train/val[/test] Splits; Lost and Unannotated images are left out. `--negatives`
 (default 0.1) is the share of Negative samples in every Split; surplus ones are left out.
 `--count N` uses about N images in total instead of all of them, picked at random by Source
@@ -160,6 +162,47 @@ group (so near the target rather than exactly on it), with the Negative ratio in
 Frames from one video (per the Pool's `manifest.txt`) stay in one Split (ADR 0004). The output
 folder must not exist or be empty. The seed and options are recorded in `jdas_structure.json`,
 so the same Training set can be rebuilt.
+
+## Train
+
+```bash
+jdas train yolo ~/yolo-training/training_set_1 -y               # runs go to ~/yolo-training/runs
+jdas train yolo ~/yolo-training/training_set_1 ~/runs --model yolo26s
+jdas train rt-detr ~/yolo-training/training_set_1 --name detr-first-try
+```
+
+Trains a model on a YOLO Training set, tests the best epoch's model (`best.pt`) and exports it to
+ONNX for `jdas inspect` and another tool. Ultralytics does the work: it runs through `uvx`,
+so PyTorch is never part of jdas (ADR 0007), but `uv` must be installed. Its training output
+is shown as it runs.
+
+| Argument | Effect |
+|---|---|
+| `FAMILY` | `yolo` (default model `yolo26m`) or `rt-detr` (default `rtdetr-l`) |
+| `FOLDER` | The Training set: `data.yaml`, `images/`, `labels/`, as `structure` writes it |
+| `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`); Ultralytics also downloads pretrained weights there |
+| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a `.pt` file to continue from |
+| `--name NAME` | The Training run's folder (default: model and Training set, e.g. `yolo26m-training_set_1`); an existing one is refused |
+| `-y`, `--yes` | Answer yes to every question |
+
+The settings are fixed: `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
+`nvidia-smi` finds one (otherwise a warning, and the CPU). See training101.md for what they do.
+
+**Checked before training:** `data.yaml` exists, has `names` numbered from 0, lists `train:` and
+`val:` folders with images, lists `test:` if `images/test` exists, and has no `path:` pointing
+elsewhere; every label line reads `label x y width height` with a known label number. Images
+without a label file are trained as Negative samples, with a warning.
+
+**After training**, `best.pt` is scored on the test Split, or on val if there is none (which
+flatters it: val picked the best epoch), and a table shows P, R, mAP50 and mAP50-95 per Label.
+Then `Export best.pt to ONNX? [Y/n]`; `-y` exports without asking, and without a terminal
+nothing is exported. `Ctrl+C` stops training; if an epoch finished, the best model so far can
+still be tested and exported.
+
+Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
+the test results in `test/` (or `val/`), `best.onnx` when exported, and `jdas_train.json`: the
+command, model, Training set and its `structure` seed, settings, Ultralytics version, scores
+and ONNX path.
 
 ## Inspect
 
@@ -171,7 +214,8 @@ jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --min-confidence 0.4
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid
 rectangle with the Label and confidence. `MODEL` is the ONNX export (`yolo export ... format=onnx`),
-the same file another tool uses. Nothing in the folder is changed.
+the same file another tool uses; YOLO and RT-DETR exports both work. Nothing in the
+folder is changed.
 
 Drag the slider to set the Confidence threshold (start value `--min-confidence`, default 0.25);
 Predictions below it disappear as you drag. Keys: `→`/`←` next/previous image, `+`/`-` move

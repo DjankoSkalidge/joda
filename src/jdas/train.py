@@ -1,0 +1,370 @@
+"""Training runs: train a model family on a YOLO Training set, test it, and export it (ADR 0007).
+
+Ultralytics runs as a separate program through `uvx`, so PyTorch never becomes
+a jdas dependency. Training output goes straight to the terminal; the test and
+export steps hand their results back as a JSON file.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Protocol
+
+from jdas.pool import JdasError
+from jdas.yolo_folder import YoloFolder, check_yolo_folder
+
+RECORD_FILENAME = "jdas_train.json"
+STRUCTURE_RECORD = "jdas_structure.json"
+
+# The first version always trains with these (see training101.md for why).
+SETTINGS = {"epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram"}
+
+# One cached environment for every step. The export needs onnx and onnxslim, and
+# checks its result with onnxruntime (which it would otherwise install itself, slowly).
+ULTRALYTICS = [
+    "uvx", "--from", "ultralytics@latest", "--with", "onnx", "--with", "onnxslim", "--with", "onnxruntime",
+]
+
+
+@dataclass(frozen=True)
+class Family:
+    """A model family `jdas train` knows: its command name, default model and trainer."""
+
+    name: str
+    title: str
+    default_model: str
+    rtdetr: bool  # Ultralytics loads RT-DETR weights with its own class
+
+
+FAMILIES = {
+    "yolo": Family("yolo", "YOLO", "yolo26m", rtdetr=False),
+    "rt-detr": Family("rt-detr", "RT-DETR", "rtdetr-l", rtdetr=True),
+}
+
+
+@dataclass(frozen=True)
+class Scores:
+    """Test or val scores for one Label, or for all of them together (label "all")."""
+
+    label: str
+    images: int | None
+    instances: int | None
+    precision: float
+    recall: float
+    map50: float
+    map50_95: float
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    split: str
+    version: str
+    overall: Scores
+    labels: list[Scores]
+
+
+class Trainer(Protocol):
+    """The program that does the work; Ultralytics, or a fake in the tests."""
+
+    def has_gpu(self) -> bool: ...
+
+    def train(self, model: str, data: Path, run_dir: Path, device: str) -> int:
+        """Train, with output to the terminal; returns the exit code. Raises KeyboardInterrupt on Ctrl+C."""
+        ...
+
+    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool) -> dict: ...
+
+    def export(self, weights: Path, rtdetr: bool) -> dict: ...
+
+
+def resolve_model(model: str) -> str:
+    """An existing file becomes an absolute path; a bare name gets `.pt` added (Ultralytics downloads it)."""
+    path = Path(model).expanduser()
+    if path.is_file():
+        return str(path.resolve())
+    if path.parent != Path(".") or model.startswith("~"):
+        raise JdasError(f"no model file at {model}")
+    return model if model.endswith(".pt") else f"{model}.pt"
+
+
+def train_command(model: str, data: Path, run_dir: Path, device: str) -> list[str]:
+    settings = [f"{key}={value}" for key, value in SETTINGS.items()]
+    return [
+        *ULTRALYTICS, "yolo", "detect", "train", f"model={model}", f"data={data}", *settings,
+        f"device={device}", f"project={run_dir.parent}", f"name={run_dir.name}", "exist_ok=True",
+    ]
+
+
+# Runs inside the Ultralytics environment: test or export, then write the result as JSON.
+_SNIPPET = r'''
+import json, sys
+args = json.loads(sys.argv[1])
+import ultralytics
+from ultralytics import RTDETR, YOLO
+model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
+if args["action"] == "evaluate":
+    r = model.val(data=args["data"], split=args["split"], imgsz=args["imgsz"], device=args["device"],
+                  project=args["project"], name=args["name"], exist_ok=True)
+    nt, ni = r.nt_per_class, r.nt_per_image
+    def scores(label, p, rc, m50, m, images, instances):
+        return {"label": label, "images": images, "instances": instances, "precision": float(p),
+                "recall": float(rc), "map50": float(m50), "map50_95": float(m)}
+    labels = []
+    for i, c in enumerate(r.ap_class_index):
+        c = int(c)
+        labels.append(scores(r.names[c], *r.class_result(i),
+                             None if ni is None else int(ni[c]), None if nt is None else int(nt[c])))
+    overall = scores("all", r.box.mp, r.box.mr, r.box.map50, r.box.map, None,
+                     None if nt is None else int(nt.sum()))
+    result = {"version": ultralytics.__version__, "overall": overall, "labels": labels}
+else:
+    result = {"version": ultralytics.__version__,
+              "onnx": str(model.export(format="onnx", imgsz=args["imgsz"]))}
+with open(args["out"], "w") as f:
+    json.dump(result, f)
+'''
+
+
+class Ultralytics:
+    """Runs Ultralytics through uvx."""
+
+    def has_gpu(self) -> bool:
+        if shutil.which("nvidia-smi") is None:
+            return False
+        try:
+            listed = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return listed.returncode == 0 and "GPU 0" in listed.stdout
+
+    def train(self, model: str, data: Path, run_dir: Path, device: str) -> int:
+        # Run from the runs folder, so the downloaded pretrained weights land there.
+        return _run(train_command(model, data, run_dir, device), cwd=run_dir.parent)
+
+    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool) -> dict:
+        return self._snippet({
+            "action": "evaluate", "weights": str(weights), "data": str(data), "split": split,
+            "imgsz": SETTINGS["imgsz"], "device": device, "project": str(run_dir), "name": split,
+            "rtdetr": rtdetr,
+        }, cwd=run_dir)
+
+    def export(self, weights: Path, rtdetr: bool) -> dict:
+        return self._snippet(
+            {"action": "export", "weights": str(weights), "imgsz": SETTINGS["imgsz"], "rtdetr": rtdetr},
+            cwd=weights.parent,
+        )
+
+    def _snippet(self, args: dict, cwd: Path) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "result.json"
+            code = _run([*ULTRALYTICS, "python", "-c", _SNIPPET, json.dumps({**args, "out": str(out)})], cwd=cwd)
+            if code != 0 or not out.is_file():
+                raise JdasError(f"Ultralytics failed (exit code {code}); see its output above")
+            return json.loads(out.read_text())
+
+
+def _run(command: list[str], cwd: Path) -> int:
+    """Run a command with output to the terminal. On Ctrl+C, wait for it to stop, then re-raise."""
+    try:
+        process = subprocess.Popen(command, cwd=cwd)
+    except FileNotFoundError as e:
+        raise JdasError("jdas train needs uv (uvx); see https://docs.astral.sh/uv/") from e
+    try:
+        return process.wait()
+    except KeyboardInterrupt:
+        # Ctrl+C reached Ultralytics too; let it save its weights and finish.
+        while True:
+            try:
+                process.wait()
+                break
+            except KeyboardInterrupt:
+                continue
+        raise
+
+
+# --- the Training run -----------------------------------------------------------------
+
+
+@dataclass
+class Outcome:
+    run_dir: Path
+    evaluation: Evaluation | None
+    onnx: Path | None
+    interrupted: bool
+
+
+def default_runs(folder: Path) -> Path:
+    return folder.resolve().parent / "runs"
+
+
+def run_training(
+    family: Family,
+    folder: Path,
+    runs: Path | None,
+    model: str | None,
+    name: str | None,
+    yes: bool,
+    ask: Callable[[str], bool | None],
+    trainer: Trainer,
+    command_line: str,
+    say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
+) -> Outcome:
+    """Train, test and (when wanted) export; returns what happened.
+
+    `ask` puts a yes/no question to the user and returns None when nobody can answer.
+    """
+    training_set = check_yolo_folder(folder)
+    for warning in training_set.warnings:
+        say(f"jdas: warning: {warning}")
+    model = resolve_model(model or family.default_model)
+    runs = (runs or default_runs(folder)).expanduser().resolve()
+    name = name or f"{Path(model).stem}-{training_set.root.name}"
+    if "/" in name or name in ("", ".", ".."):
+        raise JdasError(f"--name {name!r} must be a plain folder name")
+    run_dir = runs / name
+    if run_dir.exists():
+        raise JdasError(f"{run_dir} already exists; choose another --name, or delete it")
+
+    device = "0" if trainer.has_gpu() else "cpu"
+    if device == "cpu":
+        say("jdas: warning: no NVIDIA GPU found; training on the CPU, which can take many hours")
+    counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
+    say(f"Training {Path(model).name} on {training_set.root} ({counts} images) "
+        f"on the {'GPU' if device == '0' else 'CPU'}, into {run_dir}")
+
+    runs.mkdir(parents=True, exist_ok=True)
+    interrupted = False
+    try:
+        code = trainer.train(model, training_set.data_yaml, run_dir, device)
+    except KeyboardInterrupt:
+        interrupted, code = True, None
+
+    best = run_dir / "weights" / "best.pt"
+    if not best.is_file():
+        if interrupted:
+            raise JdasError("training was stopped before the first epoch finished; there is no model")
+        raise JdasError(f"training failed (exit code {code}); see the output above")
+    if code not in (0, None):
+        raise JdasError(f"training failed (exit code {code}); see the output above. {best} is kept")
+
+    record = _record(family, model, training_set, run_dir, device, command_line, interrupted)
+    _write_record(run_dir, record)
+    if interrupted:
+        say("Training was stopped.")
+        answer = True if yes else ask(f"Test the best model so far ({best.name})? [Y/n] ")
+        if not answer:
+            if answer is None:
+                say("Not tested: no terminal to ask (pass -y to test and export without asking).")
+            say(f"Training run: {run_dir}")
+            return Outcome(run_dir, None, None, interrupted)
+
+    split = "test" if training_set.has_test else "val"
+    say(f"\nTesting {best} on the {split} Split ...")
+    evaluation = _evaluation(
+        split, trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr),
+        training_set,
+    )
+    record["ultralytics_version"] = evaluation.version
+    record["metrics"] = {"split": split, "overall": asdict(evaluation.overall),
+                         "labels": [asdict(s) for s in evaluation.labels]}
+    _write_record(run_dir, record)
+    say("")
+    say(format_evaluation(evaluation, best))
+
+    onnx = None
+    answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
+    if answer:
+        onnx = Path(trainer.export(best, family.rtdetr)["onnx"])
+        record["onnx"] = str(onnx)
+        _write_record(run_dir, record)
+        say(f"ONNX model: {onnx}")
+    elif answer is None:
+        say("Not exported: no terminal to ask (pass -y to export without asking).")
+    say(f"Training run: {run_dir}")
+    return Outcome(run_dir, evaluation, onnx, interrupted)
+
+
+def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted) -> dict:
+    seed = None
+    structure = training_set.root / STRUCTURE_RECORD
+    if structure.is_file():
+        try:
+            seed = json.loads(structure.read_text()).get("seed")
+        except (OSError, ValueError):
+            pass
+    return {
+        "date": datetime.now().isoformat(timespec="seconds"),
+        "command": command_line,
+        "family": family.name,
+        "trainer": "ultralytics",
+        "model": model,
+        "training_set": str(training_set.root),
+        "structure_seed": seed,
+        "settings": {**SETTINGS, "device": device},
+        "interrupted": interrupted,
+        "ultralytics_version": None,
+        "metrics": None,
+        "onnx": None,
+    }
+
+
+def _write_record(run_dir: Path, record: dict) -> None:
+    (run_dir / RECORD_FILENAME).write_text(json.dumps(record, indent=2) + "\n")
+
+
+def _evaluation(split: str, raw: dict, training_set: YoloFolder) -> Evaluation:
+    def scores(d: dict) -> Scores:
+        return Scores(d["label"], d.get("images"), d.get("instances"), d["precision"], d["recall"],
+                      d["map50"], d["map50_95"])
+
+    overall = scores(raw["overall"])
+    if overall.images is None:
+        overall = Scores(**{**asdict(overall), "images": training_set.splits[split].image_count})
+    return Evaluation(split, raw.get("version", "?"), overall, [scores(d) for d in raw["labels"]])
+
+
+def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
+    """The scores as a table, with a note on what they mean."""
+    if evaluation.split == "test":
+        title = f"{weights.name} on the test Split:"
+    else:
+        title = (f"{weights.name} on the val Split (no test Split; val picked the best epoch, "
+                 "so these scores flatter the model):")
+    header = ["Label", "Images", "Boxes", "P", "R", "mAP50", "mAP50-95"]
+    rows = [header]
+    for s in [evaluation.overall, *evaluation.labels]:
+        rows.append([
+            s.label,
+            "" if s.images is None else str(s.images),
+            "" if s.instances is None else str(s.instances),
+            *(f"{v:.3f}" for v in (s.precision, s.recall, s.map50, s.map50_95)),
+        ])
+    widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
+    lines = [
+        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths)))
+        for row in rows
+    ]
+    return "\n".join([title, *lines])
+
+
+def ask_in_terminal(question: str) -> bool | None:
+    """Ask a yes/no question, default yes; None when stdin is not a terminal."""
+    if not sys.stdin.isatty():
+        return None
+    while True:
+        try:
+            answer = input(question).strip().lower()
+        except EOFError:
+            return None
+        if answer in ("", "y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
