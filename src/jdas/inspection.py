@@ -52,10 +52,12 @@ class ManualStatus(enum.Enum):
     UNREADABLE = "unreadable label file"
 
 
-# The Pool statuses `jdas inspect --types` filters on, by the name given on the command line.
-FILTER_TYPES = {
+# The Pool statuses `jdas inspect --status` filters on, by the name given on the command line.
+STATUSES = {
     "annotated": ManualStatus.ANNOTATED,
     "negative": ManualStatus.NEGATIVE,
+    "incomplete": ManualStatus.INCOMPLETE,
+    "unannotated": ManualStatus.UNANNOTATED,
     "lost": ManualStatus.LOST,
 }
 

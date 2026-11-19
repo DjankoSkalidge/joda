@@ -210,7 +210,7 @@ and ONNX path.
 jdas inspect runs/v1/weights/best.onnx ~/photos/unseen            # any folder of images
 jdas inspect runs/v1/weights/best.onnx ~/yolo-training/training_set/images/test
 jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --min-confidence 0.4
-jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --types annotated,negative
+jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --status annotated negative incomplete
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid
@@ -218,9 +218,10 @@ rectangle with the Label and confidence. `MODEL` is the ONNX export (`yolo expor
 the same file another tool uses; YOLO and RT-DETR exports both work. Nothing in the
 folder is changed.
 
-`--types` shows only the Pool images of the given types, comma-separated: `annotated`,
-`negative` (Negative samples) and `lost`. It needs a Pool (a folder with `jdas_metadata.json`)
-and is refused on any other folder.
+`--status` shows only the Pool images with the given statuses, one or more of: `annotated`,
+`negative` (Negative samples), `incomplete`, `unannotated` and `lost`. It needs a Pool (a folder
+with `jdas_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
+or argparse takes them for statuses.
 
 Drag the slider to set the Confidence threshold (start value `--min-confidence`, default 0.25);
 Predictions below it disappear as you drag. Keys: `→`/`←` next/previous image, `+`/`-` move
