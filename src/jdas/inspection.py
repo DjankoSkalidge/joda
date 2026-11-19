@@ -52,6 +52,14 @@ class ManualStatus(enum.Enum):
     UNREADABLE = "unreadable label file"
 
 
+# The Pool statuses `jdas inspect --types` filters on, by the name given on the command line.
+FILTER_TYPES = {
+    "annotated": ManualStatus.ANNOTATED,
+    "negative": ManualStatus.NEGATIVE,
+    "lost": ManualStatus.LOST,
+}
+
+
 class ManualBoxes(Protocol):
     def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
         """The status and Manual Boxes of an image, by its path relative to the folder."""

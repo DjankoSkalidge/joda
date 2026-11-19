@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from jdas.inspection import (
+    FILTER_TYPES,
     MAX_THRESHOLD,
     MIN_THRESHOLD,
     InspectionSession,
@@ -32,6 +33,16 @@ DEFAULT_OUTPUT_NAME = "training_set"
 
 def _parse_labels(value: str) -> list[str]:
     return [label.strip() for label in value.split(",")]
+
+
+def _parse_types(value: str) -> list[str]:
+    types = [t.strip() for t in value.split(",")]
+    unknown = [t for t in types if t not in FILTER_TYPES]
+    if unknown:
+        raise argparse.ArgumentTypeError(
+            f"unknown type {', '.join(unknown)}; choose from {', '.join(FILTER_TYPES)}"
+        )
+    return types
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -171,6 +182,11 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         help=f"Confidence threshold to start with, {MIN_THRESHOLD} to {MAX_THRESHOLD}; "
         f"change it in the window with the slider or + and - (default: {DEFAULT_THRESHOLD})",
     )
+    parser.add_argument(
+        "--types", type=_parse_types, metavar="TYPES",
+        help=f"comma-separated, show only the Pool images of these types: {', '.join(FILTER_TYPES)}, "
+        "e.g. 'annotated,negative'; FOLDER must be a Pool (default: every image)",
+    )
     parser.set_defaults(inspect_parser=parser)
 
 
@@ -308,6 +324,8 @@ def _inspect(
     images = find_images(args.folder)
     if not images:
         raise JdasError(f"no images in {args.folder} or its subfolders")
+    if args.types:
+        images = _images_of_types(args.folder, images, args.types)
 
     model = load_model(args.model, MIN_THRESHOLD)
     print(
@@ -333,6 +351,18 @@ def _inspect(
     else:
         print("No images marked.", file=sys.stderr)
     return 0
+
+
+def _images_of_types(folder: Path, images: list[str], types: list[str]) -> list[str]:
+    if not (folder / METADATA_FILENAME).exists():
+        raise JdasError(f"--types needs a Pool, a folder with a {METADATA_FILENAME}; {folder} has none")
+    pool = PoolBoxes(Pool.open(folder))
+    wanted = {FILTER_TYPES[t] for t in types}
+    kept = [name for name in images if pool.lookup(name)[0] in wanted]
+    if not kept:
+        raise JdasError(f"no {' or '.join(types)} images in {folder}")
+    print(f"{len(kept)} of {len(images)} images are {' or '.join(types)}", file=sys.stderr)
+    return kept
 
 
 def _train(

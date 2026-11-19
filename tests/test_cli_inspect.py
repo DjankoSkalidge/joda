@@ -140,3 +140,58 @@ def test_a_threshold_out_of_range_is_refused(tmp_path, capsys):
         run(["inspect", "best.onnx", str(tmp_path), "--min-confidence", "0.99"])
     assert exit.value.code == 2
     assert "--min-confidence must be from 0.05 to 0.95" in capsys.readouterr().err
+
+
+def _pool_with_every_type(folder):
+    for name in ["a.jpg", "n.jpg", "l.jpg", "u.jpg"]:
+        make_image(folder, name)
+    pool = Pool.create(folder, ["cat"], {"a.jpg": [Box("cat", 0.5, 0.5, 0.1, 0.1)], "n.jpg": []})
+    pool.lose("l.jpg")
+
+
+@pytest.mark.parametrize(
+    "types, expected",
+    [
+        ("annotated", ["a.jpg"]),
+        ("negative", ["n.jpg"]),
+        ("lost", ["l.jpg"]),
+        ("annotated,lost", ["a.jpg", "l.jpg"]),
+    ],
+)
+def test_types_shows_only_the_pool_images_of_those_types(tmp_path, types, expected):
+    _pool_with_every_type(tmp_path)
+
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--types", types])
+
+    assert code == 0
+    assert ui.session.images == expected
+
+
+def test_types_is_refused_on_a_folder_that_is_not_a_pool(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+
+    code, ui, loaded = run(["inspect", "best.onnx", str(tmp_path), "--types", "annotated"])
+
+    assert code == 1
+    assert ui.session is None
+    assert loaded == []  # refused before the model is loaded
+    assert "--types needs a Pool" in capsys.readouterr().err
+
+
+def test_types_matching_no_image_is_an_error(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+    Pool.create(tmp_path, ["cat"], {"a.jpg": [Box("cat", 0.5, 0.5, 0.1, 0.1)]})
+
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--types", "lost"])
+
+    assert code == 1
+    assert ui.session is None
+    assert "no lost images" in capsys.readouterr().err
+
+
+def test_an_unknown_type_is_refused(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+    with pytest.raises(SystemExit) as exit:
+        run(["inspect", "best.onnx", str(tmp_path), "--types", "annotated,blurry"])
+    assert exit.value.code == 2
+    assert "blurry" in capsys.readouterr().err
