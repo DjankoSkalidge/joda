@@ -8,7 +8,7 @@ ORIENTATION = 0x0112
 MAKE = 0x010F
 
 
-def make_half_red_half_blue(path: Path, orientation: int | None, fmt="JPEG") -> None:
+def make_half_red_half_blue(path: Path, orientation: int | None, fmt="JPEG", **options) -> None:
     """A 40x20 image: left half red, right half blue."""
     image = Image.new("RGB", (40, 20), "blue")
     image.paste((255, 0, 0), (0, 0, 20, 20))
@@ -16,7 +16,7 @@ def make_half_red_half_blue(path: Path, orientation: int | None, fmt="JPEG") -> 
     exif[MAKE] = "TestCam"
     if orientation is not None:
         exif[ORIENTATION] = orientation
-    image.save(path, fmt, exif=exif.tobytes(), quality=95)
+    image.save(path, fmt, exif=exif.tobytes(), quality=95, **options)
 
 
 def is_red(pixel) -> bool:
@@ -75,3 +75,29 @@ def test_rotated_png_is_also_normalized(tmp_path):
         assert image.size == (40, 20)
         assert is_red(image.getpixel((35, 10)))  # red half now on the right
         assert ORIENTATION not in image.getexif()
+
+
+def test_rotated_lossless_webp_stays_lossless(tmp_path):
+    path = tmp_path / "shot.webp"
+    make_half_red_half_blue(path, orientation=6, fmt="WEBP", lossless=True)
+
+    assert normalize_orientation(path) is True
+
+    assert b"VP8L" in path.read_bytes()
+    with Image.open(path) as image:
+        assert image.size == (20, 40)
+        assert image.getpixel((10, 5))[:3] == (255, 0, 0)  # exact: nothing was lost
+        assert ORIENTATION not in image.getexif()
+
+
+def test_rotated_lossy_webp_is_rewritten_lossy(tmp_path):
+    path = tmp_path / "shot.webp"
+    make_half_red_half_blue(path, orientation=6, fmt="WEBP")
+
+    assert normalize_orientation(path) is True
+
+    assert b"VP8L" not in path.read_bytes()
+    with Image.open(path) as image:
+        assert image.format == "WEBP"
+        assert image.size == (20, 40)
+        assert is_red(image.getpixel((10, 5)))
