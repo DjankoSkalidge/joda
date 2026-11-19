@@ -10,8 +10,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jdas.media import IMAGE_EXTENSIONS
-from jdas.pool import JdasError
+from jdas.pool import IMAGE_EXTENSIONS, JdasError
 
 DATA_YAML = "data.yaml"
 SPLIT_KEYS = ("train", "val", "test")

@@ -13,7 +13,7 @@ from typing import Protocol
 from PIL import Image, ImageOps
 
 from jdas.detector import Prediction
-from jdas.media import IMAGE_EXTENSIONS
+from jdas.media import SOURCE_IMAGE_EXTENSIONS
 from jdas.pool import METADATA_FILENAME, Box, Pool
 from jdas.yolo_folder import read_data_yaml_names
 
@@ -32,7 +32,7 @@ def find_images(folder: Path) -> list[str]:
     for directory, subfolders, filenames in folder.walk():
         subfolders[:] = [name for name in subfolders if not name.startswith(".")]
         for filename in filenames:
-            if not filename.startswith(".") and Path(filename).suffix.lower() in IMAGE_EXTENSIONS:
+            if not filename.startswith(".") and Path(filename).suffix.lower() in SOURCE_IMAGE_EXTENSIONS:
                 found.append((directory / filename).relative_to(folder).as_posix())
     return sorted(found)
 

@@ -19,10 +19,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from jdas.pool import IMAGE_EXTENSIONS
+
 # Files another tool writes into a media library; never picked as Source Media.
 RESERVED_FILENAMES = frozenset({"profile.png"})
 
-IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"})
+# Images read but never trained on: add-to-pool rewrites them as JPEG, inspect only shows them.
+SOURCE_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | {".gif"}
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv"})
 _FFMPEG_TIMEOUT_SECONDS = 60
 
@@ -69,7 +72,7 @@ def source_media_by_folder(
             if filename.startswith(".") or skipped(filename):
                 continue
             extension = Path(filename).suffix.lower()
-            if extension in IMAGE_EXTENSIONS:
+            if extension in SOURCE_IMAGE_EXTENSIONS:
                 media.images.append(folder / filename)
             elif extension in VIDEO_EXTENSIONS:
                 media.videos.append(folder / filename)

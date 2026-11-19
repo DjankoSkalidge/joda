@@ -10,7 +10,8 @@ from pathlib import Path
 
 METADATA_FILENAME = "jdas_metadata.json"
 FORMAT_VERSION = 1
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+# Images a Pool or Training set can hold: formats Ultralytics trains on.
+IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
 
 
 class JdasError(Exception):

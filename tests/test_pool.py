@@ -16,6 +16,13 @@ def test_queue_lists_top_level_images_sorted_by_filename(tmp_path):
     assert pool.queue() == ["a.jpg", "b.png", "c.JPEG", "d.webp", "e.bmp"]
 
 
+def test_gifs_are_not_pool_images_because_ultralytics_cannot_train_on_them(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    make_image(tmp_path, "b.gif")
+
+    assert Pool.open(tmp_path, labels=["cat"]).queue() == ["a.jpg"]
+
+
 def test_saved_annotation_survives_reopen_and_leaves_queue(tmp_path):
     make_image(tmp_path, "a.jpg")
     make_image(tmp_path, "b.jpg")
