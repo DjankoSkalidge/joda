@@ -8,11 +8,23 @@ import shlex
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from jdas.inspection import (
+    MAX_THRESHOLD,
+    MIN_THRESHOLD,
+    InspectionSession,
+    PoolBoxes,
+    find_images,
+    manual_boxes_for,
+)
 from jdas.merge import merge_pools
 from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.session import AnnotationSession
 from jdas.structure import SPLITS, Plan, plan_training_set, write_yolo
+
+if TYPE_CHECKING:
+    from jdas.detector import Detector
 
 DEFAULT_OUTPUT_NAME = "training_set"
 
@@ -95,7 +107,30 @@ def _build_parser() -> argparse.ArgumentParser:
     merge.set_defaults(merge_parser=merge)
 
     _add_add_to_pool(sub)
+    _add_inspect(sub)
     return parser
+
+
+def _add_inspect(sub: argparse._SubParsersAction) -> None:
+    from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD
+
+    parser = sub.add_parser(
+        "inspect",
+        help="browse a folder's images with a model's Predictions drawn on them",
+        description="Show every image in FOLDER (subfolders included) with the Predictions of "
+        "MODEL, an Ultralytics ONNX export. When FOLDER has a jdas_metadata.json, or is (part "
+        "of) a Training set with YOLO label files, the Manual Boxes can be shown alongside. "
+        "Nothing in FOLDER is changed. Marked images are printed when the window closes. "
+        "Needs ONNX Runtime: ./install.sh --extra inspect",
+    )
+    parser.add_argument("model", type=Path, help="the model, exported to ONNX (best.onnx)")
+    parser.add_argument("folder", type=Path, help="the folder of images to inspect")
+    parser.add_argument(
+        "--min-confidence", type=float, default=DEFAULT_THRESHOLD, metavar="C",
+        help=f"Confidence threshold to start with, {MIN_THRESHOLD} to {MAX_THRESHOLD}; "
+        f"change it in the window with the slider or + and - (default: {DEFAULT_THRESHOLD})",
+    )
+    parser.set_defaults(inspect_parser=parser)
 
 
 def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
@@ -157,9 +192,23 @@ def _default_ui(session: AnnotationSession) -> None:
     run_annotation_window(session)
 
 
+def _default_inspect_ui(session: InspectionSession, labels: list[str]) -> None:
+    from jdas.inspect_ui import run_inspection_window  # Tkinter is only needed here
+
+    run_inspection_window(session, labels)
+
+
+def _default_load_model(model: Path, min_score: float) -> Detector:
+    from jdas.detector import load_detector
+
+    return load_detector(model, min_score)
+
+
 def main(
     argv: list[str] | None = None,
     ui: Callable[[AnnotationSession], None] = _default_ui,
+    inspect_ui: Callable[[InspectionSession, list[str]], None] = _default_inspect_ui,
+    load_model: Callable[[Path, float], Detector] = _default_load_model,
 ) -> int:
     args = _build_parser().parse_args(argv)
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
@@ -172,6 +221,8 @@ def main(
             return _merge(args.folders[:-1], args.folders[-1])
         if args.command == "structure":
             return _structure(args)
+        if args.command == "inspect":
+            return _inspect(args, inspect_ui, load_model)
         return _annotate(args, ui)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
@@ -197,6 +248,45 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None])
         return 0
 
     ui(AnnotationSession(pool, queue))
+    return 0
+
+
+def _inspect(
+    args: argparse.Namespace,
+    ui: Callable[[InspectionSession, list[str]], None],
+    load_model: Callable[[Path, float], Detector],
+) -> int:
+    if not MIN_THRESHOLD <= args.min_confidence <= MAX_THRESHOLD:
+        args.inspect_parser.error(f"--min-confidence must be from {MIN_THRESHOLD} to {MAX_THRESHOLD}")
+    if not args.folder.is_dir():
+        raise JdasError(f"{args.folder} is not a folder")
+    images = find_images(args.folder)
+    if not images:
+        raise JdasError(f"no images in {args.folder} or its subfolders")
+
+    model = load_model(args.model, MIN_THRESHOLD)
+    print(
+        f"Model {args.model.name} on the {model.device}, Labels: {', '.join(model.labels)}",
+        file=sys.stderr,
+    )
+    manual = manual_boxes_for(args.folder, images, model.labels)
+    labels = list(model.labels)
+    if isinstance(manual, PoolBoxes):
+        labels += [label for label in manual.pool.labels if label not in labels]
+        print(f"Manual Boxes from {METADATA_FILENAME}", file=sys.stderr)
+    elif manual is not None:
+        print("Manual Boxes from YOLO label files", file=sys.stderr)
+
+    session = InspectionSession(args.folder, images, model.predict, args.min_confidence, manual)
+    ui(session, labels)
+
+    marked = session.marked
+    if marked:
+        print(f"{len(marked)} marked image{'s' if len(marked) != 1 else ''}:", file=sys.stderr)
+        for name in marked:
+            print(name)
+    else:
+        print("No images marked.", file=sys.stderr)
     return 0
 
 

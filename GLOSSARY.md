@@ -93,3 +93,25 @@ _Avoid_: Cluster, video group, batch
 **Negative ratio**:
 The fraction of images in each Split that are Negative samples.
 _Avoid_: Negative percentage, background ratio
+
+### Inspecting
+
+**Prediction**:
+A rectangle a trained model proposes on an image, with a Label and a confidence from 0 to 1. Always made by a model; a Box is always drawn by a person.
+_Avoid_: Detection, Box (for model output), result
+
+**Inspection**:
+Going through a folder of images with a model's Predictions drawn on them, to judge the model by eye. Read-only: nothing in the folder is changed.
+_Avoid_: Evaluation, review, validation
+
+**Confidence threshold**:
+The lowest confidence a Prediction needs to be shown. Changing it during an Inspection shows which Predictions a model would keep at that setting.
+_Avoid_: Score cut-off, min score
+
+**Manual Boxes**:
+The Boxes a person drew for an image, shown during an Inspection next to the Predictions. They come from the folder's Metadata file, or from the YOLO label files of a Training set.
+_Avoid_: Ground truth, labels (for Boxes)
+
+**Marked image**:
+An image flagged during an Inspection for later attention, such as fixing its Boxes or adding similar pictures. The marked images are listed when the Inspection ends.
+_Avoid_: Flagged, starred, selected

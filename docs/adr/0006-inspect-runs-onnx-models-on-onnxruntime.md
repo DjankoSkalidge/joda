@@ -1,0 +1,17 @@
+# Inspect runs ONNX models on ONNX Runtime, as an optional extra
+
+`jdas inspect` takes the model as an Ultralytics ONNX export and runs it with ONNX Runtime (`onnxruntime`), installed only through the `inspect` extra (`uv sync --extra inspect`, `pip install 'jdas[inspect]'`). The ONNX file is what another tool uses, so an Inspection shows exactly the model that will run there. ONNX Runtime is a few tens of MB with an MIT licence; the rest of jdas keeps working without it, as `add-to-pool` does without ffmpeg.
+
+The code that runs the model and reads its output (`jdas/detector.py`) is copied from another tool, as `jdas/media.py` was copied from another tool before. It reads both the standard output layout and the duplicate-free one (`nms=True` exports and YOLO26).
+
+## Considered Options
+
+- **Ultralytics with the `.pt` file**: no export step, but brings PyTorch (several GB) and an AGPL licence into jdas, which ADR 0001's light-install goal rules out.
+- **Depend on that tool**: one copy of the code, but ties jdas to a media-server tool and all of its dependencies (insightface, CUDA).
+- **ONNX Runtime as a required dependency**: simpler install instructions, but every user pays for a feature only model trainers need.
+
+## Consequences
+
+- Two copies of the YOLO output parsing exist; a fix in one should be made in the other.
+- The `inspect` extra installs the CPU build of ONNX Runtime. If `onnxruntime-gpu` is installed instead, Inspection uses the GPU without code changes. On the CPU a model takes roughly 0.1–0.3 s per image, fine for browsing.
+- `uv sync` without `--extra inspect` removes ONNX Runtime again, so `./install.sh --extra inspect` must be used every time.

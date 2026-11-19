@@ -12,6 +12,12 @@ dependencies = [
     "pillow>=13.0.0",
 ]
 
+[project.optional-dependencies]
+# jdas inspect runs models with ONNX Runtime (ADR 0006).
+inspect = [
+    "onnxruntime>=1.20",
+]
+
 [project.scripts]
 jdas = "jdas.cli:main"
 
@@ -21,5 +27,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "onnx>=1.17",  # builds a tiny model for the detector tests
+    "onnxruntime>=1.20",
     "pytest>=9.2.0",
 ]

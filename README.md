@@ -4,7 +4,8 @@ Data annotation and structuring: from your own photos and videos to a Training s
 object-detection model.
 
 Domain terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions in [docs/adr](docs/adr).
-The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **structure** into a Training set.
+The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **structure** into a Training set,
+then train a model ([training101.md](training101.md)) and **inspect** what it finds.
 
 ## Install
 
@@ -13,6 +14,8 @@ The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **struc
 ```
 
 `add-to-pool` needs `ffmpeg` to read video frames; without it, videos are skipped.
+`inspect` needs ONNX Runtime, an optional extra: install with `./install.sh --extra inspect`, and
+pass `--extra inspect` again on every later run, or `uv sync` removes it (ADR 0006).
 
 ## Add to a Pool
 
@@ -157,6 +160,40 @@ group (so near the target rather than exactly on it), with the Negative ratio in
 Frames from one video (per the Pool's `manifest.txt`) stay in one Split (ADR 0004). The output
 folder must not exist or be empty. The seed and options are recorded in `jdas_structure.json`,
 so the same Training set can be rebuilt.
+
+## Inspect
+
+```bash
+jdas inspect runs/v1/weights/best.onnx ~/photos/unseen            # any folder of images
+jdas inspect runs/v1/weights/best.onnx ~/yolo-training/training_set/images/test
+jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --min-confidence 0.4
+```
+
+Shows every image in the folder, subfolders included, with the model's Predictions: a solid
+rectangle with the Label and confidence. `MODEL` is the ONNX export (`yolo export ... format=onnx`),
+the same file another tool uses. Nothing in the folder is changed.
+
+Drag the slider to set the Confidence threshold (start value `--min-confidence`, default 0.25);
+Predictions below it disappear as you drag. Keys: `→`/`←` next/previous image, `+`/`-` move
+the threshold by 0.05, hold `Space` to hide the Predictions, `B` show/hide
+Manual Boxes, `M` mark/unmark the image, `Esc` close.
+
+**Manual Boxes**, the Boxes you drew, are offered (button and `B`) when the folder has a
+`jdas_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
+looks for them (`…/images/test/a.jpg` → `…/labels/test/a.txt`, named from the `data.yaml`
+next to them). They are dashed, with the Label in italics below. The status line says whether
+the image is annotated, a Negative sample, Unannotated, Incomplete or Lost. Inspect the test
+Split rather than the Pool for an honest picture: the model has learned from the train images.
+
+**Marked images** are printed on stdout when the window closes, one per line, relative to the
+folder. For a Pool those are the names `annotate --redo` takes:
+
+```bash
+jdas annotate ~/yolo-training/pool --redo $(jdas inspect best.onnx ~/yolo-training/pool)
+```
+
+The model runs on each image the first time it is shown (about 0.1–0.3 s on a CPU) and the
+result is kept in memory, so going back and moving the threshold are instant.
 
 ## Develop
 
