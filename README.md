@@ -33,7 +33,8 @@ jdas add-to-pool ~/media/Cars ~/yolo-training/pool --count 200 --filter-blur   #
 | `--seed N` | Repeat an earlier selection; without it a new seed is chosen and written to the Manifest |
 | `--min-size N` | Skip images and videos whose shorter side is under N px (default 320, half of YOLO's 640 training size) |
 | `--filter-blur [N]` | Skip blurry pictures, see below; N defaults to 50 |
-| `--ignore NAME` | A filename never to pick, e.g. `car.png`; repeat for more |
+| `--ignore PATTERN` | A filename or glob pattern never to pick, e.g. `car.png` or `'IMG_*'`; case-insensitive; repeat for more |
+| `--ignore-folder PATTERN` | Skip every folder whose name matches the glob pattern, at any depth, with everything inside it, e.g. `'screens*'`; case-insensitive; repeat for more |
 | `--verbose` | Show per-file detail, including why a file was skipped |
 
 Put the folders before the options: `--filter-blur` may take a number, so `--filter-blur /path`
@@ -57,7 +58,8 @@ would be read as its value.
   brightness under 8%), too light (over 92%) or too flat (the 5th to 95th percentile brightness
   under 10% apart). A video gets 3 tries at other moments before it is given up.
 - Never picked: hidden files and folders, `profile.png` (written by another tool into media libraries),
-  names given to `--ignore`, the Pool itself, and any other Pool inside the source folder.
+  filenames matching `--ignore`, folders matching `--ignore-folder` (and everything in them), the
+  Pool itself, and any other Pool inside the source folder.
 
 ### The pictures
 

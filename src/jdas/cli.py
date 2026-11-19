@@ -138,8 +138,14 @@ def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
         f"{DEFAULT_BLUR_THRESHOLD:g}; higher is stricter)",
     )
     parser.add_argument(
-        "--ignore", action="append", default=[], metavar="NAME",
-        help="a filename never to pick, e.g. car.png; repeat for more",
+        "--ignore", action="append", default=[], metavar="PATTERN",
+        help="a filename or glob pattern never to pick, e.g. car.png or 'IMG_*'; "
+        "case-insensitive; repeat for more",
+    )
+    parser.add_argument(
+        "--ignore-folder", action="append", default=[], metavar="PATTERN",
+        help="skip every folder whose name matches this glob pattern, at any depth, with "
+        "everything inside it, e.g. 'screens*'; case-insensitive; repeat for more",
     )
     parser.add_argument("--verbose", action="store_true", help="show per-file detail")
     parser.set_defaults(add_parser=parser)
@@ -303,6 +309,7 @@ def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
         min_size=args.min_size,
         filter_blur=args.filter_blur,
         ignore=frozenset(args.ignore),
+        ignore_folders=frozenset(args.ignore_folder),
         command=command_line,
     )
     return 0

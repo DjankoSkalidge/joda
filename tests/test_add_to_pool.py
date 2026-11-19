@@ -284,6 +284,30 @@ def test_types_images_leaves_videos_out(tmp_path):
     assert [pick.seconds for pick in picks(tmp_path / "out")] == [None]
 
 
+def test_ignored_folders_are_skipped_at_any_depth_with_everything_inside(tmp_path):
+    noise(tmp_path / "src" / "screens" / "a.png", seed=1)
+    noise(tmp_path / "src" / "alice" / "screens_2021" / "b.png", seed=2)
+    noise(tmp_path / "src" / "alice" / "screens_2021" / "deep" / "c.png", seed=3)
+    noise(tmp_path / "src" / "Screens-old" / "d.png", seed=4)  # matched without case
+    noise(tmp_path / "src" / "alice" / "real.png", seed=5)
+    noise(tmp_path / "src" / "myscreens" / "e.png", seed=6)  # does not start with "screens"
+
+    add_to_pool(tmp_path / "src", tmp_path / "pool", count=10, ignore_folders=frozenset({"screens*"}))
+
+    assert sorted(path.name for path in sources(tmp_path / "pool")) == ["e.png", "real.png"]
+    assert "--ignore-folder screens*" in (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
+
+
+def test_ignore_accepts_glob_patterns_for_filenames(tmp_path):
+    noise(tmp_path / "src" / "IMG_0001.png", seed=1)
+    noise(tmp_path / "src" / "sub" / "img_0002.png", seed=2)
+    noise(tmp_path / "src" / "keep.png", seed=3)
+
+    add_to_pool(tmp_path / "src", tmp_path / "pool", count=10, ignore=frozenset({"img_*"}))
+
+    assert [path.name for path in sources(tmp_path / "pool")] == ["keep.png"]
+
+
 def test_adding_again_continues_the_numbering_and_never_repeats_a_source(tmp_path):
     images(tmp_path / "src", 5)
     add_to_pool(tmp_path / "src", tmp_path / "pool", count=3, seed=1)
@@ -349,3 +373,15 @@ def test_cli_reports_source_without_media(tmp_path, capsys):
     assert cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "1"]) == 1
     assert "no images or videos" in capsys.readouterr().err
     assert not (tmp_path / "pool").exists()
+
+
+def test_cli_ignore_folder_can_be_repeated(tmp_path):
+    noise(tmp_path / "src" / "screens" / "a.png", seed=1)
+    noise(tmp_path / "src" / "Screenshots" / "b.png", seed=2)
+    noise(tmp_path / "src" / "photos" / "c.png", seed=3)
+
+    code = cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "5",
+                     "--ignore-folder", "screens", "--ignore-folder", "screenshot*"])
+
+    assert code == 0
+    assert [path.name for path in sources(tmp_path / "pool")] == ["c.png"]

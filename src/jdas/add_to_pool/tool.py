@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import logging
 import random
 import secrets
@@ -66,6 +67,7 @@ def add_to_pool(
     min_size: int = DEFAULT_MIN_SIZE,
     filter_blur: float | None = None,
     ignore: frozenset[str] = frozenset(),
+    ignore_folders: frozenset[str] = frozenset(),
     command: str = "",
 ) -> Result:
     """Add up to `count` randomly picked pictures from `source` to the Pool.
@@ -78,7 +80,7 @@ def add_to_pool(
     pool = pool.resolve()
     _check_pool(pool)
 
-    groups = _gather(source, pool, types, ignore, share_type)
+    groups = _gather(source, pool, types, ignore, ignore_folders, share_type)
     if not groups:
         wanted = {MediaTypes.IMAGES: "images", MediaTypes.VIDEOS: "videos"}
         raise JdasError(f"no {wanted.get(types, 'images or videos')} found in {source}")
@@ -98,7 +100,8 @@ def add_to_pool(
     options = [f"--count {count}", f"--types {types.value}", f"--share-type {share_type.value}",
                f"--min-size {min_size}",
                f"--filter-blur {filter_blur:g}" if filter_blur is not None else "--filter-blur off",
-               *(f"--ignore {name}" for name in sorted(ignore))]
+               *(f"--ignore {name}" for name in sorted(ignore)),
+               *(f"--ignore-folder {pattern}" for pattern in sorted(ignore_folders))]
     picker.manifest = ManifestWriter(pool, {
         "date": now.isoformat(timespec="seconds"),
         "command": command or "(not recorded)",
@@ -139,14 +142,18 @@ def _gather(
     pool: Path,
     types: MediaTypes,
     ignore: frozenset[str],
+    ignore_folders: frozenset[str],
     share_type: ShareType,
 ) -> dict[Path, list[Path]]:
     """The Source Media to pick from, keyed by the folder that gets a share (one key for random).
 
-    The Pool itself and any other Pool inside `source` are never picked from.
+    The Pool itself, any other Pool inside `source`, and folders whose name
+    matches a pattern in `ignore_folders` are never picked from.
     """
     by_folder = source_media_by_folder(
-        source, ignore, prune=lambda folder: folder == pool or is_pool(folder)
+        source,
+        ignore,
+        prune=lambda folder: folder == pool or is_pool(folder) or _matches(folder.name, ignore_folders),
     )
     groups: dict[Path, list[Path]] = {}
     for folder, media in by_folder.items():
@@ -160,6 +167,11 @@ def _gather(
     if share_type is ShareType.RANDOM and groups:
         return {source: [item for items in groups.values() for item in items]}
     return groups
+
+
+def _matches(name: str, patterns: frozenset[str]) -> bool:
+    """Whether `name` matches any glob pattern, without regard to case."""
+    return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in patterns)
 
 
 def _is_video(path: Path) -> bool:

@@ -7,6 +7,7 @@ moved here as add-to-pool; the two copies are independent.
 from __future__ import annotations
 
 import enum
+import fnmatch
 import io
 import json
 import os
@@ -48,11 +49,16 @@ def source_media_by_folder(
     """The images and videos under `root`, keyed by the folder that directly holds them.
 
     Only folders holding Source Media appear, in sorted order. Hidden files and
-    folders, reserved filenames and names in `ignore` (compared without case)
-    are left out, and so is every subfolder for which `prune` is true, along
-    with everything below it.
+    folders, reserved filenames and filenames matching a glob pattern in
+    `ignore` (compared without case) are left out, and so is every subfolder
+    for which `prune` is true, along with everything below it.
     """
-    skipped = RESERVED_FILENAMES | {name.lower() for name in ignore}
+    patterns = [pattern.lower() for pattern in ignore]
+
+    def skipped(filename: str) -> bool:
+        name = filename.lower()
+        return name in RESERVED_FILENAMES or any(fnmatch.fnmatchcase(name, p) for p in patterns)
+
     found: dict[Path, SourceMedia] = {}
     for folder, subfolders, filenames in root.walk():
         subfolders[:] = sorted(
@@ -60,7 +66,7 @@ def source_media_by_folder(
         )
         media = SourceMedia(images=[], videos=[])
         for filename in sorted(filenames):
-            if filename.startswith(".") or filename.lower() in skipped:
+            if filename.startswith(".") or skipped(filename):
                 continue
             extension = Path(filename).suffix.lower()
             if extension in IMAGE_EXTENSIONS:
