@@ -5,17 +5,29 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 METADATA_FILENAME = "jdas_metadata.json"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2 added the Test reserve; version 1 files are still read
+DEFAULT_RESERVE_FRACTION = 0.1
 # Images a Pool or Training set can hold: formats Ultralytics trains on.
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
 
 
 class JdasError(Exception):
     """A problem the user must fix; the message is shown to them as-is."""
+
+
+@dataclass
+class TestReserve:
+    """Which images are decided for the Test reserve (ADR 0008), and the share to reserve."""
+
+    __test__ = False  # not a pytest test class, despite the name
+
+    fraction: float = DEFAULT_RESERVE_FRACTION
+    reserved: set[str] = field(default_factory=set)
+    not_reserved: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -37,11 +49,13 @@ class Pool:
         annotations: dict[str, list[Box]],
         lost: set[str],
         checked: dict[str, list[str]] | None = None,
+        reserve: TestReserve | None = None,
     ):
         self.folder = folder
         self.labels = labels
         self._annotations = annotations
         self._lost = lost
+        self._reserve = reserve or TestReserve()
         # Checked Labels per annotated image; missing means the whole Label set.
         self._checked = {name: list((checked or {}).get(name, labels)) for name in annotations}
 
@@ -62,8 +76,8 @@ class Pool:
                     "pass the Label set with --labels on the first run"
                 )
             return cls(folder, list(labels), {}, set())
-        stored_labels, annotations, lost, checked = _parse_metadata(path)
-        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost, checked)
+        stored_labels, annotations, lost, checked, reserve = _parse_metadata(path)
+        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost, checked, reserve)
 
     @classmethod
     def create(
@@ -72,13 +86,14 @@ class Pool:
         labels: list[str],
         annotations: dict[str, list[Box]],
         checked: dict[str, list[str]] | None = None,
+        reserve: TestReserve | None = None,
     ) -> Pool:
         """Write a new Metadata file in `folder` in one go.
 
         `checked` gives Checked Labels per image; an image not in it is checked for all Labels.
         """
         _check_labels(labels)
-        pool = cls(folder, list(labels), dict(annotations), set(), checked)
+        pool = cls(folder, list(labels), dict(annotations), set(), checked, reserve)
         pool._write()
         return pool
 
@@ -126,6 +141,32 @@ class Pool:
     def is_lost(self, name: str) -> bool:
         return name in self._lost
 
+    @property
+    def reserve_fraction(self) -> float:
+        """The share of newly decided images with Boxes to reserve for Test."""
+        return self._reserve.fraction
+
+    def is_reserved(self, name: str) -> bool:
+        """Reserved for Test: `name` only ever goes into the test Split."""
+        return name in self._reserve.reserved
+
+    def is_decided(self, name: str) -> bool:
+        """Whether `name` has been decided for the Test reserve, either way."""
+        return name in self._reserve.reserved or name in self._reserve.not_reserved
+
+    def reserved(self) -> set[str]:
+        return set(self._reserve.reserved)
+
+    def record_decisions(self, reserved: list[str], not_reserved: list[str]) -> None:
+        """Record new Test reserve decisions; an image already decided is refused."""
+        again = sorted(n for n in [*reserved, *not_reserved] if self.is_decided(n))
+        both = sorted(set(reserved) & set(not_reserved))
+        if again or both:
+            raise JdasError(f"Test reserve decisions are made once; already decided: {', '.join(again or both)}")
+        self._reserve.reserved |= set(reserved)
+        self._reserve.not_reserved |= set(not_reserved)
+        self._write()
+
     def save_annotation(self, name: str, boxes: list[Box]) -> None:
         """Record `name`'s Annotation, checked for the whole Label set; recovers a Lost image."""
         self._lost.discard(name)
@@ -152,6 +193,11 @@ class Pool:
                 for name, boxes in sorted(self._annotations.items())
             },
             "lost": sorted(self._lost),
+            "test_reserve": {
+                "fraction": self._reserve.fraction,
+                "reserved": sorted(self._reserve.reserved),
+                "not_reserved": sorted(self._reserve.not_reserved),
+            },
         }
         # Write to a temp file in the same folder, then rename: a crash mid-write
         # can never leave a truncated Metadata file behind.
@@ -189,7 +235,7 @@ def _merge_labels(stored: list[str], given: list[str] | None) -> list[str]:
 
 def _parse_metadata(
     path: Path,
-) -> tuple[list[str], dict[str, list[Box]], set[str], dict[str, list[str]]]:
+) -> tuple[list[str], dict[str, list[Box]], set[str], dict[str, list[str]], TestReserve]:
     """Read and validate the Metadata file; never modifies it."""
 
     def damaged(reason: str) -> JdasError:
@@ -208,8 +254,10 @@ def _parse_metadata(
     missing ={"version", "labels", "annotations", "lost"} - data.keys()
     if missing:
         raise damaged(f"missing keys: {', '.join(sorted(missing))}")
-    if data["version"] != FORMAT_VERSION:
+    if data["version"] not in (1, FORMAT_VERSION):
         raise damaged(f"unsupported version {data['version']!r}, expected {FORMAT_VERSION}")
+    if (data["version"] == 1) == ("test_reserve" in data):
+        raise damaged("'test_reserve' belongs in version 2, and only there")
 
     labels = data["labels"]
     if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
@@ -250,4 +298,24 @@ def _parse_metadata(
     both = sorted(set(lost) & annotations.keys())
     if both:
         raise damaged(f"images both annotated and lost: {', '.join(both)}")
-    return list(labels), annotations, set(lost), checked
+    return list(labels), annotations, set(lost), checked, _parse_reserve(data.get("test_reserve"), damaged)
+
+
+def _parse_reserve(raw: object, damaged) -> TestReserve:
+    if raw is None:
+        return TestReserve()
+    if not isinstance(raw, dict) or not {"fraction", "reserved", "not_reserved"} <= raw.keys():
+        raise damaged("'test_reserve' must be an object with 'fraction', 'reserved' and 'not_reserved'")
+    fraction = raw["fraction"]
+    if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not 0 <= fraction < 1:
+        raise damaged("the Test reserve 'fraction' must be at least 0 and below 1")
+    lists = {}
+    for key in ("reserved", "not_reserved"):
+        value = raw[key]
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise damaged(f"'{key}' in 'test_reserve' must be a list of filenames")
+        lists[key] = set(value)
+    both = sorted(lists["reserved"] & lists["not_reserved"])
+    if both:
+        raise damaged(f"images both reserved and not reserved for Test: {', '.join(both)}")
+    return TestReserve(float(fraction), lists["reserved"], lists["not_reserved"])

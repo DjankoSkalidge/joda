@@ -125,6 +125,9 @@ def test_duplicate_or_blank_labels_are_rejected(tmp_path):
         Pool.open(tmp_path, labels=["cat", " "])
 
 
+V2 = '{"version": 2, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": %s}'
+
+
 @pytest.mark.parametrize(
     "content",
     [
@@ -137,9 +140,14 @@ def test_duplicate_or_blank_labels_are_rejected(tmp_path):
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": ["a.jpg"]}',
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "lost": []}',
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "lost": []}',
+        V2 % '{"fraction": 0.1, "reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}',
+        V2 % '{"fraction": 0.1, "reserved": "a.jpg", "not_reserved": []}',
+        V2 % '{"fraction": 1.0, "reserved": [], "not_reserved": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": {"fraction": 0.1, "reserved": [], "not_reserved": []}}',
     ],
     ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
-         "unknown-label", "annotated-and-lost", "old-layout", "unknown-checked-label"],
+         "unknown-label", "annotated-and-lost", "old-layout", "unknown-checked-label",
+         "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "reserve-in-version-1"],
 )
 def test_damaged_metadata_is_refused_and_left_untouched(tmp_path, content):
     path = tmp_path / "jdas_metadata.json"
@@ -195,7 +203,7 @@ def test_metadata_file_layout(tmp_path):
     pool.lose("c.jpg")
 
     assert json.loads((tmp_path / "jdas_metadata.json").read_text()) == {
-        "version": 1,
+        "version": 2,
         "labels": ["cat", "dog"],
         "annotations": {
             "a.jpg": {"checked": ["cat", "dog"], "boxes": []},
@@ -205,6 +213,7 @@ def test_metadata_file_layout(tmp_path):
             },
         },
         "lost": ["c.jpg"],
+        "test_reserve": {"fraction": 0.1, "reserved": [], "not_reserved": []},
     }
 
 
@@ -257,3 +266,59 @@ def test_saving_an_incomplete_image_completes_it(tmp_path):
     widened.save_annotation("a.jpg", [Box("dog", 0.5, 0.5, 0.1, 0.1)])
 
     assert Pool.open(tmp_path).queue() == []
+
+
+def test_metadata_of_version_1_has_no_test_reserve_decisions_and_is_rewritten_as_version_2(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    make_image(tmp_path, "b.jpg")
+    (tmp_path / "jdas_metadata.json").write_text(
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": []}'
+    )
+
+    pool = Pool.open(tmp_path)
+    assert not pool.is_decided("a.jpg")
+    assert pool.reserve_fraction == 0.1
+    pool.save_annotation("b.jpg", [])
+
+    data = json.loads((tmp_path / "jdas_metadata.json").read_text())
+    assert data["version"] == 2
+    assert data["test_reserve"] == {"fraction": 0.1, "reserved": [], "not_reserved": []}
+
+
+def test_test_reserve_decisions_survive_reopen(tmp_path):
+    for name in ["a.jpg", "b.jpg", "c.jpg"]:
+        make_image(tmp_path, name)
+    pool = Pool.open(tmp_path, labels=["cat"])
+    for name in ["a.jpg", "b.jpg", "c.jpg"]:
+        pool.save_annotation(name, [])
+
+    pool.record_decisions(reserved=["b.jpg"], not_reserved=["c.jpg", "a.jpg"])
+
+    reopened = Pool.open(tmp_path)
+    assert reopened.is_reserved("b.jpg") and reopened.is_decided("b.jpg")
+    assert not reopened.is_reserved("a.jpg") and reopened.is_decided("a.jpg")
+    data = json.loads((tmp_path / "jdas_metadata.json").read_text())
+    assert data["test_reserve"] == {"fraction": 0.1, "reserved": ["b.jpg"], "not_reserved": ["a.jpg", "c.jpg"]}
+
+
+def test_a_decision_is_never_changed(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    pool = Pool.open(tmp_path, labels=["cat"])
+    pool.save_annotation("a.jpg", [])
+    pool.record_decisions(reserved=["a.jpg"], not_reserved=[])
+
+    with pytest.raises(JdasError, match="a.jpg"):
+        pool.record_decisions(reserved=[], not_reserved=["a.jpg"])
+    assert Pool.open(tmp_path).is_reserved("a.jpg")
+
+
+def test_lost_and_reannotated_images_stay_reserved_for_test(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    pool = Pool.open(tmp_path, labels=["cat"])
+    pool.save_annotation("a.jpg", [])
+    pool.record_decisions(reserved=["a.jpg"], not_reserved=[])
+
+    pool.lose("a.jpg")
+    assert Pool.open(tmp_path).is_reserved("a.jpg")
+    pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
+    assert Pool.open(tmp_path).is_reserved("a.jpg")
