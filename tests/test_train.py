@@ -416,3 +416,15 @@ def test_a_project_folder_trains_on_its_pool_into_its_runs(tmp_path):
     assert trainer.calls[0][3] == project / "runs" / "001-yolo26m"
     record = json.loads((project / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
     assert record["pool"] == str(pool.resolve())
+
+
+def test_a_note_says_why_the_run_was_made(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    run(["yolo", str(folder), "--note", "fixed loose Boxes", "-y"])
+    run(["yolo", str(folder), "-y"])
+
+    first = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+    second = json.loads((tmp_path / "runs" / "002-yolo26m" / "jdas_train.json").read_text())
+    assert first["note"] == "fixed loose Boxes"
+    assert second["note"] is None

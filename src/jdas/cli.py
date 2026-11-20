@@ -163,6 +163,10 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             help="the Training run's folder name (default: numbered on from the last run, "
             f"e.g. 008-{family.default_model})",
         )
+        parser.add_argument(
+            "--note", metavar="TEXT",
+            help="why this run is made, e.g. 'fixed loose Boxes'; kept in jdas_train.json",
+        )
         parser.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
 
 
@@ -459,6 +463,7 @@ def _train(
         trainer=trainer or Ultralytics(),
         command_line=command_line,
         plan=_plan_for_training(args),
+        note=args.note,
     )
     return 130 if outcome.interrupted else 0
 

@@ -230,6 +230,7 @@ def run_training(
     command_line: str,
     say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
     plan: Plan | None = None,
+    note: str | None = None,
 ) -> Outcome:
     """Train, test and (when wanted) export; returns what happened.
 
@@ -274,7 +275,7 @@ def run_training(
     if code not in (0, None):
         raise JdasError(f"training failed (exit code {code}); see the output above. {best} is kept")
 
-    record = _record(family, model, training_set, run_dir, device, command_line, interrupted)
+    record = _record(family, model, training_set, run_dir, device, command_line, interrupted, note)
     _write_record(run_dir, record)
     if interrupted:
         say("Training was stopped.")
@@ -311,7 +312,7 @@ def run_training(
     return Outcome(run_dir, evaluation, onnx, interrupted)
 
 
-def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted) -> dict:
+def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted, note) -> dict:
     pool = seed = fingerprint = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
@@ -324,6 +325,7 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
     return {
         "date": datetime.now().isoformat(timespec="seconds"),
         "command": command_line,
+        "note": note,  # why the run was made; no other file knows
         "family": family.name,
         "trainer": "ultralytics",
         "model": model,
