@@ -13,7 +13,7 @@ from jdas.manifest import (
     read_manifest,
     write_manifest,
 )
-from jdas.pool import METADATA_FILENAME, Box, JdasError, Pool
+from jdas.pool import METADATA_FILENAME, Box, JdasError, Pool, TestReserve
 
 
 @dataclass
@@ -43,6 +43,8 @@ class _Copy:
     lost: bool
     boxes: list[Box] | None
     checked: list[str] | None  # Checked Labels; None when unannotated
+    reserved: bool  # reserved for Test
+    decided: bool  # decided for the Test reserve, either way
 
 
 @dataclass
@@ -70,11 +72,14 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
                 f"annotated in {pool.folder} but no longer in the folder, left out: {', '.join(gone)}"
             )
         for name in pool.images():
-            copy = _Copy(i, name, pool.is_lost(name), pool.annotation(name), pool.checked_labels(name))
+            copy = _Copy(
+                i, name, pool.is_lost(name), pool.annotation(name), pool.checked_labels(name),
+                pool.is_reserved(name), pool.is_decided(name),
+            )
             digest = _digest(pool.folder / name)
             pictures.setdefault(digest, _Picture([])).copies.append(copy)
 
-    kept: list[tuple[_Copy, _Copy | None]] = []  # (file to copy, Annotation to keep)
+    kept: list[tuple[_Copy, _Copy | None, _Picture]] = []  # (file to copy, Annotation to keep, all copies)
     for picture in pictures.values():
         for copy in picture.copies:
             if copy.lost:
@@ -83,7 +88,7 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
                 report.inputs[copy.input].duplicates += 1
         if any(c.lost for c in picture.copies):
             continue  # someone decided this picture is unusable
-        kept.append((picture.first, _chosen_annotation(picture, pools, report)))
+        kept.append((picture.first, _chosen_annotation(picture, pools, report), picture))
         report.inputs[picture.first.input].copied += 1
 
     width = max(4, len(str(len(kept))))
@@ -91,7 +96,9 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
     annotations: dict[str, list[Box]] = {}
     checked: dict[str, list[str]] = {}
     sources: dict[str, str] = {}
-    for number, (copy, chosen) in enumerate(kept, start=1):
+    # Reserved for Test in any input wins, so a test image never leaks into train (ADR 0008).
+    reserve = TestReserve(fraction=pools[0].reserve_fraction)
+    for number, (copy, chosen, picture) in enumerate(kept, start=1):
         new_name = f"{number:0{width}d}{Path(copy.name).suffix}"
         shutil.copy2(pools[copy.input].folder / copy.name, output / new_name)
         if chosen is not None:
@@ -99,8 +106,12 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
             checked[new_name] = chosen.checked
         if copy.name in manifests[copy.input]:
             sources[new_name] = manifests[copy.input][copy.name]
+        if any(c.reserved for c in picture.copies):
+            reserve.reserved.add(new_name)
+        elif any(c.decided for c in picture.copies):
+            reserve.not_reserved.add(new_name)
 
-    Pool.create(output, pools[0].labels, annotations, checked=checked)
+    Pool.create(output, pools[0].labels, annotations, checked=checked, reserve=reserve)
     if sources:
         inputs_text = ", ".join(str(d.folder) for d in pools)
         write_manifest(output, f"merged by jdas from {inputs_text}", sources)

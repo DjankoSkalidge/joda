@@ -16,12 +16,19 @@ DEFAULT_NEGATIVE_RATIO = 0.1
 
 @dataclass
 class Plan:
-    """Which annotated image goes into which Split; nothing is written yet."""
+    """Which annotated image goes into which Split; nothing is written yet.
+
+    `new_reserved` and `new_not_reserved` are the Test reserve decisions this
+    plan made (ADR 0008); they are recorded in the Pool only once the Training
+    set is written.
+    """
 
     pool: Pool
     splits: dict[str, list[str]]
     seed: int
-    options: dict[str, float]  # val, test and the Negative ratio actually used
+    options: dict[str, float]  # val, the Negative ratio actually used, the reserve fraction
+    new_reserved: list[str] = field(default_factory=list)
+    new_not_reserved: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
     def boxes(self, name: str) -> list[Box]:
@@ -41,18 +48,15 @@ class Plan:
 def plan_training_set(
     pool: Pool,
     val: float = 0.2,
-    test: float = 0.0,
     negatives: float | None = None,
     seed: int | None = None,
     count: int | None = None,
 ) -> Plan:
+    """Divide the usable images: test is the Test reserve, the rest go to train and val."""
     if count is not None and count < 1:
         raise JdasError(f"--count must be at least 1, got {count}")
-    for flag, value in (("--val", val), ("--test", test)):
-        if not 0.0 <= value < 1.0:
-            raise JdasError(f"{flag} must be at least 0 and below 1, got {value}")
-    if val + test >= 1.0:
-        raise JdasError(f"--val {val} and --test {test} leave nothing for train")
+    if not 0.0 <= val < 1.0:
+        raise JdasError(f"--val must be at least 0 and below 1, got {val}")
     explicit_negatives = negatives is not None
     ratio = negatives if explicit_negatives else DEFAULT_NEGATIVE_RATIO
     if not 0.0 <= ratio < 1.0:
@@ -63,15 +67,20 @@ def plan_training_set(
 
     warnings: list[str] = []
     names = _usable_images(pool, warnings)
-    rng.shuffle(names)
-
-    total = len(names)
     negative = {n for n in names if not pool.annotation(n)}
-    with_boxes = [n for n in names if n not in negative]
-    negatives_only = [n for n in names if n in negative]
+    new_reserved, new_not_reserved = _decide(pool, names, negative, ratio, rng)
+    reserved = {n for n in names if pool.is_reserved(n)} | set(new_reserved)
+
+    rest = [n for n in names if n not in reserved]
+    rng.shuffle(rest)
+    with_boxes = [n for n in rest if n not in negative]
+    negatives_only = [n for n in rest if n in negative]
     if count is not None:
-        if count > total:
-            warnings.append(f"--count {count} is more than the {total} usable images; using them all")
+        if count > len(rest):
+            warnings.append(
+                f"--count {count} is more than the {len(rest)} usable images not reserved for Test; "
+                "using them all"
+            )
         else:
             # The Negative ratio's share of `count` are Negative samples (as far
             # as they go), the rest are images with Boxes.
@@ -80,23 +89,60 @@ def plan_training_set(
             negatives_only = negatives_only[:wanted_negatives]
 
     # Share out images with Boxes and Negative samples separately, so that
-    # leaving out surplus Negative samples later shrinks every Split alike.
-    splits: dict[str, list[str]] = {s: [] for s in SPLITS}
+    # leaving out surplus Negative samples later shrinks both Splits alike.
+    splits: dict[str, list[str]] = {"train": [], "val": [], "test": sorted(reserved)}
     for kind in (with_boxes, negatives_only):
-        for split, members in _assign(kind, val, test).items():
-            splits[split].extend(members)
+        n_val = round(val * len(kind))
+        splits["val"].extend(kind[:n_val])
+        splits["train"].extend(kind[n_val:])
 
-    _apply_negative_ratio(splits, negative, ratio, explicit_negatives, rng, warnings)
+    # The test Split is the whole Test reserve, never trimmed, so it stays the
+    # same between Training sets; its Negative ratio was kept when reserving.
+    _apply_negative_ratio(splits, ("train", "val"), negative, ratio, explicit_negatives, rng, warnings)
 
-    asked = {"train": True, "val": val > 0, "test": test > 0}
-    for split in SPLITS:
-        if asked[split] and not splits[split]:
+    for split, asked in (("train", True), ("val", val > 0)):
+        if asked and not splits[split]:
             raise JdasError(
-                f"the {split} Split would be empty ({total} usable images); "
-                "annotate more images or change --val/--test"
+                f"the {split} Split would be empty ({len(names)} usable images); "
+                "annotate more images or change --val"
             )
-    options = {"val": val, "test": test, "negatives": ratio, "count": count}
-    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
+    if not splits["test"]:
+        warnings.append("no images are reserved for Test yet, so there is no test Split; annotate more images")
+    options = {"val": val, "negatives": ratio, "count": count, "reserve_fraction": pool.reserve_fraction}
+    return Plan(
+        pool, {s: sorted(v) for s, v in splits.items()}, seed, options,
+        sorted(new_reserved), sorted(new_not_reserved), warnings,
+    )
+
+
+def _decide(
+    pool: Pool, names: list[str], negative: set[str], ratio: float, rng: random.Random
+) -> tuple[list[str], list[str]]:
+    """Decide the usable images not yet decided for the Test reserve (ADR 0008).
+
+    The targets count every usable image, decided or not, so a Pool that grows a
+    few images at a time still reaches the reserve fraction: about `fraction` of
+    the images with Boxes are reserved, plus Negative samples to keep the
+    reserve's Negative ratio.
+    """
+    undecided = [n for n in names if not pool.is_decided(n)]
+    rng.shuffle(undecided)
+    new_positives = [n for n in undecided if n not in negative]
+    new_negatives = [n for n in undecided if n in negative]
+
+    positives = [n for n in names if n not in negative]
+    reserved_positives = sum(1 for n in positives if pool.is_reserved(n))
+    reserved_negatives = sum(1 for n in negative if pool.is_reserved(n))
+
+    wanted = round(pool.reserve_fraction * len(positives)) - reserved_positives
+    take_positives = new_positives[: max(0, wanted)]
+    positives_after = reserved_positives + len(take_positives)
+    wanted = round(ratio * positives_after / (1 - ratio)) - reserved_negatives
+    take_negatives = new_negatives[: max(0, wanted)]
+
+    new_reserved = take_positives + take_negatives
+    chosen = set(new_reserved)
+    return new_reserved, [n for n in undecided if n not in chosen]
 
 
 def _usable_images(pool: Pool, warnings: list[str]) -> list[str]:
@@ -125,20 +171,21 @@ def _usable_images(pool: Pool, warnings: list[str]) -> list[str]:
 
 def _apply_negative_ratio(
     splits: dict[str, list[str]],
+    trimmed: tuple[str, ...],
     negative: set[str],
     ratio: float,
     explicit: bool,
     rng: random.Random,
     warnings: list[str],
 ) -> None:
-    """Leave out surplus Negative samples so each Split has `ratio` of them.
+    """Leave out surplus Negative samples so each of the `trimmed` Splits has `ratio` of them.
 
     Images with Boxes are never left out. A shortfall is refused when the ratio
     was asked for explicitly, and only warned about for the default.
     """
     short = False
     best = 1.0  # the highest ratio every Split can reach
-    for split in SPLITS:
+    for split in trimmed:
         names = splits[split]
         negatives = sorted(n for n in names if n in negative)
         positives = len(names) - len(negatives)
@@ -162,16 +209,6 @@ def _apply_negative_ratio(
         warnings.append(
             f"only {available} Negative samples, below the default {ratio}; using as many as possible"
         )
-
-
-def _assign(names: list[str], val: float, test: float) -> dict[str, list[str]]:
-    """Divide `names`, in the given (shuffled) order, over the Splits by the fractions."""
-    n_test, n_val = round(test * len(names)), round(val * len(names))
-    return {
-        "test": names[:n_test],
-        "val": names[n_test : n_test + n_val],
-        "train": names[n_test + n_val :],
-    }
 
 
 def write_yolo(plan: Plan, output: Path) -> None:

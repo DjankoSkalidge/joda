@@ -67,6 +67,7 @@ def test_data_yaml_names_every_label_in_stored_order_and_no_path(plan, tmp_path)
     assert (out / "data.yaml").read_text() == (
         "train: images/train\n"
         "val: images/val\n"
+        "test: images/test\n"
         "names:\n"
         '  0: "cat"\n'
         '  1: "dog"\n'
@@ -77,14 +78,14 @@ def test_data_yaml_lists_test_only_when_the_test_split_has_images(tmp_path):
     folder = tmp_path / "images"
     folder.mkdir()
     pool = Pool.open(folder, labels=["cat"])
-    for i in range(10):
+    for i in range(4):  # too few for anything to be reserved for Test
         make_image(folder, f"c{i}.jpg")
         pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
     out = tmp_path / "training_set"
 
-    write_yolo(plan_training_set(pool, val=0.2, test=0.2, negatives=0.0, seed=1), out)
+    write_yolo(plan_training_set(pool, val=0.25, negatives=0.0, seed=1), out)
 
-    assert "test: images/test\n" in (out / "data.yaml").read_text()
+    assert "test:" not in (out / "data.yaml").read_text()
 
 
 def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
@@ -94,7 +95,9 @@ def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
 
     record = json.loads((out / "jdas_structure.json").read_text())
     assert record["seed"] == 7
-    assert record["options"] == {"val": 0.2, "test": 0.0, "negatives": 0.1, "count": None, "format": "yolo"}
+    assert record["options"] == {
+        "val": 0.2, "negatives": 0.1, "count": None, "reserve_fraction": 0.1, "format": "yolo",
+    }
     assert record["source"] == str((tmp_path / "images").resolve())
     assert record["counts"] == {split: len(names) for split, names in plan.splits.items()}
     assert sum(record["counts"].values()) == 10

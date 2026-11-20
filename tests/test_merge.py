@@ -284,3 +284,29 @@ def test_identical_picture_keeps_the_copy_checked_for_more_labels(tmp_path):
     assert merged.annotation("0001.jpg") == [CAT, DOG]
     assert not merged.is_incomplete("0001.jpg")
     assert report.warnings == []
+
+
+def test_test_reserve_decisions_are_carried_over_under_the_new_names(tmp_path):
+    a = pool_folder(tmp_path / "a", {"0001.jpg": [CAT], "0002.jpg": [], "0003.jpg": [DOG]})
+    Pool.open(a).record_decisions(reserved=["0001.jpg"], not_reserved=["0002.jpg"])
+    b = pool_folder(tmp_path / "b", {"0001.jpg": [DOG]})
+    Pool.open(b).record_decisions(reserved=["0001.jpg"], not_reserved=[])
+
+    merge_pools([a, b], tmp_path / "merged")
+
+    merged = Pool.open(tmp_path / "merged")
+    assert merged.reserved() == {"0001.jpg", "0004.jpg"}
+    assert merged.is_decided("0002.jpg") and not merged.is_reserved("0002.jpg")
+    assert not merged.is_decided("0003.jpg")
+
+
+def test_an_identical_picture_reserved_in_either_input_stays_reserved(tmp_path):
+    a = pool_folder(tmp_path / "a", {"0001.jpg": [CAT]})
+    b = pool_folder(tmp_path / "b", {})
+    same_picture(a, "0001.jpg", b, "0001.jpg", [CAT])
+    Pool.open(a).record_decisions(reserved=[], not_reserved=["0001.jpg"])
+    Pool.open(b).record_decisions(reserved=["0001.jpg"], not_reserved=[])
+
+    merge_pools([a, b], tmp_path / "merged")
+
+    assert Pool.open(tmp_path / "merged").reserved() == {"0001.jpg"}

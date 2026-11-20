@@ -68,7 +68,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "structure",
         help="turn an annotated folder into a Training set split into train/val/test",
         description=(
-            "Copy FOLDER's annotated images into a Training set divided into Splits."
+            "Copy FOLDER's annotated images into a Training set divided into Splits. "
+            "The test Split is the Pool's Test reserve: the first time an image is used, it is "
+            "reserved for Test or not, for good (about 1 in 10 images with Boxes is), so every "
+            "Training run is tested on the same images."
         ),
     )
     structure.add_argument("folder", type=Path, help="the annotated Pool")
@@ -79,8 +82,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"where to write the Training set; must not exist or be empty "
         f"(default: '{DEFAULT_OUTPUT_NAME}' next to FOLDER)",
     )
-    structure.add_argument("--val", type=float, default=0.2, help="fraction of images for val (default 0.2)")
-    structure.add_argument("--test", type=float, default=0.0, help="fraction of images for test (default 0)")
+    structure.add_argument(
+        "--val", type=float, default=0.2,
+        help="fraction of the images not reserved for Test that go to val (default 0.2)",
+    )
     structure.add_argument(
         "--negatives",
         type=float,
@@ -89,8 +94,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     structure.add_argument(
         "--count", type=int, metavar="N",
-        help="use N images in total, picked at random, with the Negative "
-        "ratio inside them (default: every usable image)",
+        help="use N images for train and val, picked at random, with the Negative "
+        "ratio inside them; the test Split is always the whole Test reserve "
+        "(default: every usable image)",
     )
     structure.add_argument("--seed", type=int, help="seed for a repeatable split (default: random, recorded)")
     structure.add_argument("--format", choices=["yolo"], default="yolo", help="output format (default yolo)")
@@ -386,7 +392,6 @@ def _structure(args: argparse.Namespace) -> int:
     plan = plan_training_set(
         Pool.open(args.folder),
         val=args.val,
-        test=args.test,
         negatives=args.negatives,
         seed=args.seed,
         count=args.count,
@@ -394,8 +399,12 @@ def _structure(args: argparse.Namespace) -> int:
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
     write_yolo(plan, output)
+    plan.pool.record_decisions(plan.new_reserved, plan.new_not_reserved)
 
     print(_summary_table(plan))
+    decided = len(plan.new_reserved) + len(plan.new_not_reserved)
+    if decided:
+        print(f"Newly decided: {decided} images, {len(plan.new_reserved)} of them reserved for Test")
     for gap in plan.label_gaps():
         print(f"jdas: warning: {gap}", file=sys.stderr)
     print(f"Training set written to {output} (seed {plan.seed})")

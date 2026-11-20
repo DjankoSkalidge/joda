@@ -149,16 +149,21 @@ order). Byte-identical pictures are kept once. The output folder must not exist 
 
 ```bash
 jdas structure ~/yolo-training/pool                  # writes ~/yolo-training/training_set
-jdas structure ~/yolo-training/pool out --val 0.2 --test 0.1 --negatives 0.1 --seed 42
-jdas structure ~/yolo-training/pool small --count 300    # about 300 images, e.g. for a quick test run
+jdas structure ~/yolo-training/pool out --val 0.2 --negatives 0.1 --seed 42
+jdas structure ~/yolo-training/pool small --count 300    # 300 train and val images, e.g. for a quick test run
 ```
 
 Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `data.yaml`; the
 `data.yaml` has no `path:` line, so the folder can be moved or renamed)
-divided into train/val[/test] Splits; Lost and Unannotated images are left out. `--negatives`
-(default 0.1) is the share of Negative samples in every Split; surplus ones are left out.
-`--count N` uses N images in total instead of all of them, picked at random, with the Negative
-ratio inside the N. Frames from one video are divided like any other image (ADR 0009). The output
+divided into train/val/test Splits; Lost and Unannotated images are left out. The test Split is
+the Pool's Test reserve (ADR 0008): the first time an image is used, it is reserved for Test or
+not, for good, and that is recorded in the Pool's `jdas_metadata.json`. About 1 in 10 images with
+Boxes is reserved, plus Negative samples at the Negative ratio, so every Training run is tested
+on the same images, and the test Split only grows as the Pool does. `--val` (default 0.2) is the
+share of the other images that go to val; train and val are drawn afresh each time. `--negatives`
+(default 0.1) is the share of Negative samples in every Split; surplus ones are left out of train
+and val. `--count N` uses N images for train and val instead of all of them, picked at random,
+with the Negative ratio inside the N; the test Split is still the whole Test reserve. Frames from one video are divided like any other image (ADR 0009). The output
 folder must not exist or be empty. The seed and options are recorded in `jdas_structure.json`,
 so the same Training set can be rebuilt.
 

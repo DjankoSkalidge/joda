@@ -26,21 +26,99 @@ def all_names(plan):
 def test_images_are_divided_by_the_split_fractions(tmp_path):
     pool = pool_with(tmp_path, positives=10)
 
-    plan = plan_training_set(pool, val=0.2, test=0.0, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
 
-    assert len(plan.splits["train"]) == 8
-    assert len(plan.splits["val"]) == 2
-    assert plan.splits["test"] == []
+    # One in ten is reserved for Test; val is a fifth of the other nine.
+    sizes = {split: len(names) for split, names in plan.splits.items()}
+    assert sizes == {"train": 7, "val": 2, "test": 1}
     assert all_names(plan) == [f"p{i:03d}.jpg" for i in range(10)]
 
 
-def test_test_split_is_filled_when_asked_for(tmp_path):
-    pool = pool_with(tmp_path, positives=20)
+def record(pool, plan):
+    """What `jdas structure` does once the Training set is written."""
+    pool.record_decisions(plan.new_reserved, plan.new_not_reserved)
 
-    plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.0, seed=1)
 
-    sizes = {split: len(names) for split, names in plan.splits.items()}
-    assert sizes == {"train": 14, "val": 4, "test": 2}
+def test_a_tenth_of_the_images_with_boxes_is_reserved_with_the_negative_ratio(tmp_path):
+    pool = pool_with(tmp_path, positives=100, negatives=50)
+
+    plan = plan_training_set(pool, negatives=0.2, seed=1)
+
+    test = plan.splits["test"]
+    assert len([n for n in test if n.startswith("p")]) == 10
+    assert len([n for n in test if n.startswith("n")]) == 2  # 2 of 12 is about 0.2
+    assert sorted(plan.new_reserved) == test
+    assert sorted(plan.new_reserved + plan.new_not_reserved) == sorted(pool.images())
+
+
+def test_planning_changes_nothing_in_the_pool(tmp_path):
+    pool = pool_with(tmp_path, positives=30)
+    before = (tmp_path / "jdas_metadata.json").read_text()
+
+    plan_training_set(pool, seed=1)
+
+    assert (tmp_path / "jdas_metadata.json").read_text() == before
+    assert not any(pool.is_decided(n) for n in pool.images())
+
+
+def test_decided_images_keep_their_split_after_the_pool_grows(tmp_path):
+    pool = pool_with(tmp_path, positives=50, negatives=10)
+    first = plan_training_set(pool, seed=1)
+    record(pool, first)
+    for i in range(50, 100):
+        make_image(tmp_path, f"p{i:03d}.jpg")
+        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
+
+    second = plan_training_set(pool, seed=2)
+
+    assert set(first.splits["test"]) <= set(second.splits["test"])
+    assert not set(first.new_not_reserved) & set(second.splits["test"])
+    assert len([n for n in second.splits["test"] if n.startswith("p")]) == 10
+    assert all(n >= "p050" for n in second.new_reserved + second.new_not_reserved)
+
+
+def test_a_pool_that_grows_a_few_images_at_a_time_still_reaches_the_fraction(tmp_path):
+    pool = pool_with(tmp_path, positives=0)
+    for i in range(30):
+        make_image(tmp_path, f"p{i:03d}.jpg")
+        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
+        if i % 3 == 2:  # a Training set after every third image
+            record(pool, plan_training_set(pool, val=0.0, negatives=0.0, seed=i))
+
+    assert len(pool.reserved()) == 3
+
+
+def test_count_never_shrinks_the_test_split(tmp_path):
+    pool = pool_with(tmp_path, positives=100)
+
+    full = plan_training_set(pool, negatives=0.0, seed=1)
+    small = plan_training_set(pool, negatives=0.0, seed=1, count=20)
+
+    assert small.splits["test"] == full.splits["test"]
+    assert len(small.splits["train"]) + len(small.splits["val"]) == 20
+    assert sorted(small.new_reserved) == sorted(full.new_reserved)  # every image is still decided
+
+
+def test_a_lost_image_reserved_for_test_leaves_the_test_split_but_stays_reserved(tmp_path):
+    pool = pool_with(tmp_path, positives=30)
+    record(pool, plan_training_set(pool, seed=1))
+    gone = sorted(pool.reserved())[0]
+    pool.lose(gone)
+
+    plan = plan_training_set(pool, seed=2)
+
+    assert gone not in all_names(plan)
+    assert pool.is_reserved(gone)
+    assert plan.new_reserved == []  # the reserve is not topped up for it
+
+
+def test_nothing_reserved_yet_gives_an_empty_test_split_with_a_warning(tmp_path):
+    pool = pool_with(tmp_path, positives=4)
+
+    plan = plan_training_set(pool, val=0.25, negatives=0.0, seed=1)
+
+    assert plan.splits["test"] == []
+    assert any("reserved for Test" in w for w in plan.warnings)
 
 
 def test_same_seed_gives_the_same_plan_and_a_seed_is_always_recorded(tmp_path):
@@ -57,14 +135,11 @@ def test_same_seed_gives_the_same_plan_and_a_seed_is_always_recorded(tmp_path):
     assert plan_training_set(pool, negatives=0.0, seed=unseeded.seed).splits == unseeded.splits
 
 
-@pytest.mark.parametrize(
-    "val, test",
-    [(-0.1, 0.0), (0.0, 1.0), (0.6, 0.5), (1.0, 0.0)],
-)
-def test_impossible_fractions_are_refused(tmp_path, val, test):
+@pytest.mark.parametrize("val", [-0.1, 1.0])
+def test_impossible_val_fractions_are_refused(tmp_path, val):
     pool = pool_with(tmp_path, positives=10)
-    with pytest.raises(JdasError):
-        plan_training_set(pool, val=val, test=test, negatives=0.0, seed=1)
+    with pytest.raises(JdasError, match="--val"):
+        plan_training_set(pool, val=val, negatives=0.0, seed=1)
 
 
 def negatives_in(plan, split):
@@ -168,27 +243,23 @@ def test_images_sharing_a_name_keep_only_the_first_with_a_one_line_note(tmp_path
     assert [w for w in plan.warnings if "p004.png" in w] == ["skipped p004.png (same name as p004.jpg)"]
 
 
-@pytest.mark.parametrize(
-    "positives, val, test",
-    [(1, 0.2, 0.0), (3, 0.0, 0.1), (0, 0.2, 0.0)],
-    ids=["val-empty", "test-empty", "nothing-annotated"],
-)
-def test_a_split_that_ends_up_empty_is_refused(tmp_path, positives, val, test):
+@pytest.mark.parametrize("positives", [1, 0], ids=["val-empty", "nothing-annotated"])
+def test_a_split_that_ends_up_empty_is_refused(tmp_path, positives):
     pool = pool_with(tmp_path, positives=positives)
     with pytest.raises(JdasError, match="empty"):
-        plan_training_set(pool, val=val, test=test, negatives=0.0, seed=1)
+        plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
 
 
 def test_labels_without_boxes_in_val_or_test_are_named_in_short_warnings(tmp_path):
     # Every image holds a cat; "dog" and "bird" never appear anywhere.
     pool = pool_with(tmp_path, positives=20, labels=("cat", "dog", "bird"))
 
-    plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.0, seed=1)
+    plan = plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
 
     assert plan.label_gaps() == ["val: no dog", "val: no bird", "test: no dog", "test: no bird"]
 
 
-def test_no_label_gaps_for_a_test_split_that_was_not_asked_for(tmp_path):
+def test_no_label_gaps_when_every_label_has_boxes(tmp_path):
     pool = pool_with(tmp_path, positives=20, labels=("cat",))
 
     plan = plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
@@ -200,11 +271,11 @@ def test_split_fractions_still_hold_after_surplus_negative_samples_are_left_out(
     pool = pool_with(tmp_path, positives=90, negatives=90)
 
     for seed in range(10):
-        plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.1, seed=seed)
+        plan = plan_training_set(pool, val=0.2, negatives=0.1, seed=seed)
 
-        total = len(all_names(plan))
-        assert len(plan.splits["val"]) / total == pytest.approx(0.2, abs=0.03), seed
-        assert len(plan.splits["test"]) / total == pytest.approx(0.1, abs=0.03), seed
+        learned_from = len(plan.splits["train"]) + len(plan.splits["val"])
+        assert len(plan.splits["val"]) / learned_from == pytest.approx(0.2, abs=0.03), seed
+        assert len(plan.splits["test"]) == 10, seed  # 9 with Boxes and 1 Negative sample
 
 
 def test_incomplete_images_are_counted_in_a_warning_and_left_out(tmp_path):
@@ -225,7 +296,7 @@ def test_count_caps_the_total_with_the_negative_ratio_inside_it(tmp_path):
 
     plan = plan_training_set(pool, val=0.2, negatives=0.1, count=100, seed=1)
 
-    names = all_names(plan)
+    names = plan.splits["train"] + plan.splits["val"]
     assert len(names) == 100
     assert len([n for n in names if n.startswith("n")]) == 10
     assert len(plan.splits["val"]) == 20
@@ -246,7 +317,7 @@ def test_count_above_the_usable_images_uses_them_all_with_a_warning(tmp_path):
     plan = plan_training_set(pool, negatives=0.0, count=500, seed=1)
 
     assert len(all_names(plan)) == 20
-    assert any("--count 500" in w and "20 usable" in w for w in plan.warnings)
+    assert any("--count 500" in w and "18 usable images not reserved" in w for w in plan.warnings)
 
 
 def test_count_below_one_is_refused(tmp_path):
