@@ -150,3 +150,26 @@ def test_without_a_test_split_there_is_no_fingerprint(tmp_path):
     write_yolo(plan_training_set(pool, val=0.25, negatives=0.0, seed=1), tmp_path / "out")
 
     assert json.loads((tmp_path / "out" / "jdas_structure.json").read_text())["test_fingerprint"] is None
+
+
+def test_images_are_hard_links_to_the_pool(plan, tmp_path):
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    linked = out / "images" / "test" / "c7.jpg"
+    assert linked.stat().st_ino == (plan.pool.folder / "c7.jpg").stat().st_ino
+
+
+def test_images_are_copied_where_they_cannot_be_linked(plan, tmp_path, monkeypatch):
+    def refuse(source, target):
+        raise OSError(18, "Invalid cross-device link")
+
+    monkeypatch.setattr("jdas.structure.os.link", refuse)
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    copied = out / "images" / "test" / "c7.jpg"
+    assert copied.read_bytes() == (plan.pool.folder / "c7.jpg").read_bytes()
+    assert copied.stat().st_ino != (plan.pool.folder / "c7.jpg").stat().st_ino

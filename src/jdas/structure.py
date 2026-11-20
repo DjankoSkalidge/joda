@@ -1,9 +1,10 @@
-"""The structuring tool: turn a Pool into a Training set (see GLOSSARY.md)."""
+"""Structuring: turn a Pool into a Training set for a Training run (see GLOSSARY.md)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import shutil
 from dataclasses import dataclass, field
@@ -204,7 +205,11 @@ def _apply_negative_ratio(
 def write_yolo(plan: Plan, output: Path) -> None:
     """Write the Training set in Ultralytics YOLO layout into `output`.
 
-    `output` must not exist or be empty; nothing is ever overwritten.
+    Images are hard links to the Pool's, so a Training set takes no extra space
+    and keeps the exact pixels it was made from: annotate replaces an image it
+    rewrites instead of changing it in place. Where linking is not possible,
+    such as on another disk, images are copied. `output` must not exist or be
+    empty; nothing is ever overwritten.
     """
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise JdasError(f"{output} is not empty; choose another output folder or delete it")
@@ -217,7 +222,7 @@ def write_yolo(plan: Plan, output: Path) -> None:
         images_dir.mkdir(parents=True, exist_ok=True)
         labels_dir.mkdir(parents=True, exist_ok=True)
         for name in names:
-            shutil.copy2(plan.pool.folder / name, images_dir / name)
+            _link_or_copy(plan.pool.folder / name, images_dir / name)
             (labels_dir / f"{Path(name).stem}.txt").write_text(_label_file(plan, name))
 
     _write_data_yaml(plan, output)
@@ -229,6 +234,13 @@ def write_yolo(plan: Plan, output: Path) -> None:
         "test_fingerprint": _test_fingerprint(plan),
     }
     (output / "jdas_structure.json").write_text(json.dumps(record, indent=2) + "\n")
+
+
+def _link_or_copy(source: Path, target: Path) -> None:
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copy2(source, target)
 
 
 def _label_file(plan: Plan, name: str) -> str:
