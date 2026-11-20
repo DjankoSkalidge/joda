@@ -4,9 +4,9 @@ Data annotation and structuring: from your own photos and videos to a Training s
 object-detection model.
 
 Domain terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions in [docs/adr](docs/adr).
-The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **train** a model on the Pool
-(each Training run builds its own Training set) and **inspect** what it finds. [training101.md](training101.md) walks
-through the whole way.
+The workflow: **init** a Project → **add-to-pool** → **annotate** → **train** a model on the Pool
+(each Training run builds its own Training set) → **inspect** what it finds.
+[training101.md](training101.md) walks through the whole way.
 
 ## Install
 
@@ -18,19 +18,52 @@ through the whole way.
 `inspect` needs ONNX Runtime, an optional extra: install with `./install.sh --extra inspect`, and
 pass `--extra inspect` again on every later run, or `uv sync` removes it (ADR 0006).
 
+## Start a Project
+
+```bash
+jdas init ~/projects/cats --labels cat,dog                      # a new Project
+jdas init ~/projects/cats --labels cat,dog --reserve-negatives 0.3   # most pictures it will meet are empty
+jdas init ~/yolo-training                                       # adopt the pool/ already in this folder
+```
+
+A Project is one folder holding a Pool and the Training runs made from it (ADR 0010):
+
+```
+cats/
+├── jdas_project.json   marks the folder as a Project (a version and a date, nothing else)
+├── pool/               the Pool: images, jdas_metadata.json, manifest.txt
+└── runs/               Training runs: 001-yolo26m/, 002-…
+```
+
+`init` is the only way to start a Pool: `annotate` and `add-to-pool` refuse a folder without a
+`jdas_metadata.json` and point here. Every command that takes a Pool also takes its Project
+folder (except `inspect`), so `jdas annotate ~/projects/cats` annotates `~/projects/cats/pool`.
+
+| Option | Effect |
+|---|---|
+| `--labels a,b` | The Label set; its order fixes the class IDs. Required for a new Pool; more can be added later with `annotate --labels` |
+| `--reserve F` | The share of images with Boxes reserved for Test (default 0.1) |
+| `--reserve-negatives R` | The share of Negative samples in the Test reserve (default 0.1). Set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
+
+The reserve settings only affect images not yet decided, so they can only be chosen before the
+first image is annotated. **Adopting:** on a folder that already holds a `pool/`, init keeps that
+Pool as it is (its Label set too; `--labels`, if given, must match it), adds `jdas_project.json`
+and a `runs/` if there is none, and changes nothing else: an old `runs/` or Training set next to
+it stays where it is. A `pool/` that was never annotated needs `--labels`.
+
 ## Add to a Pool
 
 Picks a random selection of images and video frames from your Source Media (subfolders
 included) and adds them to a Pool as numbered JPEGs, ready to annotate.
 
 ```bash
-jdas add-to-pool ~/media/Cars ~/yolo-training/pool --count 500
-jdas add-to-pool ~/media/Cars ~/yolo-training/pool --count 200 --filter-blur   # add more later
+jdas add-to-pool ~/media/Cars ~/projects/cars --count 500
+jdas add-to-pool ~/media/Cars ~/projects/cars --count 200 --filter-blur   # add more later
 ```
 
 | Option | Effect |
 |---|---|
-| `POOL` | The Pool, created if missing. A folder that holds other files but is not a Pool (no `manifest.txt` or `jdas_metadata.json`) is refused |
+| `POOL` | The Pool, or its Project; started with `jdas init`. A folder without a `jdas_metadata.json` is refused |
 | `--count N` | Add at most N pictures (required); fewer when the Source Media runs out, with a warning |
 | `--types TYPE` | `images`, `videos` (frames only) or `both` (default) |
 | `--share-type TYPE` | How the picks are divided among folders, see below (default `equal`) |
@@ -115,9 +148,9 @@ have no recorded source.
 ## Annotate
 
 ```bash
-jdas annotate ~/yolo-training/pool --labels cat,dog     # first run: --labels is required
-jdas annotate ~/yolo-training/pool                      # later runs reuse the stored Label set
-jdas annotate ~/yolo-training/pool --redo 0007.jpg      # re-open specific images for editing
+jdas annotate ~/projects/cats                         # the Project's Pool, with its Label set
+jdas annotate ~/projects/cats --labels cat,dog,bird   # add a Label: the full set, new ones at the end
+jdas annotate ~/projects/cats --redo 0007.jpg         # re-open specific images for editing
 ```
 
 Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` Save & Next,
@@ -127,12 +160,12 @@ in the Pool.
 
 **The Test reserve:** the first time an image is saved, it is also reserved for Test or not, for
 good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Negative samples so that about
-1 in 10 of the reserve is one. Reserved images only ever go into the test Split, so every Training
+1 in 10 of the reserve is one (both shares are chosen with `jdas init`). Reserved images only ever go into the test Split, so every Training
 run is tested on the same images. A Pool from before the Test reserve, or from `merge`, may hold
 annotated images that are not decided yet: annotate decides them when it starts, and says how many.
 
 **Adding a Label later:** pass the full set with the new Label at the end, e.g.
-`jdas annotate ~/yolo-training/pool --labels cat,dog`. Every image annotated before is now
+`jdas annotate ~/projects/cats --labels cat,dog`. Every image annotated before is now
 *Incomplete* (not yet checked for `dog`) and comes back in the queue, with its Boxes shown, the
 new Label preselected and `check: dog` in the status line. Save & Next marks it checked for every
 Label. You can stop and resume as usual; `train` leaves Incomplete images out until then.
@@ -150,13 +183,15 @@ Copies every image except Lost ones into the output, renumbered `0001`, `0002`, 
 the Pools are given (ADR 0005), with a new `jdas_metadata.json` and, if any input has one, a
 merged `manifest.txt` under the new names. All Pools must have the same Label set (in any
 order). Byte-identical pictures are kept once. The output folder must not exist or be empty.
+The output is a Pool outside any Project, the one way left to make one; every command accepts
+it, and `jdas init` on the folder around it adopts it. Merge is to be removed.
 
 ## Train
 
 ```bash
-jdas train yolo ~/yolo-training/pool -y                  # runs go to ~/yolo-training/runs/001-yolo26m, 002-...
-jdas train yolo ~/yolo-training/pool ~/runs --model yolo26s --negatives 0.2
-jdas train yolo ~/yolo-training/pool --count 300 -y      # 300 train and val images, e.g. for a quick test run
+jdas train yolo ~/projects/cats -y                  # runs go to ~/projects/cats/runs/001-yolo26m, 002-...
+jdas train yolo ~/projects/cats --note "more night photos" --negatives 0.2
+jdas train yolo ~/projects/cats --count 300 -y      # 300 train and val images, e.g. for a quick test run
 jdas train rt-detr ~/elsewhere/training_set --name detr-first-try   # a Training set made elsewhere
 ```
 
@@ -168,10 +203,11 @@ is shown as it runs.
 | Argument | Effect |
 |---|---|
 | `FAMILY` | `yolo` (default model `yolo26m`) or `rt-detr` (default `rtdetr-l`) |
-| `FOLDER` | The Pool; or a YOLO Training set made elsewhere (`data.yaml`, `images/`, `labels/`) |
+| `FOLDER` | The Pool or its Project; or a YOLO Training set made elsewhere (`data.yaml`, `images/`, `labels/`) |
 | `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`); Ultralytics also downloads pretrained weights there |
 | `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a `.pt` file to continue from |
 | `--name NAME` | The Training run's folder (default: numbered on from the highest numbered run, e.g. `008-yolo26m`); an existing one is refused |
+| `--note TEXT` | Why this run is made, e.g. `"fixed loose Boxes"`; kept in `jdas_train.json` |
 | `-y`, `--yes` | Answer yes to every question |
 | `--val F` | Pool only: the share of images not reserved for Test that go to val (default 0.2) |
 | `--negatives R` | Pool only: the share of Negative samples in train and val (default 0.1); surplus ones are left out |
@@ -208,7 +244,7 @@ still be tested and exported.
 
 Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
 the test results in `test/` (or `val/`), `best.onnx` when exported, and `jdas_train.json`: the
-command, model, Pool, Training set and its seed and test Split fingerprint, settings,
+command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
 Ultralytics version, scores and ONNX path.
 
 ## Inspect
@@ -216,8 +252,8 @@ Ultralytics version, scores and ONNX path.
 ```bash
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any folder of images
 jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/yolo-training/pool --min-confidence 0.4
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/yolo-training/pool --status annotated negative incomplete
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated negative incomplete
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid
@@ -246,7 +282,7 @@ Split rather than the Pool for an honest picture: the model has learned from the
 folder. For a Pool those are the names `annotate --redo` takes:
 
 ```bash
-jdas annotate ~/yolo-training/pool --redo $(jdas inspect best.onnx ~/yolo-training/pool)
+jdas annotate ~/projects/cats --redo $(jdas inspect best.onnx ~/projects/cats/pool)
 ```
 
 Marked images are not kept anywhere else, so pass them on before the next Inspection.
@@ -255,7 +291,7 @@ Marked images are not kept anywhere else, so pass them on before the next Inspec
 it never mixes with the Marked images:
 
 ```
-Stopped at 0412.jpg (412 of 1830); to continue: jdas inspect best.onnx /home/you/yolo-training/pool --start-from 0412.jpg
+Stopped at 0412.jpg (412 of 1830); to continue: jdas inspect best.onnx /home/you/projects/cats/pool --start-from 0412.jpg
 ```
 
 `--start-from IMAGE` opens at that image; the images before it stay reachable with `←`. Nothing
