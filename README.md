@@ -125,6 +125,12 @@ Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Ent
 good), `Ctrl+Z` undo; right-click deletes a Box. Everything is stored in `jdas_metadata.json`
 in the Pool.
 
+**The Test reserve:** the first time an image is saved, it is also reserved for Test or not, for
+good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Negative samples so that about
+1 in 10 of the reserve is one. Reserved images only ever go into the test Split, so every Training
+run is tested on the same images. A Pool from before the Test reserve, or from `merge`, may hold
+annotated images that are not decided yet: annotate decides them when it starts, and says how many.
+
 **Adding a Label later:** pass the full set with the new Label at the end, e.g.
 `jdas annotate ~/yolo-training/pool --labels cat,dog`. Every image annotated before is now
 *Incomplete* (not yet checked for `dog`) and comes back in the queue, with its Boxes shown, the
@@ -156,13 +162,11 @@ jdas structure ~/yolo-training/pool small --count 300    # 300 train and val ima
 Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `data.yaml`; the
 `data.yaml` has no `path:` line, so the folder can be moved or renamed)
 divided into train/val/test Splits; Lost and Unannotated images are left out. The test Split is
-the Pool's Test reserve (ADR 0008): the first time an image is used, it is reserved for Test or
-not, for good, and that is recorded in the Pool's `jdas_metadata.json`. About 1 in 10 images with
-Boxes is reserved, plus Negative samples at the Negative ratio, so every Training run is tested
-on the same images, and the test Split only grows as the Pool does. `--val` (default 0.2) is the
-share of the other images that go to val; train and val are drawn afresh each time. `--negatives`
-(default 0.1) is the share of Negative samples in every Split; surplus ones are left out of train
-and val. `--count N` uses N images for train and val instead of all of them, picked at random,
+the Pool's whole Test reserve (see Annotate), so it only grows as the Pool does; structure only
+reads the Pool, and refuses while annotated images are not decided yet (run `jdas annotate` once).
+`--val` (default 0.2) is the share of the other images that go to val; train and val are drawn
+afresh each time. `--negatives` (default 0.1) is the share of Negative samples in train and val;
+surplus ones are left out. The test Split keeps the reserve's own share of Negative samples. `--count N` uses N images for train and val instead of all of them, picked at random,
 with the Negative ratio inside the N; the test Split is still the whole Test reserve. Frames
 from one video are divided like any other image (ADR 0009). The output folder must not exist or
 be empty. The seed and options are recorded in `jdas_structure.json`, so the same Training set

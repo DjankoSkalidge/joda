@@ -91,7 +91,7 @@ One of the named parts of a Training set: **train** (learned from), **val** (sco
 _Avoid_: Section, eval, partition, fold
 
 **Test reserve**:
-The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not once, and stays that way.
+The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way.
 _Avoid_: Held out, test set, eval set, holdout
 
 **Training run**:
