@@ -67,67 +67,6 @@ def test_impossible_fractions_are_refused(tmp_path, val, test):
         plan_training_set(pool, val=val, test=test, negatives=0.0, seed=1)
 
 
-def write_manifest(folder, entries, marker="# dataset-picker run 2026-11-18"):
-    lines = [marker, "# seed: 1"] + [f"{name}\t{source}" for name, source in entries]
-    (folder / "manifest.txt").write_text("\n".join(lines) + "\n")
-
-
-def split_of(plan, name):
-    return next(split for split, names in plan.splits.items() if name in names)
-
-
-def test_frames_from_one_video_never_end_up_in_different_splits(tmp_path):
-    pool = pool_with(tmp_path, positives=60)
-    # p000-p049: ten videos of five frames each; p050-p059: still photos.
-    entries = [(f"p{i:03d}.jpg", f"/media/clip{i // 5}.mp4@{i % 5}.000") for i in range(50)]
-    entries += [(f"p{i:03d}.jpg", f"/media/photos/IMG_{i}.jpg") for i in range(50, 60)]
-    write_manifest(tmp_path, entries)
-
-    for seed in range(20):
-        plan = plan_training_set(pool, val=0.2, test=0.1, negatives=0.0, seed=seed)
-        for clip in range(10):
-            frames = {split_of(plan, f"p{clip * 5 + k:03d}.jpg") for k in range(5)}
-            assert len(frames) == 1, f"seed {seed}: clip{clip} divided over {frames}"
-        assert all_names(plan) == [f"p{i:03d}.jpg" for i in range(60)]
-
-
-def test_split_sizes_stay_close_to_the_fractions_with_source_groups(tmp_path):
-    pool = pool_with(tmp_path, positives=100)
-    write_manifest(tmp_path, [(f"p{i:03d}.jpg", f"/v/clip{i // 4}.mp4@{i % 4}.000") for i in range(100)])
-
-    plan = plan_training_set(pool, val=0.2, test=0.0, negatives=0.0, seed=3)
-
-    assert 16 <= len(plan.splits["val"]) <= 24
-
-
-def test_without_a_manifest_every_image_stands_alone(tmp_path):
-    pool = pool_with(tmp_path, positives=10)
-
-    plan = plan_training_set(pool, val=0.5, test=0.0, negatives=0.0, seed=1)
-
-    assert len(plan.splits["val"]) == 5
-    assert plan.warnings == []
-
-
-def test_a_foreign_manifest_txt_is_ignored_with_a_warning(tmp_path):
-    pool = pool_with(tmp_path, positives=10)
-    write_manifest(tmp_path, [(f"p{i:03d}.jpg", "/v/one.mp4@1.000") for i in range(10)], marker="# shopping list")
-
-    plan = plan_training_set(pool, val=0.5, test=0.0, negatives=0.0, seed=1)
-
-    assert len(plan.splits["val"]) == 5  # not grouped
-    assert any("manifest.txt" in w for w in plan.warnings)
-
-
-def test_manifest_lines_for_files_no_longer_in_the_folder_are_ignored(tmp_path):
-    pool = pool_with(tmp_path, positives=4)
-    write_manifest(tmp_path, [("gone.jpg", "/v/a.mp4@1.000"), ("p000.jpg", "/v/a.mp4@2.000")])
-
-    plan = plan_training_set(pool, val=0.25, test=0.0, negatives=0.0, seed=1)
-
-    assert all_names(plan) == ["p000.jpg", "p001.jpg", "p002.jpg", "p003.jpg"]
-
-
 def negatives_in(plan, split):
     return [n for n in plan.splits[split] if n.startswith("n")]
 
@@ -240,14 +179,6 @@ def test_a_split_that_ends_up_empty_is_refused(tmp_path, positives, val, test):
         plan_training_set(pool, val=val, test=test, negatives=0.0, seed=1)
 
 
-def test_one_video_covering_the_whole_folder_cannot_be_split(tmp_path):
-    pool = pool_with(tmp_path, positives=10)
-    write_manifest(tmp_path, [(f"p{i:03d}.jpg", f"/v/only.mp4@{i}.000") for i in range(10)])
-
-    with pytest.raises(JdasError, match="empty"):
-        plan_training_set(pool, val=0.2, negatives=0.0, seed=1)
-
-
 def test_labels_without_boxes_in_val_or_test_are_named_in_short_warnings(tmp_path):
     # Every image holds a cat; "dog" and "bird" never appear anywhere.
     pool = pool_with(tmp_path, positives=20, labels=("cat", "dog", "bird"))
@@ -298,19 +229,6 @@ def test_count_caps_the_total_with_the_negative_ratio_inside_it(tmp_path):
     assert len(names) == 100
     assert len([n for n in names if n.startswith("n")]) == 10
     assert len(plan.splits["val"]) == 20
-
-
-def test_count_keeps_or_drops_whole_source_groups(tmp_path):
-    pool = pool_with(tmp_path, positives=100)
-    write_manifest(tmp_path, [(f"p{i:03d}.jpg", f"/v/clip{i // 5}.mp4@{i % 5}.000") for i in range(100)])
-
-    plan = plan_training_set(pool, negatives=0.0, count=52, seed=4)
-
-    kept = set(all_names(plan))
-    assert 48 <= len(kept) <= 56
-    for clip in range(20):
-        frames = {f"p{clip * 5 + k:03d}.jpg" for k in range(5)}
-        assert frames <= kept or not (frames & kept), f"clip{clip} was cut in two"
 
 
 def test_same_seed_and_count_select_the_same_images(tmp_path):

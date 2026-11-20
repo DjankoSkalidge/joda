@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import json
 import random
-import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jdas.manifest import MANIFEST_FILENAME, ForeignManifest, read_manifest
 from jdas.pool import Box, JdasError, Pool
 
 SPLITS = ("train", "val", "test")
 DEFAULT_NEGATIVE_RATIO = 0.1
-_VIDEO_MOMENT = re.compile(r"^(.*)@\d+(\.\d+)?$")
 
 
 @dataclass
@@ -66,27 +63,26 @@ def plan_training_set(
 
     warnings: list[str] = []
     names = _usable_images(pool, warnings)
-    groups = _source_groups(pool.folder, names, warnings)
-    rng.shuffle(groups)
+    rng.shuffle(names)
 
     total = len(names)
     negative = {n for n in names if not pool.annotation(n)}
-    with_boxes = [g for g in groups if not set(g) <= negative]
-    negative_only = [g for g in groups if set(g) <= negative]
+    with_boxes = [n for n in names if n not in negative]
+    negatives_only = [n for n in names if n in negative]
     if count is not None:
         if count > total:
             warnings.append(f"--count {count} is more than the {total} usable images; using them all")
         else:
-            # Pick the Negative ratio's share of `count` from Negative-only groups
-            # (as far as they go) and the rest from groups with Boxes.
-            wanted_negatives = min(round(ratio * count), sum(len(g) for g in negative_only))
-            with_boxes = _take(with_boxes, count - wanted_negatives)
-            negative_only = _take(negative_only, wanted_negatives)
+            # The Negative ratio's share of `count` are Negative samples (as far
+            # as they go), the rest are images with Boxes.
+            wanted_negatives = min(round(ratio * count), len(negatives_only))
+            with_boxes = with_boxes[: count - wanted_negatives]
+            negatives_only = negatives_only[:wanted_negatives]
 
-    # Share out groups with Boxes and Negative-only groups separately, so that
+    # Share out images with Boxes and Negative samples separately, so that
     # leaving out surplus Negative samples later shrinks every Split alike.
     splits: dict[str, list[str]] = {s: [] for s in SPLITS}
-    for kind in (with_boxes, negative_only):
+    for kind in (with_boxes, negatives_only):
         for split, members in _assign(kind, val, test).items():
             splits[split].extend(members)
 
@@ -96,9 +92,8 @@ def plan_training_set(
     for split in SPLITS:
         if asked[split] and not splits[split]:
             raise JdasError(
-                f"the {split} Split would be empty ({total} usable images"
-                + (", grouped by video" if len(groups) < total else "")
-                + "); annotate more images or change --val/--test"
+                f"the {split} Split would be empty ({total} usable images); "
+                "annotate more images or change --val/--test"
             )
     options = {"val": val, "test": test, "negatives": ratio, "count": count}
     return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
@@ -169,53 +164,14 @@ def _apply_negative_ratio(
         )
 
 
-def _take(groups: list[list[str]], target: int) -> list[list[str]]:
-    """Whole Source groups, in the given (shuffled) order, totalling as close to `target` as they can."""
-    taken: list[list[str]] = []
-    size = 0
-    for group in groups:
-        if size < target and abs(size + len(group) - target) <= abs(size - target):
-            taken.append(group)
-            size += len(group)
-    return taken
-
-
-def _assign(groups: list[list[str]], val: float, test: float) -> dict[str, list[str]]:
-    """Divide whole Source groups over the Splits, close to the fractions."""
-    size = sum(len(g) for g in groups)
-    targets = {"test": round(test * size), "val": round(val * size)}
-    splits: dict[str, list[str]] = {s: [] for s in SPLITS}
-    for group in groups:
-        splits[_pick_split(splits, targets, len(group))].extend(group)
-    return splits
-
-
-def _pick_split(splits: dict[str, list[str]], targets: dict[str, int], size: int) -> str:
-    """Put a Source group in test or val while that brings it closer to its target."""
-    for split in ("test", "val"):
-        current, target = len(splits[split]), targets[split]
-        if current < target and abs(current + size - target) <= abs(current - target):
-            return split
-    return "train"
-
-
-def _source_groups(folder: Path, names: list[str], warnings: list[str]) -> list[list[str]]:
-    """Group `names` by video source using the Pool's Manifest (ADR 0004).
-
-    Without a manifest, every image is a Source group of one.
-    """
-    try:
-        source_of = read_manifest(folder)
-    except ForeignManifest:
-        warnings.append(f"{MANIFEST_FILENAME} is not a Manifest; video frames are not grouped")
-        source_of = {}
-    groups: dict[str, list[str]] = {}
-    for name in sorted(names):
-        source = source_of.get(name)
-        video = _VIDEO_MOMENT.match(source) if source else None
-        key = f"video:{video[1]}" if video else f"image:{name}"
-        groups.setdefault(key, []).append(name)
-    return list(groups.values())
+def _assign(names: list[str], val: float, test: float) -> dict[str, list[str]]:
+    """Divide `names`, in the given (shuffled) order, over the Splits by the fractions."""
+    n_test, n_val = round(test * len(names)), round(val * len(names))
+    return {
+        "test": names[:n_test],
+        "val": names[n_test : n_test + n_val],
+        "train": names[n_test + n_val :],
+    }
 
 
 def write_yolo(plan: Plan, output: Path) -> None:

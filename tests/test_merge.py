@@ -211,21 +211,6 @@ def test_manifests_are_merged_under_the_new_names(tmp_path):
     ]
 
 
-def test_frames_of_one_video_from_different_inputs_stay_in_one_split(tmp_path):
-    from jdas.structure import plan_training_set
-
-    a = pool_folder(tmp_path / "a", {f"{i:04d}.jpg": [CAT] for i in range(1, 11)})
-    write_manifest(a, [(f"{i:04d}.jpg", f"/v/clip{i % 2}.mp4@{i}.000") for i in range(1, 11)])
-    b = pool_folder(tmp_path / "b", {f"{i:04d}.jpg": [CAT] for i in range(1, 11)})
-    write_manifest(b, [(f"{i:04d}.jpg", f"/v/clip{i % 2}.mp4@{i + 50}.000") for i in range(1, 11)])
-    merge_pools([a, b], tmp_path / "merged")
-
-    plan = plan_training_set(Pool.open(tmp_path / "merged"), val=0.5, negatives=0.0, seed=1)
-
-    # Two videos, each with frames from both inputs: one whole video per Split.
-    assert sorted(len(names) for names in plan.splits.values()) == [0, 10, 10]
-
-
 def test_inputs_without_a_manifest_give_no_manifest(tmp_path):
     a = pool_folder(tmp_path / "a", {"1.jpg": [CAT]})
     b = pool_folder(tmp_path / "b", {"1.jpg": [DOG]})

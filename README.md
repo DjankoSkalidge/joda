@@ -157,9 +157,8 @@ Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `dat
 `data.yaml` has no `path:` line, so the folder can be moved or renamed)
 divided into train/val[/test] Splits; Lost and Unannotated images are left out. `--negatives`
 (default 0.1) is the share of Negative samples in every Split; surplus ones are left out.
-`--count N` uses about N images in total instead of all of them, picked at random by Source
-group (so near the target rather than exactly on it), with the Negative ratio inside the N.
-Frames from one video (per the Pool's `manifest.txt`) stay in one Split (ADR 0004). The output
+`--count N` uses N images in total instead of all of them, picked at random, with the Negative
+ratio inside the N. Frames from one video are divided like any other image (ADR 0009). The output
 folder must not exist or be empty. The seed and options are recorded in `jdas_structure.json`,
 so the same Training set can be rebuilt.
 

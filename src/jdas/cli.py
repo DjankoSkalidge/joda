@@ -68,8 +68,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "structure",
         help="turn an annotated folder into a Training set split into train/val/test",
         description=(
-            "Copy FOLDER's annotated images into a Training set divided into Splits. "
-            "Frames from one video (per the Pool's manifest.txt) stay in one Split."
+            "Copy FOLDER's annotated images into a Training set divided into Splits."
         ),
     )
     structure.add_argument("folder", type=Path, help="the annotated Pool")
@@ -90,7 +89,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     structure.add_argument(
         "--count", type=int, metavar="N",
-        help="use about N images in total, picked at random by Source group, with the Negative "
+        help="use N images in total, picked at random, with the Negative "
         "ratio inside them (default: every usable image)",
     )
     structure.add_argument("--seed", type=int, help="seed for a repeatable split (default: random, recorded)")

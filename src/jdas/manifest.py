@@ -1,4 +1,6 @@
-"""The Manifest: `manifest.txt` in a Pool, recording each picked image's source (ADR 0004).
+"""The Manifest: `manifest.txt` in a Pool, recording each picked image's source.
+
+add-to-pool reads it so it never picks a source twice.
 
 Format: blocks of `#` comment lines (the first starting with `# dataset-picker`,
 kept from the tool's old name so existing Manifests stay valid), and one
