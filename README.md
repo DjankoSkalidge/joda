@@ -188,8 +188,9 @@ and val are drawn afresh from the other images for each run. Frames from one vid
 like any other image (ADR 0009). train only reads the Pool, and refuses while annotated images
 are not decided for the Test reserve yet (run `jdas annotate` once). A table of the Splits is
 shown before training starts. The seed, options and a fingerprint of the test Split (its images
-and their Boxes) are recorded in `training_set/jdas_structure.json`: test scores are only
-comparable between Training runs with the same fingerprint.
+and their Boxes) are recorded in `training_set/jdas_structure.json`. Test scores with the same
+fingerprint are directly comparable; with a different one (usually, once the Pool has grown),
+score the old model on the current test Split first.
 
 The settings are fixed: `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
 `nvidia-smi` finds one (otherwise a warning, and the CPU). See training101.md for what they do.
