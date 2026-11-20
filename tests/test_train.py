@@ -401,3 +401,18 @@ def test_a_pool_with_undecided_images_is_refused_with_a_pointer_to_annotate(tmp_
     assert code == 1
     assert trainer.calls == []
     assert "jdas annotate" in capsys.readouterr().err
+
+
+def test_a_project_folder_trains_on_its_pool_into_its_runs(tmp_path):
+    project = tmp_path / "cats"
+    project.mkdir()
+    pool = a_pool(project)  # made in project/pool
+    (project / "jdas_project.json").write_text('{"version": 1, "created": "2026-11-21T10:00:00"}')
+    (project / "runs").mkdir()
+
+    code, trainer, _ = run(["yolo", str(project), "-y"])
+
+    assert code == 0
+    assert trainer.calls[0][3] == project / "runs" / "001-yolo26m"
+    record = json.loads((project / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+    assert record["pool"] == str(pool.resolve())

@@ -16,10 +16,10 @@ from PIL import Image
 from jdas import cli
 from jdas.add_to_pool import checks
 from jdas.add_to_pool.shares import ShareType, allocate
-from jdas.add_to_pool.tool import add_to_pool
+from jdas.add_to_pool import tool
 from jdas.manifest import MANIFEST_FILENAME, Pick, earlier_picks
 from jdas.media import MediaTypes
-from jdas.pool import JdasError, Pool
+from jdas.pool import METADATA_FILENAME, JdasError, Pool
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -43,6 +43,20 @@ def video(path, seconds=10, size="400x400"):
          "-c:v", "mpeg4", "-q:v", "2", str(path)],
         check=True,
     )
+
+
+def make_pool(folder):
+    """What `jdas init` leaves: a folder holding a Metadata file."""
+    folder.mkdir(parents=True, exist_ok=True)
+    Pool.create(folder, ["cat"], {})
+    return folder
+
+
+def add_to_pool(source, pool, **options):
+    """add-to-pool into a Pool, made first when the test has not made it already."""
+    if not (pool / METADATA_FILENAME).exists():
+        make_pool(pool)
+    return tool.add_to_pool(source, pool, **options)
 
 
 def picks(pool):
@@ -112,7 +126,7 @@ def test_writes_numbered_jpegs_and_a_manifest(tmp_path):
     result = add_to_pool(tmp_path / "src", tmp_path / "out", count=3, seed=7, command="jdas x")
     assert result.written == 3
     names = sorted(p.name for p in (tmp_path / "out").iterdir())
-    assert names == ["0001.jpg", "0002.jpg", "0003.jpg", MANIFEST_FILENAME]
+    assert names == ["0001.jpg", "0002.jpg", "0003.jpg", METADATA_FILENAME, MANIFEST_FILENAME]
     with Image.open(tmp_path / "out" / "0001.jpg") as picture:
         assert picture.format == "JPEG"
         assert picture.size == (400, 400)  # never resized
@@ -245,7 +259,7 @@ def test_an_empty_pool_is_an_error_and_writes_nothing(tmp_path):
     images(tmp_path / "src", 3)
     with pytest.raises(JdasError, match="no videos"):
         add_to_pool(tmp_path / "src", tmp_path / "out", count=1, types=MediaTypes.VIDEOS)
-    assert not (tmp_path / "out").exists()
+    assert [p.name for p in (tmp_path / "out").iterdir()] == [METADATA_FILENAME]
 
 
 @needs_ffmpeg
@@ -342,17 +356,30 @@ def test_a_folder_that_is_not_a_pool_is_refused_and_left_alone(tmp_path):
     images(tmp_path / "src", 2)
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / "notes.txt").write_text("mine")
-    with pytest.raises(JdasError, match="not a Pool"):
-        add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
+    with pytest.raises(JdasError, match="not a Pool.*jdas init"):
+        tool.add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
     assert [p.name for p in (tmp_path / "out").iterdir()] == ["notes.txt"]
+
+
+@pytest.mark.parametrize("made", ["missing", "empty", "manifest only"])
+def test_add_to_pool_never_starts_a_pool_and_points_to_init(tmp_path, made):
+    images(tmp_path / "src", 2)
+    if made != "missing":
+        (tmp_path / "pool").mkdir()
+    if made == "manifest only":  # a Pool from before init that was never annotated
+        (tmp_path / "pool" / MANIFEST_FILENAME).write_text("# dataset-picker run 2026-01-01\n")
+
+    with pytest.raises(JdasError, match="jdas init"):
+        tool.add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
+    assert not list(tmp_path.glob("pool/*.jpg"))
 
 
 def test_a_foreign_manifest_txt_is_refused(tmp_path):
     images(tmp_path / "src", 2)
-    (tmp_path / "pool").mkdir()
+    make_pool(tmp_path / "pool")
     (tmp_path / "pool" / MANIFEST_FILENAME).write_text("shopping list\n")
     with pytest.raises(JdasError, match="not a Manifest"):
-        add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
+        tool.add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
 
 
 # --- the command line ---------------------------------------------------------------------
@@ -360,6 +387,7 @@ def test_a_foreign_manifest_txt_is_refused(tmp_path):
 
 def test_cli_filter_blur_alone_means_50_and_the_command_is_recorded(tmp_path):
     images(tmp_path / "src", 2)
+    make_pool(tmp_path / "pool")
     code = cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"),
                      "--count", "1", "--share-type", "square", "--filter-blur"])
     assert code == 0
@@ -370,18 +398,30 @@ def test_cli_filter_blur_alone_means_50_and_the_command_is_recorded(tmp_path):
 
 def test_cli_reports_source_without_media(tmp_path, capsys):
     (tmp_path / "src").mkdir()
+    make_pool(tmp_path / "pool")
     assert cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "1"]) == 1
     assert "no images or videos" in capsys.readouterr().err
-    assert not (tmp_path / "pool").exists()
 
 
 def test_cli_ignore_folder_can_be_repeated(tmp_path):
     noise(tmp_path / "src" / "screens" / "a.png", seed=1)
     noise(tmp_path / "src" / "Screenshots" / "b.png", seed=2)
     noise(tmp_path / "src" / "photos" / "c.png", seed=3)
+    make_pool(tmp_path / "pool")
 
     code = cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "5",
                      "--ignore-folder", "screens", "--ignore-folder", "screenshot*"])
 
     assert code == 0
     assert [path.name for path in sources(tmp_path / "pool")] == ["c.png"]
+
+
+def test_cli_adds_to_the_pool_of_a_project(tmp_path):
+    images(tmp_path / "src", 2)
+    cli.main(["init", str(tmp_path / "cats"), "--labels", "cat"])
+
+    code = cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "cats"), "--count", "2"])
+
+    assert code == 0
+    assert sorted(p.name for p in (tmp_path / "cats" / "pool").glob("*.jpg")) == ["0001.jpg", "0002.jpg"]
+    assert not list((tmp_path / "cats").glob("*.jpg"))

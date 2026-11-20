@@ -31,7 +31,7 @@ from jdas.media import (
     save_jpeg,
     source_media_by_folder,
 )
-from jdas.pool import METADATA_FILENAME, JdasError
+from jdas.pool import METADATA_FILENAME, JdasError, Pool
 
 log = logging.getLogger(__name__)
 
@@ -72,8 +72,9 @@ def add_to_pool(
 ) -> Result:
     """Add up to `count` randomly picked pictures from `source` to the Pool.
 
-    The Pool is created when missing. Numbering continues after the highest
-    numbered image already there, and no source is picked twice.
+    The Pool must exist: it is started with `jdas init` (ADR 0010). Numbering
+    continues after the highest numbered image already there, and no source is
+    picked twice.
     """
     now = datetime.now()
     source = source.resolve()
@@ -84,12 +85,11 @@ def add_to_pool(
     if not groups:
         wanted = {MediaTypes.IMAGES: "images", MediaTypes.VIDEOS: "videos"}
         raise JdasError(f"no {wanted.get(types, 'images or videos')} found in {source}")
-    if pool.is_dir() and any(pool.iterdir()) and not has_manifest(pool):
+    if Pool.open(pool).images() and not has_manifest(pool):
         log.warning("%s has no %s; starting one, so the images already there have no "
                     "recorded source", pool, MANIFEST_FILENAME)
 
     seed = secrets.randbelow(2**31) if seed is None else seed
-    pool.mkdir(parents=True, exist_ok=True)
     picker = _Picker(
         rng=random.Random(seed),
         pool=pool,
@@ -123,18 +123,16 @@ def add_to_pool(
 
 
 def _check_pool(pool: Path) -> None:
-    """Refuse a file, or a folder of other things that is not a Pool."""
+    """Refuse anything but a Pool: a folder holding a Metadata file."""
     if pool.exists() and not pool.is_dir():
         raise JdasError(f"{pool} is not a folder")
-    if not pool.is_dir() or not any(pool.iterdir()):
-        return
+    if not (pool / METADATA_FILENAME).is_file():
+        raise JdasError(
+            f"{pool} is not a Pool (it has no {METADATA_FILENAME}); start one with "
+            "'jdas init PROJECT --labels ...', or run 'jdas init' on the folder around a pool/ to adopt it"
+        )
     if (pool / MANIFEST_FILENAME).exists() and not has_manifest(pool):
         raise JdasError(f"{pool / MANIFEST_FILENAME} is not a Manifest; move it out of the way first")
-    if not is_pool(pool):
-        raise JdasError(
-            f"{pool} is not empty and is not a Pool (no {MANIFEST_FILENAME} or {METADATA_FILENAME}); "
-            "choose another folder"
-        )
 
 
 def _gather(

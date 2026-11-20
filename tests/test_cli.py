@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from conftest import make_image
 
 from jdas.cli import main
@@ -22,26 +23,41 @@ def run(argv):
     return code, ui.session
 
 
-def test_annotate_opens_the_ui_on_the_unannotated_images(tmp_path):
-    make_image(tmp_path, "a.jpg")
-    make_image(tmp_path, "b.jpg")
+def test_annotate_opens_the_ui_on_the_unannotated_images_of_a_projects_pool(tmp_path):
+    main(["init", str(tmp_path / "cats"), "--labels", "cat, dog"])
+    make_image(tmp_path / "cats" / "pool", "a.jpg")
+    make_image(tmp_path / "cats" / "pool", "b.jpg")
 
-    code, session = run(["annotate", str(tmp_path), "--labels", "cat, dog"])
+    code, session = run(["annotate", str(tmp_path / "cats")])
 
     assert code == 0
+    assert session.pool.folder == tmp_path / "cats" / "pool"
     assert session.pool.labels == ["cat", "dog"]
     assert session.image_name == "a.jpg"
     assert session.position == (1, 2)
 
 
-def test_first_run_without_labels_is_an_error(tmp_path, capsys):
+@pytest.mark.parametrize("argv", [[], ["--labels", "cat"]], ids=["plain", "with-labels"])
+def test_annotate_never_starts_a_pool_and_points_to_init(tmp_path, capsys, argv):
     make_image(tmp_path, "a.jpg")
 
-    code, session = run(["annotate", str(tmp_path)])
+    code, session = run(["annotate", str(tmp_path), *argv])
 
     assert code == 1
     assert session is None
-    assert "--labels" in capsys.readouterr().err
+    assert "jdas init" in capsys.readouterr().err
+    assert not (tmp_path / "jdas_metadata.json").exists()
+
+
+def test_annotate_labels_adds_labels_to_an_existing_pool(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
+
+    code, session = run(["annotate", str(tmp_path), "--labels", "cat,dog"])
+
+    assert code == 0
+    assert session.pool.labels == ["cat", "dog"]
+    assert session.image_name == "a.jpg"  # Incomplete now: not checked for dog
 
 
 def test_leaving_out_a_stored_label_is_an_error(tmp_path, capsys):
@@ -57,7 +73,7 @@ def test_leaving_out_a_stored_label_is_an_error(tmp_path, capsys):
 
 
 def test_folder_that_does_not_exist_is_an_error(tmp_path, capsys):
-    code, session = run(["annotate", str(tmp_path / "nope"), "--labels", "cat"])
+    code, session = run(["annotate", str(tmp_path / "nope")])
 
     assert code == 1
     assert "nope" in capsys.readouterr().err

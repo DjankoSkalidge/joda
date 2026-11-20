@@ -70,19 +70,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "annotate",
         help="draw labelled boxes on a folder's images",
         description=(
-            "Show each Unannotated image in FOLDER and record its Boxes in "
-            "jdas_metadata.json. The first time an image is saved, it is also reserved for "
+            "Show each Unannotated image in FOLDER, a Pool made with 'jdas init' (or its "
+            "Project), and record its Boxes in jdas_metadata.json. The first time an image is saved, it is also reserved for "
             "Test or not, for good (about 1 in 10); annotated images an older Pool has not "
             "decided yet are decided when annotate starts. Images with an EXIF rotation tag "
             "are rewritten upright when saved or lost."
         ),
     )
-    annotate.add_argument("folder", type=Path)
+    annotate.add_argument("folder", type=Path, help="the Pool, or its Project")
     annotate.add_argument(
         "--labels",
         type=_parse_labels,
-        help="comma-separated Label set, e.g. 'cat,dog'; required on the first run, "
-        "new labels are appended to the stored set",
+        help="add Labels to the Pool's Label set: pass the full set with the new ones at the end, "
+        "e.g. 'cat,dog,bird'; images annotated before become Incomplete",
     )
     annotate.add_argument(
         "--redo",
@@ -132,7 +132,7 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "is shown as it runs. Then best.pt is tested on the test Split (or val, if there is none) "
             f"and, after asking, exported to ONNX. Settings: {settings}; on the GPU if there is one.",
         )
-        parser.add_argument("folder", type=Path, help="the Pool, or a Training set (with data.yaml)")
+        parser.add_argument("folder", type=Path, help="the Pool or its Project, or a Training set (with data.yaml)")
         parser.add_argument(
             "runs", type=Path, nargs="?",
             help="where Training runs go; each gets its own folder (default: 'runs' next to FOLDER)",
@@ -215,7 +215,7 @@ def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
         "source twice.",
     )
     parser.add_argument("source", type=Path, help="the folder of photos and videos to pick from")
-    parser.add_argument("pool", type=Path, help="the Pool to add to; created if missing")
+    parser.add_argument("pool", type=Path, help="the Pool to add to, or its Project; made with 'jdas init'")
     parser.add_argument("--count", type=int, required=True, metavar="N", help="how many pictures to add at most")
     parser.add_argument(
         "--types", choices=[t.value for t in MediaTypes], default=MediaTypes.BOTH.value,
@@ -300,6 +300,15 @@ def main(
         return 1
 
 
+def _require_pool(folder: Path) -> None:
+    """Refuse a folder that is not a Pool: Pools are started with jdas init (ADR 0010)."""
+    if not (folder / METADATA_FILENAME).is_file():
+        raise JdasError(
+            f"{folder} is not a Pool (it has no {METADATA_FILENAME}); start one with "
+            f"'jdas init PROJECT --labels ...', or run 'jdas init' on the folder around a pool/ to adopt it"
+        )
+
+
 def _init(args: argparse.Namespace) -> int:
     from jdas.project import init_project
 
@@ -314,9 +323,13 @@ def _init(args: argparse.Namespace) -> int:
 
 
 def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None]) -> int:
-    if not args.folder.is_dir():
-        raise JdasError(f"{args.folder} is not a folder")
-    pool = Pool.open(args.folder, labels=args.labels)
+    from jdas.project import resolve_pool
+
+    folder = resolve_pool(args.folder)
+    if not folder.is_dir():
+        raise JdasError(f"{folder} is not a folder")
+    _require_pool(folder)
+    pool = Pool.open(folder, labels=args.labels)
 
     missing = pool.missing_images()
     if missing:
@@ -431,8 +444,10 @@ def _train(
     trainer: Trainer | None,
     ask: Callable[[str], bool | None] | None,
 ) -> int:
+    from jdas.project import resolve_pool
     from jdas.train import FAMILIES, Ultralytics, ask_in_terminal, run_training
 
+    args.folder = resolve_pool(args.folder)
     outcome = run_training(
         FAMILIES[args.family],
         args.folder,
@@ -551,10 +566,12 @@ def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
     if args.filter_blur is not None and args.filter_blur < 0:
         parser.error("--filter-blur must be 0 or more")
 
+    from jdas.project import resolve_pool
+
     _show_tool_messages(args.verbose)
     add_to_pool(
         args.source,
-        args.pool,
+        resolve_pool(args.pool),
         count=args.count,
         types=MediaTypes(args.types),
         share_type=ShareType(args.share_type),
