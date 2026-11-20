@@ -293,12 +293,13 @@ def run_training(
 
 
 def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted) -> dict:
-    seed = None
+    seed = fingerprint = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
         try:
-            seed = json.loads(structure.read_text()).get("seed")
-        except (OSError, ValueError):
+            structured = json.loads(structure.read_text())
+            seed, fingerprint = structured.get("seed"), structured.get("test_fingerprint")
+        except (OSError, ValueError, AttributeError):
             pass
     return {
         "date": datetime.now().isoformat(timespec="seconds"),
@@ -308,6 +309,7 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
         "model": model,
         "training_set": str(training_set.root),
         "structure_seed": seed,
+        "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
         "settings": {**SETTINGS, "device": device},
         "interrupted": interrupted,
         "ultralytics_version": None,

@@ -85,7 +85,7 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys):
 
 def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
     folder = training_set(tmp_path / "training_set_1")
-    (folder / "jdas_structure.json").write_text(json.dumps({"seed": 42}))
+    (folder / "jdas_structure.json").write_text(json.dumps({"seed": 42, "test_fingerprint": "0123456789abcdef"}))
 
     run(["yolo", str(folder), "-y"])
 
@@ -95,6 +95,7 @@ def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
     assert record["model"] == "yolo26m.pt"
     assert record["training_set"] == str(folder.resolve())
     assert record["structure_seed"] == 42
+    assert record["test_fingerprint"] == "0123456789abcdef"
     assert record["settings"] == {**SETTINGS, "device": "0"}
     assert record["ultralytics_version"] == "8.4.215"
     assert record["metrics"]["split"] == "test"

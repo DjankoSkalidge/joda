@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import shutil
@@ -219,7 +220,6 @@ def write_yolo(plan: Plan, output: Path) -> None:
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise JdasError(f"{output} is not empty; choose another output folder or delete it")
     output.mkdir(parents=True, exist_ok=True)
-    class_ids = {label: i for i, label in enumerate(plan.pool.labels)}
     for split, names in plan.splits.items():
         if not names:
             continue
@@ -229,11 +229,7 @@ def write_yolo(plan: Plan, output: Path) -> None:
         labels_dir.mkdir(parents=True, exist_ok=True)
         for name in names:
             shutil.copy2(plan.pool.folder / name, images_dir / name)
-            lines = [
-                f"{class_ids[b.label]} {b.cx:.6f} {b.cy:.6f} {b.w:.6f} {b.h:.6f}\n"
-                for b in plan.boxes(name)
-            ]
-            (labels_dir / f"{Path(name).stem}.txt").write_text("".join(lines))
+            (labels_dir / f"{Path(name).stem}.txt").write_text(_label_file(plan, name))
 
     _write_data_yaml(plan, output)
     record = {
@@ -241,8 +237,31 @@ def write_yolo(plan: Plan, output: Path) -> None:
         "seed": plan.seed,
         "options": {**plan.options, "format": "yolo"},
         "counts": {split: len(names) for split, names in plan.splits.items()},
+        "test_fingerprint": _test_fingerprint(plan),
     }
     (output / "jdas_structure.json").write_text(json.dumps(record, indent=2) + "\n")
+
+
+def _label_file(plan: Plan, name: str) -> str:
+    """The YOLO label file of `name`: one `class cx cy w h` line per Box."""
+    class_ids = {label: i for i, label in enumerate(plan.pool.labels)}
+    return "".join(
+        f"{class_ids[b.label]} {b.cx:.6f} {b.cy:.6f} {b.w:.6f} {b.h:.6f}\n" for b in plan.boxes(name)
+    )
+
+
+def _test_fingerprint(plan: Plan) -> str | None:
+    """A short hash of the test Split: its images, their Boxes and the Label set.
+
+    Scores measured on test Splits with the same fingerprint can be compared
+    (ADR 0008); None when there is no test Split.
+    """
+    if not plan.splits["test"]:
+        return None
+    h = hashlib.sha256(json.dumps(plan.pool.labels).encode())
+    for name in sorted(plan.splits["test"]):
+        h.update(f"\0{name}\0{_label_file(plan, name)}".encode())
+    return h.hexdigest()[:16]
 
 
 def _write_data_yaml(plan: Plan, output: Path) -> None:

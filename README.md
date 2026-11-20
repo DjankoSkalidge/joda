@@ -163,9 +163,11 @@ on the same images, and the test Split only grows as the Pool does. `--val` (def
 share of the other images that go to val; train and val are drawn afresh each time. `--negatives`
 (default 0.1) is the share of Negative samples in every Split; surplus ones are left out of train
 and val. `--count N` uses N images for train and val instead of all of them, picked at random,
-with the Negative ratio inside the N; the test Split is still the whole Test reserve. Frames from one video are divided like any other image (ADR 0009). The output
-folder must not exist or be empty. The seed and options are recorded in `jdas_structure.json`,
-so the same Training set can be rebuilt.
+with the Negative ratio inside the N; the test Split is still the whole Test reserve. Frames
+from one video are divided like any other image (ADR 0009). The output folder must not exist or
+be empty. The seed and options are recorded in `jdas_structure.json`, so the same Training set
+can be rebuilt, together with a fingerprint of the test Split (its images and their Boxes):
+test scores are only comparable between Training sets with the same fingerprint.
 
 ## Train
 
@@ -205,8 +207,8 @@ still be tested and exported.
 
 Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
 the test results in `test/` (or `val/`), `best.onnx` when exported, and `jdas_train.json`: the
-command, model, Training set and its `structure` seed, settings, Ultralytics version, scores
-and ONNX path.
+command, model, Training set and its `structure` seed and test Split fingerprint, settings,
+Ultralytics version, scores and ONNX path.
 
 ## Inspect
 

@@ -121,3 +121,33 @@ def test_existing_empty_output_folder_is_used(plan, tmp_path):
     write_yolo(plan, out)
 
     assert (out / "data.yaml").is_file()
+
+
+def test_the_test_split_fingerprint_changes_only_with_the_test_split(plan, tmp_path):
+    write_yolo(plan, tmp_path / "one")
+    pool = plan.pool
+    pool.record_decisions(plan.new_reserved, plan.new_not_reserved)
+    write_yolo(plan_training_set(pool, val=0.5, seed=99), tmp_path / "other_train_and_val")
+    reserved = plan.splits["test"][0]
+    pool.save_annotation(reserved, [Box("dog", 0.4, 0.4, 0.1, 0.1)])
+    write_yolo(plan_training_set(pool, val=0.2, seed=7), tmp_path / "fixed_test_boxes")
+
+    def fingerprint(name):
+        return json.loads((tmp_path / name / "jdas_structure.json").read_text())["test_fingerprint"]
+
+    assert len(fingerprint("one")) == 16
+    assert fingerprint("other_train_and_val") == fingerprint("one")
+    assert fingerprint("fixed_test_boxes") != fingerprint("one")
+
+
+def test_without_a_test_split_there_is_no_fingerprint(tmp_path):
+    folder = tmp_path / "images"
+    folder.mkdir()
+    pool = Pool.open(folder, labels=["cat"])
+    for i in range(4):
+        make_image(folder, f"c{i}.jpg")
+        pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
+
+    write_yolo(plan_training_set(pool, val=0.25, negatives=0.0, seed=1), tmp_path / "out")
+
+    assert json.loads((tmp_path / "out" / "jdas_structure.json").read_text())["test_fingerprint"] is None
