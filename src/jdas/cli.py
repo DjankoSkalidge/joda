@@ -148,7 +148,9 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         description="Show every image in FOLDER (subfolders included) with the Predictions of "
         "MODEL, an Ultralytics ONNX export. When FOLDER has a jdas_metadata.json, or is (part "
         "of) a Training set with YOLO label files, the Manual Boxes can be shown alongside. "
-        "Nothing in FOLDER is changed. Marked images are printed when the window closes. "
+        "Nothing in FOLDER is changed. When the window closes, the Marked images are printed on "
+        "stdout, one per line (e.g. for annotate --redo), and where it stopped, with the command to "
+        "continue from there, on stderr. "
         "Needs ONNX Runtime: ./install.sh --extra inspect",
     )
     parser.add_argument("model", type=Path, help="the model, exported to ONNX (best.onnx)")
@@ -162,6 +164,11 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         "--status", nargs="+", choices=list(STATUSES), metavar="STATUS",
         help=f"show only the Pool images with these statuses, one or more of: {', '.join(STATUSES)}; "
         "e.g. --status annotated negative; FOLDER must be a Pool (default: every image)",
+    )
+    parser.add_argument(
+        "--start-from", metavar="IMAGE",
+        help="open at IMAGE, as printed when an earlier Inspection closed; the images before it "
+        "stay reachable (default: the first image)",
     )
     parser.set_defaults(inspect_parser=parser)
 
@@ -255,7 +262,7 @@ def main(
         if args.command == "merge":
             return _merge(args.folders[:-1], args.folders[-1])
         if args.command == "inspect":
-            return _inspect(args, inspect_ui, load_model)
+            return _inspect(args, inspect_ui, load_model, command_line)
         if args.command == "train":
             return _train(args, command_line, trainer, ask)
         return _annotate(args, ui)
@@ -294,6 +301,7 @@ def _inspect(
     args: argparse.Namespace,
     ui: Callable[[InspectionSession, list[str]], None],
     load_model: Callable[[Path, float], Detector],
+    command_line: str,
 ) -> int:
     if not MIN_THRESHOLD <= args.min_confidence <= MAX_THRESHOLD:
         args.inspect_parser.error(f"--min-confidence must be from {MIN_THRESHOLD} to {MAX_THRESHOLD}")
@@ -304,6 +312,7 @@ def _inspect(
         raise JdasError(f"no images in {args.folder} or its subfolders")
     if args.status:
         images = _images_with_status(args.folder, images, args.status)
+    start = _start_index(args, images)
 
     model = load_model(args.model, MIN_THRESHOLD)
     print(
@@ -318,7 +327,7 @@ def _inspect(
     elif manual is not None:
         print("Manual Boxes from YOLO label files", file=sys.stderr)
 
-    session = InspectionSession(args.folder, images, model.predict, args.min_confidence, manual)
+    session = InspectionSession(args.folder, images, model.predict, args.min_confidence, manual, start)
     ui(session, labels)
 
     marked = session.marked
@@ -328,7 +337,38 @@ def _inspect(
             print(name)
     else:
         print("No images marked.", file=sys.stderr)
+    index, total = session.position
+    print(
+        f"Stopped at {session.image_name} ({index} of {total}); to continue: "
+        f"{_continue_command(command_line, session.image_name)}",
+        file=sys.stderr,
+    )
     return 0
+
+
+def _start_index(args: argparse.Namespace, images: list[str]) -> int:
+    if args.start_from is None:
+        return 0
+    if args.start_from in images:
+        return images.index(args.start_from)
+    if args.status and (args.folder / args.start_from).is_file():
+        raise JdasError(f"--start-from {args.start_from} is not one of the {' or '.join(args.status)} images")
+    raise JdasError(f"--start-from {args.start_from} is not an image in {args.folder}")
+
+
+def _continue_command(command_line: str, image: str) -> str:
+    """The inspect command as typed, with --start-from set to `image`."""
+    words = shlex.split(command_line)
+    kept: list[str] = []
+    skip = False
+    for word in words:
+        if skip:
+            skip = False
+        elif word == "--start-from":
+            skip = True
+        elif not word.startswith("--start-from="):
+            kept.append(word)
+    return shlex.join([*kept, "--start-from", image])
 
 
 def _images_with_status(folder: Path, images: list[str], statuses: list[str]) -> list[str]:

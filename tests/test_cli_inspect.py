@@ -202,3 +202,91 @@ def test_an_unknown_type_is_refused(tmp_path, capsys):
         run(["inspect", "best.onnx", str(tmp_path), "--status", "annotated", "blurry"])
     assert exit.value.code == 2
     assert "blurry" in capsys.readouterr().err
+
+
+class SteppingUI:
+    """Stands in for the window: steps forward `steps` times, then closes."""
+
+    def __init__(self, steps):
+        self.steps = steps
+        self.session = None
+
+    def __call__(self, session, labels):
+        self.session = session
+        for _ in range(self.steps):
+            session.next()
+
+
+def run_stepping(argv, steps):
+    ui = SteppingUI(steps)
+    code = main(argv, inspect_ui=ui, load_model=lambda model, min_score: FakeDetector())
+    return code, ui
+
+
+def test_start_from_opens_the_inspection_at_that_image(tmp_path):
+    for name in ["a.jpg", "b.jpg", "c.jpg"]:
+        make_image(tmp_path, name)
+
+    code, ui = run_stepping(["inspect", "best.onnx", str(tmp_path), "--start-from", "b.jpg"], steps=0)
+
+    assert code == 0
+    assert ui.session.image_name == "b.jpg"
+    assert ui.session.images == ["a.jpg", "b.jpg", "c.jpg"]  # the earlier images stay reachable
+
+
+def test_closing_prints_where_it_stopped_with_a_command_to_continue(tmp_path, capsys):
+    for i in range(5):
+        make_image(tmp_path, f"{i}.jpg")
+
+    run_stepping(["inspect", "best.onnx", str(tmp_path), "--min-confidence", "0.4"], steps=2)
+
+    err = capsys.readouterr().err
+    assert (
+        f"Stopped at 2.jpg (3 of 5); to continue: "
+        f"jdas inspect best.onnx {tmp_path} --min-confidence 0.4 --start-from 2.jpg"
+    ) in err
+
+
+def test_the_command_to_continue_replaces_an_earlier_start_from(tmp_path, capsys):
+    for i in range(5):
+        make_image(tmp_path, f"{i}.jpg")
+
+    run_stepping(["inspect", "best.onnx", str(tmp_path), "--start-from=1.jpg"], steps=2)
+
+    err = capsys.readouterr().err
+    assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from 3.jpg" in err
+
+
+def test_stdout_holds_only_the_marked_images_so_they_can_be_passed_on(tmp_path, capsys):
+    pool = Pool.open(tmp_path, labels=["cat"])
+    for name in ["a.jpg", "b.jpg", "c.jpg"]:
+        make_image(tmp_path, name)
+        pool.save_annotation(name, [])
+
+    run(["inspect", "best.onnx", str(tmp_path), "--status", "negative"], mark=["a.jpg", "c.jpg"])
+
+    assert capsys.readouterr().out.split() == ["a.jpg", "c.jpg"]
+
+
+def test_start_from_an_image_not_in_the_folder_is_an_error(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+
+    code, ui = run_stepping(["inspect", "best.onnx", str(tmp_path), "--start-from", "nope.jpg"], steps=0)
+
+    assert code == 1
+    assert ui.session is None
+    assert "nope.jpg is not an image in" in capsys.readouterr().err
+
+
+def test_start_from_an_image_left_out_by_status_says_so(tmp_path, capsys):
+    pool = Pool.open(tmp_path, labels=["cat"])
+    make_image(tmp_path, "a.jpg")
+    make_image(tmp_path, "b.jpg")
+    pool.save_annotation("a.jpg", [])
+
+    code, ui = run_stepping(
+        ["inspect", "best.onnx", str(tmp_path), "--status", "negative", "--start-from", "b.jpg"], steps=0
+    )
+
+    assert code == 1
+    assert "b.jpg is not one of the negative images" in capsys.readouterr().err

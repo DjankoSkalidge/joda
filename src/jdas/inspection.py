@@ -158,16 +158,19 @@ class InspectionSession:
         predict: Callable[[Image.Image], list[Prediction]],
         threshold: float = DEFAULT_THRESHOLD,
         manual: ManualBoxes | None = None,
+        start: int = 0,
     ):
         if not images:
             raise ValueError("an Inspection needs at least one image")
+        if not 0 <= start < len(images):
+            raise ValueError(f"start {start} is outside the {len(images)} images")
         self.folder = folder
         self.images = list(images)
         self._predict = predict
         self.threshold = threshold
         self.manual = manual
         self.show_manual = False
-        self._index = 0
+        self._index = start
         self._marked: set[str] = set()
         self._predictions: dict[str, list[Prediction]] = {}
         self._errors: dict[str, str] = {}

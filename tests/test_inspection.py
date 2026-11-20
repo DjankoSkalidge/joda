@@ -321,3 +321,12 @@ def test_data_yaml_names_are_read_in_the_usual_forms(tmp_path, text, names):
 def test_jdas_data_yaml_names_survive_quoting(tmp_path):
     (tmp_path / "data.yaml").write_text(f"names:\n  0: {json.dumps('say \"hi\"')}\n")
     assert read_data_yaml_names(tmp_path / "data.yaml") == {0: 'say "hi"'}
+
+
+def test_a_session_can_start_at_any_image_and_still_go_back(tmp_path):
+    session = session_for(tmp_path, ["a.jpg", "b.jpg", "c.jpg"], start=2)
+
+    assert session.image_name == "c.jpg"
+    assert session.position == (3, 3)
+    session.previous()
+    assert session.image_name == "b.jpg"

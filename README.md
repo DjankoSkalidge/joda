@@ -249,6 +249,18 @@ folder. For a Pool those are the names `annotate --redo` takes:
 jdas annotate ~/yolo-training/pool --redo $(jdas inspect best.onnx ~/yolo-training/pool)
 ```
 
+Marked images are not kept anywhere else, so pass them on before the next Inspection.
+
+**Continuing later:** when the window closes, inspect also prints where it stopped, on stderr so
+it never mixes with the Marked images:
+
+```
+Stopped at 0412.jpg (412 of 1830); to continue: jdas inspect best.onnx /home/you/yolo-training/pool --start-from 0412.jpg
+```
+
+`--start-from IMAGE` opens at that image; the images before it stay reachable with `←`. Nothing
+is stored for this: the printed command is all a later session needs.
+
 The model runs on each image the first time it is shown (about 0.1–0.3 s on a CPU) and the
 result is kept in memory, so going back and moving the threshold are instant.
 
