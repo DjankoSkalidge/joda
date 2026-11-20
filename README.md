@@ -4,8 +4,8 @@ Data annotation and structuring: from your own photos and videos to a Training s
 object-detection model.
 
 Domain terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions in [docs/adr](docs/adr).
-The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **structure** into a Training set,
-then **train** a model and **inspect** what it finds. [training101.md](training101.md) walks
+The workflow: **add-to-pool** → **annotate** → (**merge** Pools) → **train** a model on the Pool
+(each Training run builds its own Training set) and **inspect** what it finds. [training101.md](training101.md) walks
 through the whole way.
 
 ## Install
@@ -135,7 +135,7 @@ annotated images that are not decided yet: annotate decides them when it starts,
 `jdas annotate ~/yolo-training/pool --labels cat,dog`. Every image annotated before is now
 *Incomplete* (not yet checked for `dog`) and comes back in the queue, with its Boxes shown, the
 new Label preselected and `check: dog` in the status line. Save & Next marks it checked for every
-Label. You can stop and resume as usual; `structure` leaves Incomplete images out until then.
+Label. You can stop and resume as usual; `train` leaves Incomplete images out until then.
 
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > lost, so Box coordinates always match the pixels on disk (ADR 0003).
@@ -151,49 +151,45 @@ the Pools are given (ADR 0005), with a new `jdas_metadata.json` and, if any inpu
 merged `manifest.txt` under the new names. All Pools must have the same Label set (in any
 order). Byte-identical pictures are kept once. The output folder must not exist or be empty.
 
-## Structure
-
-```bash
-jdas structure ~/yolo-training/pool                  # writes ~/yolo-training/training_set
-jdas structure ~/yolo-training/pool out --val 0.2 --negatives 0.1 --seed 42
-jdas structure ~/yolo-training/pool small --count 300    # 300 train and val images, e.g. for a quick test run
-```
-
-Copies the annotated images into a YOLO Training set (`images/`, `labels/`, `data.yaml`; the
-`data.yaml` has no `path:` line, so the folder can be moved or renamed)
-divided into train/val/test Splits; Lost and Unannotated images are left out. The test Split is
-the Pool's whole Test reserve (see Annotate), so it only grows as the Pool does; structure only
-reads the Pool, and refuses while annotated images are not decided yet (run `jdas annotate` once).
-`--val` (default 0.2) is the share of the other images that go to val; train and val are drawn
-afresh each time. `--negatives` (default 0.1) is the share of Negative samples in train and val;
-surplus ones are left out. The test Split keeps the reserve's own share of Negative samples. `--count N` uses N images for train and val instead of all of them, picked at random,
-with the Negative ratio inside the N; the test Split is still the whole Test reserve. Frames
-from one video are divided like any other image (ADR 0009). The output folder must not exist or
-be empty. The seed and options are recorded in `jdas_structure.json`, so the same Training set
-can be rebuilt, together with a fingerprint of the test Split (its images and their Boxes):
-test scores are only comparable between Training sets with the same fingerprint.
-
 ## Train
 
 ```bash
-jdas train yolo ~/yolo-training/training_set_1 -y               # runs go to ~/yolo-training/runs
-jdas train yolo ~/yolo-training/training_set_1 ~/runs --model yolo26s
-jdas train rt-detr ~/yolo-training/training_set_1 --name detr-first-try
+jdas train yolo ~/yolo-training/pool -y                  # runs go to ~/yolo-training/runs/001-yolo26m, 002-...
+jdas train yolo ~/yolo-training/pool ~/runs --model yolo26s --negatives 0.2
+jdas train yolo ~/yolo-training/pool --count 300 -y      # 300 train and val images, e.g. for a quick test run
+jdas train rt-detr ~/elsewhere/training_set --name detr-first-try   # a Training set made elsewhere
 ```
 
-Trains a model on a YOLO Training set, tests the best epoch's model (`best.pt`) and exports it to
-ONNX for `jdas inspect` and another tool. Ultralytics does the work: it runs through `uvx`,
+Trains a model on a Pool, tests the best epoch's model (`best.pt`) and exports it to ONNX for
+`jdas inspect` and another tool. Ultralytics does the work: it runs through `uvx`,
 so PyTorch is never part of jdas (ADR 0007), but `uv` must be installed. Its training output
 is shown as it runs.
 
 | Argument | Effect |
 |---|---|
 | `FAMILY` | `yolo` (default model `yolo26m`) or `rt-detr` (default `rtdetr-l`) |
-| `FOLDER` | The Training set: `data.yaml`, `images/`, `labels/`, as `structure` writes it |
+| `FOLDER` | The Pool; or a YOLO Training set made elsewhere (`data.yaml`, `images/`, `labels/`) |
 | `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`); Ultralytics also downloads pretrained weights there |
 | `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a `.pt` file to continue from |
-| `--name NAME` | The Training run's folder (default: model and Training set, e.g. `yolo26m-training_set_1`); an existing one is refused |
+| `--name NAME` | The Training run's folder (default: numbered on from the highest numbered run, e.g. `008-yolo26m`); an existing one is refused |
 | `-y`, `--yes` | Answer yes to every question |
+| `--val F` | Pool only: the share of images not reserved for Test that go to val (default 0.2) |
+| `--negatives R` | Pool only: the share of Negative samples in train and val (default 0.1); surplus ones are left out |
+| `--count N` | Pool only: use N images for train and val instead of all of them, with the Negative ratio inside the N |
+| `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
+
+**From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its
+folder: the annotated images as hard links to the Pool's (so it takes no extra space and keeps
+the exact pixels it was trained on; copies when the runs folder is on another disk), their label
+files and a `data.yaml` without a `path:` line. Lost, Unannotated and Incomplete images are left
+out. The test Split is the Pool's whole Test reserve (see Annotate), never trimmed, so every
+Training run is tested on the same images and the test Split only grows as the Pool does; train
+and val are drawn afresh from the other images for each run. Frames from one video are divided
+like any other image (ADR 0009). train only reads the Pool, and refuses while annotated images
+are not decided for the Test reserve yet (run `jdas annotate` once). A table of the Splits is
+shown before training starts. The seed, options and a fingerprint of the test Split (its images
+and their Boxes) are recorded in `training_set/jdas_structure.json`: test scores are only
+comparable between Training runs with the same fingerprint.
 
 The settings are fixed: `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
 `nvidia-smi` finds one (otherwise a warning, and the CPU). See training101.md for what they do.
@@ -211,16 +207,16 @@ still be tested and exported.
 
 Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
 the test results in `test/` (or `val/`), `best.onnx` when exported, and `jdas_train.json`: the
-command, model, Training set and its `structure` seed and test Split fingerprint, settings,
+command, model, Pool, Training set and its seed and test Split fingerprint, settings,
 Ultralytics version, scores and ONNX path.
 
 ## Inspect
 
 ```bash
-jdas inspect runs/v1/weights/best.onnx ~/photos/unseen            # any folder of images
-jdas inspect runs/v1/weights/best.onnx ~/yolo-training/training_set/images/test
-jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --min-confidence 0.4
-jdas inspect runs/v1/weights/best.onnx ~/yolo-training/pool --status annotated negative incomplete
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any folder of images
+jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/yolo-training/pool --min-confidence 0.4
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/yolo-training/pool --status annotated negative incomplete
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid

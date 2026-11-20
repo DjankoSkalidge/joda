@@ -1,4 +1,7 @@
-"""Training runs: train a model family on a YOLO Training set, test it, and export it (ADR 0007).
+"""Training runs: train a model family on a Pool or a YOLO Training set, test it, and export it (ADR 0007).
+
+From a Pool, each Training run gets its own Training set, written inside the
+run's folder with hard links to the Pool's images.
 
 Ultralytics runs as a separate program through `uvx`, so PyTorch never becomes
 a jdas dependency. Training output goes straight to the terminal; the test and
@@ -8,6 +11,7 @@ export steps hand their results back as a JSON file.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -19,10 +23,13 @@ from pathlib import Path
 from typing import Protocol
 
 from jdas.pool import JdasError
+from jdas.structure import Plan, write_yolo
 from jdas.yolo_folder import YoloFolder, check_yolo_folder
 
 RECORD_FILENAME = "jdas_train.json"
 STRUCTURE_RECORD = "jdas_structure.json"
+TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folder
+_NUMBERED = re.compile(r"^(\d+)-")
 
 # The first version always trains with these (see training101.md for why).
 SETTINGS = {"epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram"}
@@ -205,6 +212,12 @@ def default_runs(folder: Path) -> Path:
     return folder.resolve().parent / "runs"
 
 
+def next_run_name(runs: Path, model: str) -> str:
+    """`NNN-<model>`, numbered on from the highest numbered run in `runs`, e.g. `008-yolo26m`."""
+    numbers = [int(m[1]) for p in runs.iterdir() if (m := _NUMBERED.match(p.name))] if runs.is_dir() else []
+    return f"{max(numbers, default=0) + 1:03d}-{Path(model).stem}"
+
+
 def run_training(
     family: Family,
     folder: Path,
@@ -216,22 +229,28 @@ def run_training(
     trainer: Trainer,
     command_line: str,
     say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
+    plan: Plan | None = None,
 ) -> Outcome:
     """Train, test and (when wanted) export; returns what happened.
 
-    `ask` puts a yes/no question to the user and returns None when nobody can answer.
+    `folder` is a Training set, or the Pool `plan` divides; then the run's own
+    Training set is written into its folder first. `ask` puts a yes/no question
+    to the user and returns None when nobody can answer.
     """
-    training_set = check_yolo_folder(folder)
-    for warning in training_set.warnings:
-        say(f"jdas: warning: {warning}")
+    training_set = None if plan else check_yolo_folder(folder)
     model = resolve_model(model or family.default_model)
     runs = (runs or default_runs(folder)).expanduser().resolve()
-    name = name or f"{Path(model).stem}-{training_set.root.name}"
+    name = name or next_run_name(runs, model)
     if "/" in name or name in ("", ".", ".."):
         raise JdasError(f"--name {name!r} must be a plain folder name")
     run_dir = runs / name
     if run_dir.exists():
         raise JdasError(f"{run_dir} already exists; choose another --name, or delete it")
+    if plan:
+        write_yolo(plan, run_dir / TRAINING_SET_NAME)
+        training_set = check_yolo_folder(run_dir / TRAINING_SET_NAME)
+    for warning in training_set.warnings:
+        say(f"jdas: warning: {warning}")
 
     device = "0" if trainer.has_gpu() else "cpu"
     if device == "cpu":
@@ -293,12 +312,13 @@ def run_training(
 
 
 def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted) -> dict:
-    seed = fingerprint = None
+    pool = seed = fingerprint = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
         try:
             structured = json.loads(structure.read_text())
-            seed, fingerprint = structured.get("seed"), structured.get("test_fingerprint")
+            pool, seed = structured.get("source"), structured.get("seed")
+            fingerprint = structured.get("test_fingerprint")
         except (OSError, ValueError, AttributeError):
             pass
     return {
@@ -307,6 +327,7 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
         "family": family.name,
         "trainer": "ultralytics",
         "model": model,
+        "pool": pool,
         "training_set": str(training_set.root),
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)

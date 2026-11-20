@@ -83,7 +83,7 @@ _Avoid_: Source list, index
 ### Structuring
 
 **Training set**:
-The folder the structuring tool produces from a Pool: copies of the annotated images and their labels, divided into Splits, ready for a training tool.
+The folder a Training run trains on: the annotated images of a Pool and their labels, divided into Splits. Each Training run from a Pool gets its own; one made elsewhere can be trained on too.
 _Avoid_: Dataset, structured dataset, output dataset
 
 **Split**:
@@ -95,7 +95,7 @@ The images of a Pool that are reserved for Test: they only ever go into the test
 _Avoid_: Held out, test set, eval set, holdout
 
 **Training run**:
-One training of a model on a Training set, with its own folder holding the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`).
+One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`).
 _Avoid_: Experiment, job, training (for the result)
 
 **Model family**:

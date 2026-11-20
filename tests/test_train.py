@@ -1,10 +1,11 @@
 import json
 
 import pytest
+from conftest import make_image
 from test_yolo_folder import DATA_YAML, training_set
 
 from jdas.cli import main
-from jdas.pool import JdasError
+from jdas.pool import Box, JdasError, Pool, TestReserve
 from jdas.train import FAMILIES, SETTINGS, resolve_model, train_command
 
 SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
@@ -74,7 +75,7 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys):
 
     assert code == 0
     assert questions == []
-    run_dir = tmp_path / "runs" / "yolo26m-training_set_1"
+    run_dir = tmp_path / "runs" / "001-yolo26m"
     assert trainer.calls[0] == ("train", "yolo26m.pt", folder / "data.yaml", run_dir, "0")
     assert trainer.calls[1] == ("evaluate", "best.pt", "test", "0", False)
     assert trainer.calls[2] == ("export", "best.pt", False)
@@ -89,7 +90,7 @@ def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
 
     run(["yolo", str(folder), "-y"])
 
-    record = json.loads((tmp_path / "runs" / "yolo26m-training_set_1" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
     assert record["family"] == "yolo"
     assert record["trainer"] == "ultralytics"
     assert record["model"] == "yolo26m.pt"
@@ -156,27 +157,38 @@ def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path):
     _, trainer, _ = run(["rt-detr", str(folder), "-y"])
 
     assert trainer.calls[0][1] == "rtdetr-l.pt"
-    assert trainer.calls[0][3].name == "rtdetr-l-set"
+    assert trainer.calls[0][3].name == "001-rtdetr-l"
     assert trainer.calls[1][4] is True and trainer.calls[2][2] is True
 
 
 def test_an_existing_run_folder_is_refused_before_training(tmp_path, capsys):
     folder = training_set(tmp_path / "set")
-    (tmp_path / "runs" / "yolo26m-set").mkdir(parents=True)
+    (tmp_path / "runs" / "first").mkdir(parents=True)
 
-    code, trainer, _ = run(["yolo", str(folder), "-y"])
+    code, trainer, _ = run(["yolo", str(folder), "--name", "first", "-y"])
 
     assert code == 1
     assert trainer.calls == []
     assert "already exists" in capsys.readouterr().err
 
 
-def test_an_invalid_training_set_is_refused_before_training(tmp_path, capsys):
+def test_a_folder_that_is_neither_a_pool_nor_a_training_set_is_refused_before_training(tmp_path, capsys):
     code, trainer, _ = run(["yolo", str(tmp_path), "-y"])
 
     assert code == 1
     assert trainer.calls == []
-    assert "no data.yaml" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "neither a Pool" in err and "jdas annotate" in err and "no data.yaml" in err
+
+
+def test_an_invalid_training_set_is_refused_before_training(tmp_path, capsys):
+    (tmp_path / "data.yaml").write_text("names:\n  0: cat\n")
+
+    code, trainer, _ = run(["yolo", str(tmp_path), "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert "train" in capsys.readouterr().err
 
 
 def test_without_a_gpu_it_warns_and_trains_on_the_cpu(tmp_path, capsys):
@@ -199,7 +211,7 @@ def test_ctrl_c_after_an_epoch_offers_to_test_and_export_the_best_so_far(tmp_pat
     assert code == 130
     assert questions == ["Test the best model so far (best.pt)? [Y/n] ", "Export best.pt to ONNX? [Y/n] "]
     assert actions(trainer) == ["train", "evaluate", "export"]
-    record = json.loads((tmp_path / "runs" / "yolo26m-set" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
     assert record["interrupted"] is True
 
 
@@ -210,7 +222,7 @@ def test_ctrl_c_and_no_test_leaves_the_weights_and_record(tmp_path):
 
     assert code == 130
     assert actions(trainer) == ["train"]
-    assert (tmp_path / "runs" / "yolo26m-set" / "jdas_train.json").is_file()
+    assert (tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").is_file()
 
 
 def test_ctrl_c_without_a_terminal_says_why_nothing_was_tested(tmp_path, capsys):
@@ -267,3 +279,125 @@ def test_the_train_command_runs_ultralytics_through_uvx_with_the_settings(tmp_pa
 
 def test_every_family_has_a_default_model():
     assert {name: f.default_model for name, f in FAMILIES.items()} == {"yolo": "yolo26m", "rt-detr": "rtdetr-l"}
+
+
+# --- training on a Pool -------------------------------------------------------------------
+
+
+def a_pool(tmp_path):
+    """90 images with one cat Box each and 10 Negative samples; 9 and 1 of them reserved for Test."""
+    folder = tmp_path / "pool"
+    folder.mkdir()
+    annotations = {f"p{i:03d}.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)] for i in range(90)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(10)}
+    for name in annotations:
+        make_image(folder, name)
+    reserved = {f"p{i:03d}.jpg" for i in range(9, 90, 10)} | {"n000.jpg"}
+    Pool.create(folder, ["cat", "dog"], annotations,
+                reserve=TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved))
+    return folder
+
+
+def test_a_pool_gets_its_own_hard_linked_training_set_inside_the_run(tmp_path):
+    pool = a_pool(tmp_path)
+    before = (pool / "jdas_metadata.json").read_text()
+
+    code, trainer, _ = run(["yolo", str(pool), "--seed", "1", "-y"])
+
+    assert code == 0
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    training_set_dir = run_dir / "training_set"
+    assert trainer.calls[0][2] == training_set_dir / "data.yaml"
+    test_images = sorted(p.name for p in (training_set_dir / "images" / "test").iterdir())
+    assert test_images == sorted(Pool.open(pool).reserved())
+    linked = training_set_dir / "images" / "test" / "p009.jpg"
+    assert linked.stat().st_ino == (pool / "p009.jpg").stat().st_ino
+    assert (pool / "jdas_metadata.json").read_text() == before  # train only reads the Pool
+    record = json.loads((run_dir / "jdas_train.json").read_text())
+    assert record["pool"] == str(pool.resolve())
+    assert record["training_set"] == str(training_set_dir)
+    assert record["structure_seed"] == 1
+    assert len(record["test_fingerprint"]) == 16
+
+
+def test_the_pool_options_shape_train_and_val_and_are_recorded(tmp_path):
+    pool = a_pool(tmp_path)
+
+    run(["yolo", str(pool), "--val", "0.1", "--negatives", "0", "--count", "50", "-y"])
+
+    structured = json.loads((tmp_path / "runs" / "001-yolo26m" / "training_set" / "jdas_structure.json").read_text())
+    assert structured["options"] == {
+        "val": 0.1, "negatives": 0.0, "count": 50, "reserve_fraction": 0.1, "reserve_negative_ratio": 0.1,
+        "format": "yolo",
+    }
+    assert structured["counts"] == {"train": 45, "val": 5, "test": 10}
+
+
+def test_the_split_summary_and_label_gaps_are_shown_before_training(tmp_path, capsys):
+    run(["yolo", str(a_pool(tmp_path)), "--negatives", "0", "--seed", "1", "-y"])
+
+    err = capsys.readouterr().err
+    rows = {line.split()[0]: line.split() for line in err.splitlines() if line.split()}
+    assert rows["Split"][:3] == ["Split", "Images", "Negatives"]
+    assert rows["train"][1:4] == ["65", "0", "(0%)"]
+    assert rows["val"][1:4] == ["16", "0", "(0%)"]
+    assert rows["test"][1:4] == ["10", "1", "(10%)"]  # the reserve is never trimmed
+    assert "val: no dog" in err
+    assert err.index("Split") < err.index("Training yolo26m.pt")
+
+
+def test_runs_are_numbered_on_from_the_highest_numbered_run(tmp_path):
+    folder = training_set(tmp_path / "set")
+    for name in ["001-yolo26m", "007-rtdetr-l", "notes", "12-old"]:
+        (tmp_path / "runs" / name).mkdir(parents=True)
+
+    _, trainer, _ = run(["yolo", str(folder), "-y"])
+
+    assert trainer.calls[0][3].name == "013-yolo26m"
+
+
+@pytest.mark.parametrize("option", [["--val", "0.3"], ["--negatives", "0.2"], ["--count", "5"], ["--seed", "3"]])
+def test_pool_options_are_refused_for_a_training_set(tmp_path, capsys, option):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["yolo", str(folder), *option, "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert f"{option[0]} only apply when FOLDER is a Pool" in capsys.readouterr().err
+
+
+def test_a_folder_that_is_both_a_pool_and_a_training_set_is_refused(tmp_path, capsys):
+    pool = a_pool(tmp_path)
+    (pool / "data.yaml").write_text(DATA_YAML)
+
+    code, trainer, _ = run(["yolo", str(pool), "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert "both jdas_metadata.json and data.yaml" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [(["--negatives", "0.5"], "Negative samples"), (["--val", "1.5"], "--val")],
+)
+def test_a_pool_that_cannot_be_divided_is_refused_before_a_run_folder_is_made(tmp_path, capsys, argv, message):
+    code, trainer, _ = run(["yolo", str(a_pool(tmp_path)), *argv, "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()
+
+
+def test_a_pool_with_undecided_images_is_refused_with_a_pointer_to_annotate(tmp_path, capsys):
+    pool = a_pool(tmp_path)
+    annotations = {n: Pool.open(pool).annotation(n) for n in Pool.open(pool).images()}
+    Pool.create(pool, ["cat", "dog"], annotations)  # as an older Pool: nothing decided
+
+    code, trainer, _ = run(["yolo", str(pool), "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert "jdas annotate" in capsys.readouterr().err

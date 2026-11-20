@@ -22,14 +22,12 @@ from jdas.inspection import (
 from jdas.merge import merge_pools
 from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.session import AnnotationSession
-from jdas.structure import SPLITS, Plan, plan_training_set, write_yolo
+from jdas.structure import SPLITS, Plan, plan_training_set
+from jdas.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
     from jdas.detector import Detector
     from jdas.train import Trainer
-
-DEFAULT_OUTPUT_NAME = "training_set"
-
 
 def _parse_labels(value: str) -> list[str]:
     return [label.strip() for label in value.split(",")]
@@ -66,43 +64,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="re-open only these images (annotated, lost or not) for editing",
     )
 
-    structure = sub.add_parser(
-        "structure",
-        help="turn an annotated folder into a Training set split into train/val/test",
-        description=(
-            "Copy FOLDER's annotated images into a Training set divided into Splits. "
-            "The test Split is the Pool's Test reserve, decided by annotate (about 1 in 10 "
-            "images with Boxes is reserved for Test, for good), so every Training run is tested "
-            "on the same images."
-        ),
-    )
-    structure.add_argument("folder", type=Path, help="the annotated Pool")
-    structure.add_argument(
-        "output",
-        type=Path,
-        nargs="?",
-        help=f"where to write the Training set; must not exist or be empty "
-        f"(default: '{DEFAULT_OUTPUT_NAME}' next to FOLDER)",
-    )
-    structure.add_argument(
-        "--val", type=float, default=0.2,
-        help="fraction of the images not reserved for Test that go to val (default 0.2)",
-    )
-    structure.add_argument(
-        "--negatives",
-        type=float,
-        help="Negative ratio in every Split, 0 to below 1 (default 0.1; "
-        "an explicit ratio that cannot be reached is an error)",
-    )
-    structure.add_argument(
-        "--count", type=int, metavar="N",
-        help="use N images for train and val, picked at random, with the Negative "
-        "ratio inside them; the test Split is always the whole Test reserve "
-        "(default: every usable image)",
-    )
-    structure.add_argument("--seed", type=int, help="seed for a repeatable split (default: random, recorded)")
-    structure.add_argument("--format", choices=["yolo"], default="yolo", help="output format (default yolo)")
-
     merge = sub.add_parser(
         "merge",
         help="combine annotated Pools into a new one",
@@ -126,9 +87,9 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
 
     train = sub.add_parser(
         "train",
-        help="train a model on a Training set, test it and export it to ONNX",
-        description="Train a model family on a YOLO Training set with Ultralytics (run through "
-        "uvx, so PyTorch is not a jdas dependency), then test the best model and offer to "
+        help="train a model on a Pool or a Training set, test it and export it to ONNX",
+        description="Train a model family on a Pool (or a YOLO Training set) with Ultralytics (run "
+        "through uvx, so PyTorch is not a jdas dependency), then test the best model and offer to "
         "export it to ONNX.",
     )
     families = train.add_subparsers(dest="family", required=True, metavar="FAMILY")
@@ -137,16 +98,34 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         parser = families.add_parser(
             family.name,
             help=f"train a model of the {family.title} family (default {family.default_model})",
-            description=f"Train a model of the {family.title} family on FOLDER, a YOLO Training set with "
-            "data.yaml, images/ and labels/. Training output is shown as it runs. Then best.pt is "
-            "tested on the test Split (or val, if there is none) and, after asking, exported to "
-            f"ONNX. Settings: {settings}; on the GPU if there is one.",
+            description=f"Train a model of the {family.title} family on FOLDER. FOLDER is a Pool "
+            "(with jdas_metadata.json): the run gets its own Training set, with the Pool's Test reserve "
+            "as its test Split and the other annotated images divided into train and val. Or FOLDER is "
+            "a YOLO Training set made elsewhere (with data.yaml, images/ and labels/). Training output "
+            "is shown as it runs. Then best.pt is tested on the test Split (or val, if there is none) "
+            f"and, after asking, exported to ONNX. Settings: {settings}; on the GPU if there is one.",
         )
-        parser.add_argument("folder", type=Path, help="the Training set (with data.yaml)")
+        parser.add_argument("folder", type=Path, help="the Pool, or a Training set (with data.yaml)")
         parser.add_argument(
             "runs", type=Path, nargs="?",
             help="where Training runs go; each gets its own folder (default: 'runs' next to FOLDER)",
         )
+        pool = parser.add_argument_group("when FOLDER is a Pool")
+        pool.add_argument(
+            "--val", type=float, metavar="F",
+            help="fraction of the images not reserved for Test that go to val (default 0.2)",
+        )
+        pool.add_argument(
+            "--negatives", type=float, metavar="R",
+            help="Negative ratio in train and val, 0 to below 1 (default 0.1; an explicit ratio "
+            "that cannot be reached is an error)",
+        )
+        pool.add_argument(
+            "--count", type=int, metavar="N",
+            help="use N images for train and val, picked at random, with the Negative ratio inside "
+            "them; the test Split is always the whole Test reserve (default: every usable image)",
+        )
+        pool.add_argument("--seed", type=int, help="seed for train and val (default: random, recorded)")
         parser.add_argument(
             "--model", metavar="MODEL",
             help=f"a model name such as {family.default_model} (downloaded) or a .pt file to "
@@ -154,8 +133,8 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         )
         parser.add_argument(
             "--name", metavar="NAME",
-            help="the Training run's folder name (default: model and Training set, e.g. "
-            f"{family.default_model}-training_set_1)",
+            help="the Training run's folder name (default: numbered on from the last run, "
+            f"e.g. 008-{family.default_model})",
         )
         parser.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
 
@@ -275,8 +254,6 @@ def main(
             return _add_to_pool(args, command_line)
         if args.command == "merge":
             return _merge(args.folders[:-1], args.folders[-1])
-        if args.command == "structure":
-            return _structure(args)
         if args.command == "inspect":
             return _inspect(args, inspect_ui, load_model)
         if args.command == "train":
@@ -384,33 +361,40 @@ def _train(
         ask=ask or ask_in_terminal,
         trainer=trainer or Ultralytics(),
         command_line=command_line,
+        plan=_plan_for_training(args),
     )
     return 130 if outcome.interrupted else 0
 
 
-def _structure(args: argparse.Namespace) -> int:
-    if not args.folder.is_dir():
-        raise JdasError(f"{args.folder} is not a folder")
-    if not (args.folder / METADATA_FILENAME).exists():
-        raise JdasError(f"{args.folder} has no {METADATA_FILENAME}; run 'jdas annotate' on it first")
-    output = args.output or args.folder.resolve().parent / DEFAULT_OUTPUT_NAME
-
+def _plan_for_training(args: argparse.Namespace) -> Plan | None:
+    """The division of FOLDER into Splits when it is a Pool; None for a Training set."""
+    folder = args.folder
+    is_pool, is_set = (folder / METADATA_FILENAME).is_file(), (folder / DATA_YAML).is_file()
+    if is_pool and is_set:
+        raise JdasError(f"{folder} holds both {METADATA_FILENAME} and {DATA_YAML}; "
+                        "is it a Pool or a Training set? Keep one of them")
+    if folder.is_dir() and not is_pool and not is_set:
+        raise JdasError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'jdas annotate' "
+                        f"on it first) nor a Training set (it has no {DATA_YAML})")
+    pool_options = [f"--{name}" for name in ("val", "negatives", "count", "seed") if getattr(args, name) is not None]
+    if not is_pool:
+        if pool_options:
+            raise JdasError(f"{', '.join(pool_options)} only apply when FOLDER is a Pool; "
+                            f"{folder} has no {METADATA_FILENAME}")
+        return None
     plan = plan_training_set(
-        Pool.open(args.folder),
-        val=args.val,
+        Pool.open(folder),
+        val=0.2 if args.val is None else args.val,
         negatives=args.negatives,
         seed=args.seed,
         count=args.count,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
-    write_yolo(plan, output)
-
-    print(_summary_table(plan))
+    print(_summary_table(plan), file=sys.stderr)
     for gap in plan.label_gaps():
         print(f"jdas: warning: {gap}", file=sys.stderr)
-    print(f"Training set written to {output} (seed {plan.seed})")
-    return 0
+    return plan
 
 
 def _summary_table(plan: Plan) -> str:
