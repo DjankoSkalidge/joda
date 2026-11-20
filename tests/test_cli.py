@@ -118,3 +118,21 @@ def test_annotate_first_decides_annotated_images_of_an_older_pool_for_the_test_r
 
     run(["annotate", str(tmp_path)])
     assert "Decided" not in capsys.readouterr().out  # only once
+
+
+def test_init_starts_a_project_and_says_what_to_do_next(tmp_path, capsys):
+    code = main(["init", str(tmp_path / "cats"), "--labels", "cat, dog", "--reserve", "0.15"])
+
+    assert code == 0
+    assert Pool.open(tmp_path / "cats" / "pool").labels == ["cat", "dog"]
+    out = capsys.readouterr().out
+    assert f"Started a Project in {tmp_path / 'cats'}" in out
+    assert "Test reserve: 15% of the images with Boxes, 10% of it Negative samples" in out
+    assert "jdas add-to-pool SOURCE" in out
+
+
+def test_init_refuses_with_a_message_instead_of_a_traceback(tmp_path, capsys):
+    (tmp_path / "notes.txt").write_text("mine")
+
+    assert main(["init", str(tmp_path), "--labels", "cat"]) == 1
+    assert "holds no pool/" in capsys.readouterr().err

@@ -39,6 +39,33 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    init = sub.add_parser(
+        "init",
+        help="start a Project: a Pool to annotate and a folder for its Training runs",
+        description=(
+            "Make PROJECT a Project: pool/ (a new Pool with the Label set and Test reserve settings), "
+            "runs/ (for Training runs) and jdas_project.json. Starting a Project is the only way to "
+            "start a Pool. When PROJECT already holds a pool/, that Pool is adopted as it is, and "
+            "nothing else in PROJECT is changed."
+        ),
+    )
+    init.add_argument("project", type=Path, help="a new or empty folder, or one holding a pool/ to adopt")
+    init.add_argument(
+        "--labels", type=_parse_labels,
+        help="the Label set, comma-separated, e.g. cat,dog; its order fixes the class IDs "
+        "(required for a new Pool; an adopted one keeps its own)",
+    )
+    init.add_argument(
+        "--reserve", type=float, metavar="F",
+        help="the share of images with Boxes reserved for Test (default 0.1); "
+        "only while no image is decided yet",
+    )
+    init.add_argument(
+        "--reserve-negatives", type=float, metavar="R",
+        help="the share of Negative samples the Test reserve holds; set it to the share of empty "
+        "pictures the model will meet in use (default 0.1)",
+    )
+
     annotate = sub.add_parser(
         "annotate",
         help="draw labelled boxes on a folder's images",
@@ -257,6 +284,8 @@ def main(
     if args.command == "merge" and len(args.folders) < 3:
         args.merge_parser.error("needs at least two Pools and an output folder")
     try:
+        if args.command == "init":
+            return _init(args)
         if args.command == "add-to-pool":
             return _add_to_pool(args, command_line)
         if args.command == "merge":
@@ -269,6 +298,19 @@ def main(
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
         return 1
+
+
+def _init(args: argparse.Namespace) -> int:
+    from jdas.project import init_project
+
+    report = init_project(args.project, args.labels, args.reserve, args.reserve_negatives)
+    pool = report.pool
+    print(f"{'Adopted the Pool in' if report.adopted else 'Started a Project in'} {report.folder}")
+    print(f"  Labels: {', '.join(pool.labels)}")
+    print(f"  Test reserve: {pool.reserve_fraction:.0%} of the images with Boxes, "
+          f"{pool.reserve_negative_ratio:.0%} of it Negative samples")
+    print(f"Next: jdas add-to-pool SOURCE {report.folder} --count N, then jdas annotate {report.folder}")
+    return 0
 
 
 def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None]) -> int:

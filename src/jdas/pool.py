@@ -174,6 +174,18 @@ class Pool:
     def reserved(self) -> set[str]:
         return set(self._reserve.reserved)
 
+    def set_reserve_settings(self, fraction: float, negative_ratio: float) -> None:
+        """Change how much is reserved for Test; only while no image is decided yet."""
+        check_reserve_settings(fraction, negative_ratio)
+        decided = len(self._reserve.reserved) + len(self._reserve.not_reserved)
+        if decided:
+            raise JdasError(
+                f"{decided} images in {self.folder} are already decided for the Test reserve; "
+                "its settings can only be chosen before the first image is"
+            )
+        self._reserve.fraction, self._reserve.negative_ratio = fraction, negative_ratio
+        self._write()
+
     def undecided(self) -> list[str]:
         """Annotated images not decided for the Test reserve yet, such as those of an older Pool."""
         return sorted(n for n in self._annotations if not self.is_decided(n))
@@ -380,6 +392,17 @@ def _parse_metadata(
     return list(labels), annotations, set(lost), checked, _parse_reserve(data.get("test_reserve"), damaged)
 
 
+def _is_share(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and 0 <= value < 1
+
+
+def check_reserve_settings(fraction: float, negative_ratio: float) -> None:
+    """Refuse a Test reserve fraction or Negative ratio outside 0 to below 1."""
+    for flag, value in (("--reserve", fraction), ("--reserve-negatives", negative_ratio)):
+        if not _is_share(value):
+            raise JdasError(f"{flag} must be at least 0 and below 1, got {value}")
+
+
 def _parse_reserve(raw: object, damaged) -> TestReserve:
     if raw is None:
         return TestReserve()
@@ -387,8 +410,7 @@ def _parse_reserve(raw: object, damaged) -> TestReserve:
     if not isinstance(raw, dict) or not keys <= raw.keys():
         raise damaged(f"'test_reserve' must be an object with {', '.join(sorted(keys))}")
     for key in ("fraction", "negative_ratio"):
-        value = raw[key]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 1:
+        if not _is_share(raw[key]):
             raise damaged(f"the Test reserve '{key}' must be at least 0 and below 1")
     lists = {}
     for key in ("reserved", "not_reserved"):
