@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -11,6 +12,7 @@ from pathlib import Path
 METADATA_FILENAME = "jdas_metadata.json"
 FORMAT_VERSION = 2  # 2 added the Test reserve; version 1 files are still read
 DEFAULT_RESERVE_FRACTION = 0.1
+DEFAULT_RESERVE_NEGATIVE_RATIO = 0.1
 # Images a Pool or Training set can hold: formats Ultralytics trains on.
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
 
@@ -21,11 +23,16 @@ class JdasError(Exception):
 
 @dataclass
 class TestReserve:
-    """Which images are decided for the Test reserve (ADR 0008), and the share to reserve."""
+    """Which images are decided for the Test reserve (ADR 0008), and how much to reserve.
+
+    `fraction` is the share of images with Boxes to reserve; `negative_ratio` the
+    share of Negative samples the reserve itself should hold.
+    """
 
     __test__ = False  # not a pytest test class, despite the name
 
     fraction: float = DEFAULT_RESERVE_FRACTION
+    negative_ratio: float = DEFAULT_RESERVE_NEGATIVE_RATIO
     reserved: set[str] = field(default_factory=set)
     not_reserved: set[str] = field(default_factory=set)
 
@@ -50,12 +57,14 @@ class Pool:
         lost: set[str],
         checked: dict[str, list[str]] | None = None,
         reserve: TestReserve | None = None,
+        rng: random.Random | None = None,
     ):
         self.folder = folder
         self.labels = labels
         self._annotations = annotations
         self._lost = lost
         self._reserve = reserve or TestReserve()
+        self._rng = rng or random.Random()  # decides the Test reserve; seeded in tests
         # Checked Labels per annotated image; missing means the whole Label set.
         self._checked = {name: list((checked or {}).get(name, labels)) for name in annotations}
 
@@ -64,7 +73,9 @@ class Pool:
         return self.folder / METADATA_FILENAME
 
     @classmethod
-    def open(cls, folder: Path | str, labels: list[str] | None = None) -> Pool:
+    def open(
+        cls, folder: Path | str, labels: list[str] | None = None, rng: random.Random | None = None
+    ) -> Pool:
         folder = Path(folder)
         if labels is not None:
             _check_labels(labels)
@@ -75,9 +86,9 @@ class Pool:
                     f"No {METADATA_FILENAME} in {folder} yet: "
                     "pass the Label set with --labels on the first run"
                 )
-            return cls(folder, list(labels), {}, set())
+            return cls(folder, list(labels), {}, set(), rng=rng)
         stored_labels, annotations, lost, checked, reserve = _parse_metadata(path)
-        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost, checked, reserve)
+        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost, checked, reserve, rng)
 
     @classmethod
     def create(
@@ -87,13 +98,14 @@ class Pool:
         annotations: dict[str, list[Box]],
         checked: dict[str, list[str]] | None = None,
         reserve: TestReserve | None = None,
+        rng: random.Random | None = None,
     ) -> Pool:
         """Write a new Metadata file in `folder` in one go.
 
         `checked` gives Checked Labels per image; an image not in it is checked for all Labels.
         """
         _check_labels(labels)
-        pool = cls(folder, list(labels), dict(annotations), set(), checked, reserve)
+        pool = cls(folder, list(labels), dict(annotations), set(), checked, reserve, rng)
         pool._write()
         return pool
 
@@ -143,8 +155,13 @@ class Pool:
 
     @property
     def reserve_fraction(self) -> float:
-        """The share of newly decided images with Boxes to reserve for Test."""
+        """The share of images with Boxes reserved for Test."""
         return self._reserve.fraction
+
+    @property
+    def reserve_negative_ratio(self) -> float:
+        """The share of Negative samples the Test reserve should hold."""
+        return self._reserve.negative_ratio
 
     def is_reserved(self, name: str) -> bool:
         """Reserved for Test: `name` only ever goes into the test Split."""
@@ -157,21 +174,65 @@ class Pool:
     def reserved(self) -> set[str]:
         return set(self._reserve.reserved)
 
-    def record_decisions(self, reserved: list[str], not_reserved: list[str]) -> None:
-        """Record new Test reserve decisions; an image already decided is refused."""
-        again = sorted(n for n in [*reserved, *not_reserved] if self.is_decided(n))
-        both = sorted(set(reserved) & set(not_reserved))
-        if again or both:
-            raise JdasError(f"Test reserve decisions are made once; already decided: {', '.join(again or both)}")
-        self._reserve.reserved |= set(reserved)
-        self._reserve.not_reserved |= set(not_reserved)
+    def undecided(self) -> list[str]:
+        """Annotated images not decided for the Test reserve yet, such as those of an older Pool."""
+        return sorted(n for n in self._annotations if not self.is_decided(n))
+
+    def decide_undecided(self) -> tuple[int, int]:
+        """Decide every annotated image not decided yet; returns (decided, reserved).
+
+        Images with Boxes go first, so the Negative samples' target counts them.
+        """
+        names = self.undecided()
+        if not names:
+            return 0, 0
+        self._rng.shuffle(names)
+        names.sort(key=lambda n: not self._annotations[n])  # stable: images with Boxes first
+        tally = _ReserveTally(self)
+        for name in names:
+            self._decide(name, tally)
         self._write()
+        return len(names), sum(1 for n in names if self.is_reserved(n))
+
+    def _decide(self, name: str, tally: _ReserveTally) -> None:
+        """Reserve `name` for Test or not, for good (ADR 0008).
+
+        Random with chance `fraction`, but forced so that afterwards the reserve
+        is never 2 or more behind its target nor more than 1 ahead of it, so the
+        counts never drift; a target of 0 reserves nothing. The target for images with Boxes is `fraction` of
+        them; for Negative samples it is `negative_ratio` of the reserve those
+        images are expected to give, and at least 1, so Negative samples
+        annotated before any image with Boxes can still be reserved.
+        """
+        reserve = self._reserve
+        if self._annotations[name]:
+            target = reserve.fraction * (tally.positives + 1)
+            have = tally.reserved_positives
+        else:
+            ratio = reserve.negative_ratio
+            target = ratio / (1 - ratio) * reserve.fraction * tally.positives
+            if ratio > 0:
+                target = max(1.0, target)
+            have = tally.reserved_negatives
+        if target == 0 or have + 1 - target > 1:
+            reserved = False
+        elif have - target <= -2:
+            reserved = True
+        else:
+            reserved = self._rng.random() < reserve.fraction
+        (reserve.reserved if reserved else reserve.not_reserved).add(name)
+        tally.add(bool(self._annotations[name]), reserved)
 
     def save_annotation(self, name: str, boxes: list[Box]) -> None:
-        """Record `name`'s Annotation, checked for the whole Label set; recovers a Lost image."""
+        """Record `name`'s Annotation, checked for the whole Label set; recovers a Lost image.
+
+        The first time, `name` is also decided for the Test reserve; that never changes.
+        """
         self._lost.discard(name)
         self._annotations[name] = list(boxes)
         self._checked[name] = list(self.labels)
+        if not self.is_decided(name):
+            self._decide(name, _ReserveTally(self))
         self._write()
 
     def lose(self, name: str) -> None:
@@ -195,6 +256,7 @@ class Pool:
             "lost": sorted(self._lost),
             "test_reserve": {
                 "fraction": self._reserve.fraction,
+                "negative_ratio": self._reserve.negative_ratio,
                 "reserved": sorted(self._reserve.reserved),
                 "not_reserved": sorted(self._reserve.not_reserved),
             },
@@ -210,6 +272,23 @@ class Pool:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+
+
+class _ReserveTally:
+    """How many decided, annotated images have Boxes or not, and how many of each are reserved."""
+
+    def __init__(self, pool: Pool):
+        self.positives = self.reserved_positives = self.reserved_negatives = 0
+        for name, boxes in pool._annotations.items():
+            if pool.is_decided(name):
+                self.add(bool(boxes), pool.is_reserved(name))
+
+    def add(self, has_boxes: bool, reserved: bool) -> None:
+        if has_boxes:
+            self.positives += 1
+            self.reserved_positives += reserved
+        else:
+            self.reserved_negatives += reserved
 
 
 def _check_labels(labels: list[str]) -> None:
@@ -304,11 +383,13 @@ def _parse_metadata(
 def _parse_reserve(raw: object, damaged) -> TestReserve:
     if raw is None:
         return TestReserve()
-    if not isinstance(raw, dict) or not {"fraction", "reserved", "not_reserved"} <= raw.keys():
-        raise damaged("'test_reserve' must be an object with 'fraction', 'reserved' and 'not_reserved'")
-    fraction = raw["fraction"]
-    if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not 0 <= fraction < 1:
-        raise damaged("the Test reserve 'fraction' must be at least 0 and below 1")
+    keys = {"fraction", "negative_ratio", "reserved", "not_reserved"}
+    if not isinstance(raw, dict) or not keys <= raw.keys():
+        raise damaged(f"'test_reserve' must be an object with {', '.join(sorted(keys))}")
+    for key in ("fraction", "negative_ratio"):
+        value = raw[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 1:
+            raise damaged(f"the Test reserve '{key}' must be at least 0 and below 1")
     lists = {}
     for key in ("reserved", "not_reserved"):
         value = raw[key]
@@ -318,4 +399,4 @@ def _parse_reserve(raw: object, damaged) -> TestReserve:
     both = sorted(lists["reserved"] & lists["not_reserved"])
     if both:
         raise damaged(f"images both reserved and not reserved for Test: {', '.join(both)}")
-    return TestReserve(float(fraction), lists["reserved"], lists["not_reserved"])
+    return TestReserve(float(raw["fraction"]), float(raw["negative_ratio"]), lists["reserved"], lists["not_reserved"])

@@ -1,22 +1,28 @@
 import pytest
 from conftest import make_image
 
-from jdas.pool import Box, JdasError, Pool
+from jdas.pool import Box, JdasError, Pool, TestReserve
 from jdas.structure import plan_training_set
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
 
-def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog")):
-    """A Pool with `positives` images holding one cat Box, and `negatives` Negative samples."""
-    pool = Pool.open(tmp_path, labels=list(labels))
-    for i in range(positives):
-        make_image(tmp_path, f"p{i:03d}.jpg")
-        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
-    for i in range(negatives):
-        make_image(tmp_path, f"n{i:03d}.jpg")
-        pool.save_annotation(f"n{i:03d}.jpg", [])
-    return pool
+def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog"), reserved=None):
+    """A Pool with `positives` images holding one cat Box, and `negatives` Negative samples.
+
+    Every image is decided for the Test reserve. Unless `reserved` names them,
+    every tenth image with Boxes is reserved (p009, p019, ...), plus one Negative
+    sample per nine of those (n000, ...): the share annotate aims for.
+    """
+    annotations = {f"p{i:03d}.jpg": [CAT] for i in range(positives)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(negatives)}
+    for name in annotations:
+        make_image(tmp_path, name)
+    if reserved is None:
+        reserved = [f"p{i:03d}.jpg" for i in range(9, positives, 10)]
+        reserved += [f"n{i:03d}.jpg" for i in range(min(negatives, round(len(reserved) / 9)))]
+    reserve = TestReserve(reserved=set(reserved), not_reserved=set(annotations) - set(reserved))
+    return Pool.create(tmp_path, list(labels), annotations, reserve=reserve)
 
 
 def all_names(plan):
@@ -34,23 +40,6 @@ def test_images_are_divided_by_the_split_fractions(tmp_path):
     assert all_names(plan) == [f"p{i:03d}.jpg" for i in range(10)]
 
 
-def record(pool, plan):
-    """What `jdas structure` does once the Training set is written."""
-    pool.record_decisions(plan.new_reserved, plan.new_not_reserved)
-
-
-def test_a_tenth_of_the_images_with_boxes_is_reserved_with_the_negative_ratio(tmp_path):
-    pool = pool_with(tmp_path, positives=100, negatives=50)
-
-    plan = plan_training_set(pool, negatives=0.2, seed=1)
-
-    test = plan.splits["test"]
-    assert len([n for n in test if n.startswith("p")]) == 10
-    assert len([n for n in test if n.startswith("n")]) == 2  # 2 of 12 is about 0.2
-    assert sorted(plan.new_reserved) == test
-    assert sorted(plan.new_reserved + plan.new_not_reserved) == sorted(pool.images())
-
-
 def test_planning_changes_nothing_in_the_pool(tmp_path):
     pool = pool_with(tmp_path, positives=30)
     before = (tmp_path / "jdas_metadata.json").read_text()
@@ -58,34 +47,34 @@ def test_planning_changes_nothing_in_the_pool(tmp_path):
     plan_training_set(pool, seed=1)
 
     assert (tmp_path / "jdas_metadata.json").read_text() == before
-    assert not any(pool.is_decided(n) for n in pool.images())
 
 
-def test_decided_images_keep_their_split_after_the_pool_grows(tmp_path):
-    pool = pool_with(tmp_path, positives=50, negatives=10)
-    first = plan_training_set(pool, seed=1)
-    record(pool, first)
-    for i in range(50, 100):
-        make_image(tmp_path, f"p{i:03d}.jpg")
-        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
+def test_the_test_split_is_exactly_the_usable_images_reserved_for_test(tmp_path):
+    pool = pool_with(tmp_path, positives=20, negatives=5, reserved=["p003.jpg", "p004.jpg", "n001.jpg", "gone.jpg"])
 
-    second = plan_training_set(pool, seed=2)
+    plan = plan_training_set(pool, negatives=0.0, seed=1)
 
-    assert set(first.splits["test"]) <= set(second.splits["test"])
-    assert not set(first.new_not_reserved) & set(second.splits["test"])
-    assert len([n for n in second.splits["test"] if n.startswith("p")]) == 10
-    assert all(n >= "p050" for n in second.new_reserved + second.new_not_reserved)
+    assert plan.splits["test"] == ["n001.jpg", "p003.jpg", "p004.jpg"]  # never trimmed, even at --negatives 0
+    assert not set(plan.splits["test"]) & set(plan.splits["train"] + plan.splits["val"])
 
 
-def test_a_pool_that_grows_a_few_images_at_a_time_still_reaches_the_fraction(tmp_path):
-    pool = pool_with(tmp_path, positives=0)
-    for i in range(30):
-        make_image(tmp_path, f"p{i:03d}.jpg")
-        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
-        if i % 3 == 2:  # a Training set after every third image
-            record(pool, plan_training_set(pool, val=0.0, negatives=0.0, seed=i))
+def test_annotated_images_not_yet_decided_are_refused_with_a_pointer_to_annotate(tmp_path):
+    pool = pool_with(tmp_path, positives=20, negatives=2)
+    reserved = pool.reserved()
+    annotations = {n: pool.annotation(n) for n in pool.images()}
+    undecided = TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved - {"n000.jpg", "n001.jpg"})
+    Pool.create(tmp_path, pool.labels, annotations, reserve=undecided)  # as an older or merged Pool
 
-    assert len(pool.reserved()) == 3
+    with pytest.raises(JdasError, match=r"2 annotated images are not decided.*jdas annotate"):
+        plan_training_set(Pool.open(tmp_path), seed=1)
+
+
+def test_a_test_reserve_short_of_negative_samples_is_warned_about(tmp_path):
+    pool = pool_with(tmp_path, positives=300, negatives=30, reserved=[f"p{i:03d}.jpg" for i in range(30)])
+
+    plan = plan_training_set(pool, seed=1)
+
+    assert any("Test reserve has 0% Negative samples, below its 10%" in w for w in plan.warnings)
 
 
 def test_count_never_shrinks_the_test_split(tmp_path):
@@ -96,24 +85,20 @@ def test_count_never_shrinks_the_test_split(tmp_path):
 
     assert small.splits["test"] == full.splits["test"]
     assert len(small.splits["train"]) + len(small.splits["val"]) == 20
-    assert sorted(small.new_reserved) == sorted(full.new_reserved)  # every image is still decided
 
 
 def test_a_lost_image_reserved_for_test_leaves_the_test_split_but_stays_reserved(tmp_path):
     pool = pool_with(tmp_path, positives=30)
-    record(pool, plan_training_set(pool, seed=1))
-    gone = sorted(pool.reserved())[0]
-    pool.lose(gone)
+    pool.lose("p009.jpg")
 
     plan = plan_training_set(pool, seed=2)
 
-    assert gone not in all_names(plan)
-    assert pool.is_reserved(gone)
-    assert plan.new_reserved == []  # the reserve is not topped up for it
+    assert "p009.jpg" not in all_names(plan)
+    assert plan.splits["test"] == ["p019.jpg", "p029.jpg"]
 
 
 def test_nothing_reserved_yet_gives_an_empty_test_split_with_a_warning(tmp_path):
-    pool = pool_with(tmp_path, positives=4)
+    pool = pool_with(tmp_path, positives=4)  # too few: nothing reserved
 
     plan = plan_training_set(pool, val=0.25, negatives=0.0, seed=1)
 

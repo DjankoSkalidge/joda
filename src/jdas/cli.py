@@ -46,8 +46,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="draw labelled boxes on a folder's images",
         description=(
             "Show each Unannotated image in FOLDER and record its Boxes in "
-            "jdas_metadata.json. Images with an EXIF rotation tag are rewritten "
-            "upright when saved or lost."
+            "jdas_metadata.json. The first time an image is saved, it is also reserved for "
+            "Test or not, for good (about 1 in 10); annotated images an older Pool has not "
+            "decided yet are decided when annotate starts. Images with an EXIF rotation tag "
+            "are rewritten upright when saved or lost."
         ),
     )
     annotate.add_argument("folder", type=Path)
@@ -69,9 +71,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="turn an annotated folder into a Training set split into train/val/test",
         description=(
             "Copy FOLDER's annotated images into a Training set divided into Splits. "
-            "The test Split is the Pool's Test reserve: the first time an image is used, it is "
-            "reserved for Test or not, for good (about 1 in 10 images with Boxes is), so every "
-            "Training run is tested on the same images."
+            "The test Split is the Pool's Test reserve, decided by annotate (about 1 in 10 "
+            "images with Boxes is reserved for Test, for good), so every Training run is tested "
+            "on the same images."
         ),
     )
     structure.add_argument("folder", type=Path, help="the annotated Pool")
@@ -298,6 +300,10 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None])
             file=sys.stderr,
         )
 
+    decided, reserved = pool.decide_undecided()
+    if decided:
+        print(f"Decided {decided} annotated images for the Test reserve, {reserved} of them reserved for Test")
+
     queue = pool.queue(redo=args.redo)
     if not queue:
         print("Nothing to annotate: every image is annotated for every Label, or Lost.")
@@ -399,12 +405,8 @@ def _structure(args: argparse.Namespace) -> int:
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
     write_yolo(plan, output)
-    plan.pool.record_decisions(plan.new_reserved, plan.new_not_reserved)
 
     print(_summary_table(plan))
-    decided = len(plan.new_reserved) + len(plan.new_not_reserved)
-    if decided:
-        print(f"Newly decided: {decided} images, {len(plan.new_reserved)} of them reserved for Test")
     for gap in plan.label_gaps():
         print(f"jdas: warning: {gap}", file=sys.stderr)
     print(f"Training set written to {output} (seed {plan.seed})")

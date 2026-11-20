@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 
 from jdas.merge import merge_pools
-from jdas.pool import Box, JdasError, Pool
+from jdas.pool import Box, JdasError, Pool, TestReserve
 
 _distinct = itertools.count(1)  # every made image gets unique pixels
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
@@ -286,11 +286,18 @@ def test_identical_picture_keeps_the_copy_checked_for_more_labels(tmp_path):
     assert report.warnings == []
 
 
+def set_reserve(folder, reserved, not_reserved):
+    """Rewrite a Pool's Metadata file with exactly these Test reserve decisions."""
+    pool = Pool.open(folder)
+    annotations = {n: pool.annotation(n) for n in pool.images() if pool.annotation(n) is not None}
+    Pool.create(folder, pool.labels, annotations, reserve=TestReserve(reserved=reserved, not_reserved=not_reserved))
+
+
 def test_test_reserve_decisions_are_carried_over_under_the_new_names(tmp_path):
     a = pool_folder(tmp_path / "a", {"0001.jpg": [CAT], "0002.jpg": [], "0003.jpg": [DOG]})
-    Pool.open(a).record_decisions(reserved=["0001.jpg"], not_reserved=["0002.jpg"])
+    set_reserve(a, reserved={"0001.jpg"}, not_reserved={"0002.jpg"})
     b = pool_folder(tmp_path / "b", {"0001.jpg": [DOG]})
-    Pool.open(b).record_decisions(reserved=["0001.jpg"], not_reserved=[])
+    set_reserve(b, reserved={"0001.jpg"}, not_reserved=set())
 
     merge_pools([a, b], tmp_path / "merged")
 
@@ -304,8 +311,8 @@ def test_an_identical_picture_reserved_in_either_input_stays_reserved(tmp_path):
     a = pool_folder(tmp_path / "a", {"0001.jpg": [CAT]})
     b = pool_folder(tmp_path / "b", {})
     same_picture(a, "0001.jpg", b, "0001.jpg", [CAT])
-    Pool.open(a).record_decisions(reserved=[], not_reserved=["0001.jpg"])
-    Pool.open(b).record_decisions(reserved=["0001.jpg"], not_reserved=[])
+    set_reserve(a, reserved=set(), not_reserved={"0001.jpg"})
+    set_reserve(b, reserved={"0001.jpg"}, not_reserved=set())
 
     merge_pools([a, b], tmp_path / "merged")
 

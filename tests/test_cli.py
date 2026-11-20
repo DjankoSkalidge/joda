@@ -1,3 +1,4 @@
+import json
 
 from conftest import make_image
 
@@ -96,3 +97,24 @@ def test_missing_images_are_warned_about_but_annotation_continues(tmp_path, caps
     assert code == 0
     assert session.image_name == "b.jpg"
     assert "a.jpg" in capsys.readouterr().err
+
+
+def test_annotate_first_decides_annotated_images_of_an_older_pool_for_the_test_reserve(tmp_path, capsys):
+    annotated = {f"{i:03d}.jpg": {"checked": ["cat"], "boxes": []} for i in range(20)}
+    for name in annotated:
+        make_image(tmp_path, name)
+    (tmp_path / "jdas_metadata.json").write_text(
+        json.dumps({"version": 1, "labels": ["cat"], "annotations": annotated, "lost": []})
+    )
+
+    code, session = run(["annotate", str(tmp_path)])
+
+    assert code == 0
+    assert session is None  # nothing left to annotate, so no window
+    assert Pool.open(tmp_path).undecided() == []
+    out = capsys.readouterr().out
+    assert "Decided 20 annotated images for the Test reserve" in out
+    assert "nothing to annotate" in out.lower()
+
+    run(["annotate", str(tmp_path)])
+    assert "Decided" not in capsys.readouterr().out  # only once

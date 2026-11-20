@@ -3,7 +3,7 @@ import json
 import pytest
 from conftest import make_image
 
-from jdas.pool import Box, JdasError, Pool
+from jdas.pool import Box, JdasError, Pool, TestReserve
 from jdas.structure import plan_training_set, write_yolo
 
 
@@ -11,15 +11,20 @@ from jdas.structure import plan_training_set, write_yolo
 def plan(tmp_path):
     folder = tmp_path / "images"
     folder.mkdir()
-    pool = Pool.open(folder, labels=["cat", "dog"])
-    make_image(folder, "a.jpg")
-    pool.save_annotation("a.jpg", [Box("dog", 0.5, 0.25, 0.2, 0.1), Box("cat", 0.1, 0.9, 0.05, 0.05)])
-    make_image(folder, "b.png")
-    pool.save_annotation("b.png", [])
-    for i in range(8):
-        make_image(folder, f"c{i}.jpg")
-        pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
+    annotations = {"a.jpg": [Box("dog", 0.5, 0.25, 0.2, 0.1), Box("cat", 0.1, 0.9, 0.05, 0.05)], "b.png": []}
+    annotations |= {f"c{i}.jpg": [Box("cat", 0.5, 0.5, 0.5, 0.5)] for i in range(8)}
+    for name in annotations:
+        make_image(folder, name)
+    reserve = TestReserve(reserved={"c7.jpg"}, not_reserved=set(annotations) - {"c7.jpg"})
+    pool = Pool.create(folder, ["cat", "dog"], annotations, reserve=reserve)
     return plan_training_set(pool, val=0.2, seed=7)  # default ratio: one negative, kept
+
+
+def pool_with_nothing_reserved(folder, count):
+    annotations = {f"c{i}.jpg": [Box("cat", 0.5, 0.5, 0.5, 0.5)] for i in range(count)}
+    for name in annotations:
+        make_image(folder, name)
+    return Pool.create(folder, ["cat"], annotations, reserve=TestReserve(not_reserved=set(annotations)))
 
 
 def split_of(plan, name):
@@ -77,10 +82,7 @@ def test_data_yaml_names_every_label_in_stored_order_and_no_path(plan, tmp_path)
 def test_data_yaml_lists_test_only_when_the_test_split_has_images(tmp_path):
     folder = tmp_path / "images"
     folder.mkdir()
-    pool = Pool.open(folder, labels=["cat"])
-    for i in range(4):  # too few for anything to be reserved for Test
-        make_image(folder, f"c{i}.jpg")
-        pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
+    pool = pool_with_nothing_reserved(folder, 4)
     out = tmp_path / "training_set"
 
     write_yolo(plan_training_set(pool, val=0.25, negatives=0.0, seed=1), out)
@@ -96,7 +98,8 @@ def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
     record = json.loads((out / "jdas_structure.json").read_text())
     assert record["seed"] == 7
     assert record["options"] == {
-        "val": 0.2, "negatives": 0.1, "count": None, "reserve_fraction": 0.1, "format": "yolo",
+        "val": 0.2, "negatives": 0.1, "count": None, "reserve_fraction": 0.1, "reserve_negative_ratio": 0.1,
+        "format": "yolo",
     }
     assert record["source"] == str((tmp_path / "images").resolve())
     assert record["counts"] == {split: len(names) for split, names in plan.splits.items()}
@@ -126,7 +129,6 @@ def test_existing_empty_output_folder_is_used(plan, tmp_path):
 def test_the_test_split_fingerprint_changes_only_with_the_test_split(plan, tmp_path):
     write_yolo(plan, tmp_path / "one")
     pool = plan.pool
-    pool.record_decisions(plan.new_reserved, plan.new_not_reserved)
     write_yolo(plan_training_set(pool, val=0.5, seed=99), tmp_path / "other_train_and_val")
     reserved = plan.splits["test"][0]
     pool.save_annotation(reserved, [Box("dog", 0.4, 0.4, 0.1, 0.1)])
@@ -143,10 +145,7 @@ def test_the_test_split_fingerprint_changes_only_with_the_test_split(plan, tmp_p
 def test_without_a_test_split_there_is_no_fingerprint(tmp_path):
     folder = tmp_path / "images"
     folder.mkdir()
-    pool = Pool.open(folder, labels=["cat"])
-    for i in range(4):
-        make_image(folder, f"c{i}.jpg")
-        pool.save_annotation(f"c{i}.jpg", [Box("cat", 0.5, 0.5, 0.5, 0.5)])
+    pool = pool_with_nothing_reserved(folder, 4)
 
     write_yolo(plan_training_set(pool, val=0.25, negatives=0.0, seed=1), tmp_path / "out")
 

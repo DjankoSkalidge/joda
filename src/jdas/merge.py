@@ -97,7 +97,7 @@ def merge_pools(inputs: list[Path], output: Path) -> MergeReport:
     checked: dict[str, list[str]] = {}
     sources: dict[str, str] = {}
     # Reserved for Test in any input wins, so a test image never leaks into train (ADR 0008).
-    reserve = TestReserve(fraction=pools[0].reserve_fraction)
+    reserve = TestReserve(fraction=pools[0].reserve_fraction, negative_ratio=pools[0].reserve_negative_ratio)
     for number, (copy, chosen, picture) in enumerate(kept, start=1):
         new_name = f"{number:0{width}d}{Path(copy.name).suffix}"
         shutil.copy2(pools[copy.input].folder / copy.name, output / new_name)

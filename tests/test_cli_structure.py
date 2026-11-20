@@ -4,21 +4,21 @@ import pytest
 from conftest import make_image
 
 from jdas.cli import main
-from jdas.pool import Box, Pool
+from jdas.pool import Box, Pool, TestReserve
 
 
 @pytest.fixture
 def folder(tmp_path):
-    """90 images with one cat Box each and 10 Negative samples."""
+    """90 images with one cat Box each and 10 Negative samples; 9 and 1 of them reserved for Test."""
     folder = tmp_path / "images"
     folder.mkdir()
-    pool = Pool.open(folder, labels=["cat", "dog"])
-    for i in range(90):
-        make_image(folder, f"p{i:03d}.jpg")
-        pool.save_annotation(f"p{i:03d}.jpg", [Box("cat", 0.5, 0.5, 0.2, 0.2)])
-    for i in range(10):
-        make_image(folder, f"n{i:03d}.jpg")
-        pool.save_annotation(f"n{i:03d}.jpg", [])
+    annotations = {f"p{i:03d}.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)] for i in range(90)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(10)}
+    for name in annotations:
+        make_image(folder, name)
+    reserved = {f"p{i:03d}.jpg" for i in range(9, 90, 10)} | {"n000.jpg"}
+    Pool.create(folder, ["cat", "dog"], annotations,
+                reserve=TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved))
     return folder
 
 
@@ -42,28 +42,20 @@ def test_structure_writes_to_an_explicit_output_folder_with_the_given_options(fo
     assert code == 0
     record = json.loads((out / "jdas_structure.json").read_text())
     assert record["options"] == {
-        "val": 0.1, "negatives": 0.0, "count": None, "reserve_fraction": 0.1, "format": "yolo",
+        "val": 0.1, "negatives": 0.0, "count": None, "reserve_fraction": 0.1, "reserve_negative_ratio": 0.1,
+        "format": "yolo",
     }
-    assert sum(record["counts"].values()) == 90
+    assert sum(record["counts"].values()) == 91  # the reserved Negative sample is never left out
 
 
-def test_structure_records_the_test_reserve_decisions_in_the_pool(folder, capsys):
+def test_structure_copies_the_test_reserve_and_leaves_the_pool_alone(folder):
+    before = (folder / "jdas_metadata.json").read_text()
+
     assert main(["structure", str(folder), "--seed", "1"]) == 0
 
-    pool = Pool.open(folder)
-    assert all(pool.is_decided(n) for n in pool.images())
+    assert (folder / "jdas_metadata.json").read_text() == before
     test_images = sorted(p.name for p in (folder.parent / "training_set" / "images" / "test").iterdir())
-    assert test_images == sorted(pool.reserved())
-    assert "Newly decided: 100 images, 10 of them reserved for Test" in capsys.readouterr().out
-
-
-def test_a_refused_structure_records_no_decisions(folder, tmp_path):
-    out = tmp_path / "busy"
-    out.mkdir()
-    (out / "x").write_text("x")
-
-    assert main(["structure", str(folder), str(out)]) == 1
-    assert not any(Pool.open(folder).is_decided(n) for n in Pool.open(folder).images())
+    assert test_images == sorted(Pool.open(folder).reserved())
 
 
 def test_test_option_is_gone(folder):
@@ -81,7 +73,7 @@ def test_summary_table_shows_images_negatives_and_boxes_per_label(folder, tmp_pa
     assert rows["Split"][-2:] == ["cat", "dog"]
     assert rows["train"][1:4] == ["65", "0", "(0%)"]
     assert rows["val"][1:4] == ["16", "0", "(0%)"]
-    assert rows["test"][1:4] == ["9", "0", "(0%)"]
+    assert rows["test"][1:4] == ["10", "1", "(10%)"]
     assert rows["train"][-2:] == ["65", "0"]  # one cat Box per image, no dogs
 
 

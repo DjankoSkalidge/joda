@@ -1,9 +1,10 @@
 import json
+import random
 
 import pytest
 from conftest import make_image
 
-from jdas.pool import Box, JdasError, Pool
+from jdas.pool import Box, JdasError, Pool, TestReserve
 
 
 def test_queue_lists_top_level_images_sorted_by_filename(tmp_path):
@@ -126,6 +127,7 @@ def test_duplicate_or_blank_labels_are_rejected(tmp_path):
 
 
 V2 = '{"version": 2, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": %s}'
+R = '"fraction": 0.1, "negative_ratio": 0.1'
 
 
 @pytest.mark.parametrize(
@@ -140,14 +142,17 @@ V2 = '{"version": 2, "labels": ["cat"], "annotations": {}, "lost": [], "test_res
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": ["a.jpg"]}',
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "lost": []}',
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "lost": []}',
-        V2 % '{"fraction": 0.1, "reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}',
-        V2 % '{"fraction": 0.1, "reserved": "a.jpg", "not_reserved": []}',
-        V2 % '{"fraction": 1.0, "reserved": [], "not_reserved": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": {"fraction": 0.1, "reserved": [], "not_reserved": []}}',
+        V2 % ('{' + R + ', "reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}'),
+        V2 % ('{' + R + ', "reserved": "a.jpg", "not_reserved": []}'),
+        V2 % '{"fraction": 1.0, "negative_ratio": 0.1, "reserved": [], "not_reserved": []}',
+        V2 % '{"fraction": 0.1, "negative_ratio": -0.5, "reserved": [], "not_reserved": []}',
+        V2 % '{"fraction": 0.1, "reserved": [], "not_reserved": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": {' + R + ', "reserved": [], "not_reserved": []}}',
     ],
     ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
          "unknown-label", "annotated-and-lost", "old-layout", "unknown-checked-label",
-         "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "reserve-in-version-1"],
+         "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "negative-ratio-below-zero",
+         "no-negative-ratio", "reserve-in-version-1"],
 )
 def test_damaged_metadata_is_refused_and_left_untouched(tmp_path, content):
     path = tmp_path / "jdas_metadata.json"
@@ -201,6 +206,8 @@ def test_metadata_file_layout(tmp_path):
     pool.save_annotation("b.jpg", [Box("dog", 0.5, 0.25, 0.2, 0.1)])
     pool.save_annotation("a.jpg", [])
     pool.lose("c.jpg")
+    reserve = json.loads((tmp_path / "jdas_metadata.json").read_text())["test_reserve"]
+    assert sorted(reserve["reserved"] + reserve["not_reserved"]) == ["a.jpg", "b.jpg"]
 
     assert json.loads((tmp_path / "jdas_metadata.json").read_text()) == {
         "version": 2,
@@ -213,7 +220,7 @@ def test_metadata_file_layout(tmp_path):
             },
         },
         "lost": ["c.jpg"],
-        "test_reserve": {"fraction": 0.1, "reserved": [], "not_reserved": []},
+        "test_reserve": {"fraction": 0.1, "negative_ratio": 0.1, **{k: reserve[k] for k in ("reserved", "not_reserved")}},
     }
 
 
@@ -270,55 +277,97 @@ def test_saving_an_incomplete_image_completes_it(tmp_path):
 
 def test_metadata_of_version_1_has_no_test_reserve_decisions_and_is_rewritten_as_version_2(tmp_path):
     make_image(tmp_path, "a.jpg")
-    make_image(tmp_path, "b.jpg")
     (tmp_path / "jdas_metadata.json").write_text(
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": []}'
     )
 
     pool = Pool.open(tmp_path)
-    assert not pool.is_decided("a.jpg")
-    assert pool.reserve_fraction == 0.1
-    pool.save_annotation("b.jpg", [])
+    assert pool.undecided() == ["a.jpg"]
+    assert (pool.reserve_fraction, pool.reserve_negative_ratio) == (0.1, 0.1)
+    assert pool.decide_undecided()[0] == 1
 
     data = json.loads((tmp_path / "jdas_metadata.json").read_text())
     assert data["version"] == 2
-    assert data["test_reserve"] == {"fraction": 0.1, "reserved": [], "not_reserved": []}
+    assert Pool.open(tmp_path).undecided() == []
 
 
-def test_test_reserve_decisions_survive_reopen(tmp_path):
-    for name in ["a.jpg", "b.jpg", "c.jpg"]:
-        make_image(tmp_path, name)
-    pool = Pool.open(tmp_path, labels=["cat"])
-    for name in ["a.jpg", "b.jpg", "c.jpg"]:
-        pool.save_annotation(name, [])
-
-    pool.record_decisions(reserved=["b.jpg"], not_reserved=["c.jpg", "a.jpg"])
-
-    reopened = Pool.open(tmp_path)
-    assert reopened.is_reserved("b.jpg") and reopened.is_decided("b.jpg")
-    assert not reopened.is_reserved("a.jpg") and reopened.is_decided("a.jpg")
-    data = json.loads((tmp_path / "jdas_metadata.json").read_text())
-    assert data["test_reserve"] == {"fraction": 0.1, "reserved": ["b.jpg"], "not_reserved": ["a.jpg", "c.jpg"]}
+def annotated_pool(tmp_path, positives, negatives, seed=1, **reserve):
+    """A Pool whose annotated images are all still undecided, with a seeded decider."""
+    annotations = {f"p{i:03d}.jpg": [CAT] for i in range(positives)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(negatives)}
+    return Pool.create(tmp_path, ["cat"], annotations, reserve=TestReserve(**reserve), rng=random.Random(seed))
 
 
-def test_a_decision_is_never_changed(tmp_path):
+CAT = Box("cat", 0.5, 0.5, 0.1, 0.1)
+
+
+def test_the_first_save_decides_an_image_and_later_changes_never_do(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.open(tmp_path, labels=["cat"])
+
     pool.save_annotation("a.jpg", [])
-    pool.record_decisions(reserved=["a.jpg"], not_reserved=[])
+    assert Pool.open(tmp_path).is_decided("a.jpg")
+    reserved = pool.is_reserved("a.jpg")
 
-    with pytest.raises(JdasError, match="a.jpg"):
-        pool.record_decisions(reserved=[], not_reserved=["a.jpg"])
-    assert Pool.open(tmp_path).is_reserved("a.jpg")
+    for change in (lambda: pool.save_annotation("a.jpg", [CAT]), lambda: pool.lose("a.jpg"),
+                   lambda: pool.save_annotation("a.jpg", [])):
+        change()
+        assert Pool.open(tmp_path).is_reserved("a.jpg") == reserved
+        assert Pool.open(tmp_path).is_decided("a.jpg")
 
 
-def test_lost_and_reannotated_images_stay_reserved_for_test(tmp_path):
+def test_an_image_lost_without_being_annotated_is_never_decided(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.open(tmp_path, labels=["cat"])
-    pool.save_annotation("a.jpg", [])
-    pool.record_decisions(reserved=["a.jpg"], not_reserved=[])
+
+    pool.lose("a.jpg")
+
+    assert not Pool.open(tmp_path).is_decided("a.jpg")
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_about_a_tenth_of_the_images_with_boxes_is_reserved_with_a_tenth_negative_samples(tmp_path, seed):
+    pool = annotated_pool(tmp_path, positives=300, negatives=50, seed=seed)
+
+    decided, reserved = pool.decide_undecided()
+
+    assert decided == 350
+    with_boxes = len([n for n in pool.reserved() if n.startswith("p")])
+    negatives = len([n for n in pool.reserved() if n.startswith("n")])
+    assert 28 < with_boxes <= 31  # within 2 behind and 1 ahead of 30
+    assert 1 < negatives <= 5  # about a ninth of the images with Boxes: 1 in 10 of the reserve
+    assert reserved == with_boxes + negatives
+
+
+def test_the_reserve_follows_its_target_one_save_at_a_time(tmp_path):
+    pool = Pool.open(tmp_path, labels=["cat"], rng=random.Random(3))
+    for i in range(100):
+        make_image(tmp_path, f"p{i:03d}.jpg")
+        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
+        assert -2 < len(pool.reserved()) - 0.1 * (i + 1) <= 1
+
+
+def test_negative_samples_annotated_before_any_image_with_boxes_can_still_be_reserved(tmp_path):
+    for seed in range(5):
+        (tmp_path / str(seed)).mkdir()
+        pool = annotated_pool(tmp_path / str(seed), positives=0, negatives=50, seed=seed)
+        pool.decide_undecided()
+        assert len(pool.reserved()) in (1, 2), seed  # the target is at least 1
+
+
+def test_no_negative_samples_are_reserved_at_a_zero_negative_ratio(tmp_path):
+    pool = annotated_pool(tmp_path, positives=100, negatives=100, negative_ratio=0.0)
+
+    pool.decide_undecided()
+
+    assert not any(n.startswith("n") for n in pool.reserved())
+
+
+def test_a_lost_image_reserved_for_test_stays_reserved(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    pool = Pool.create(tmp_path, ["cat"], {"a.jpg": [CAT]}, reserve=TestReserve(reserved={"a.jpg"}))
 
     pool.lose("a.jpg")
     assert Pool.open(tmp_path).is_reserved("a.jpg")
-    pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
+    pool.save_annotation("a.jpg", [])
     assert Pool.open(tmp_path).is_reserved("a.jpg")

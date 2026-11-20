@@ -17,19 +17,12 @@ DEFAULT_NEGATIVE_RATIO = 0.1
 
 @dataclass
 class Plan:
-    """Which annotated image goes into which Split; nothing is written yet.
-
-    `new_reserved` and `new_not_reserved` are the Test reserve decisions this
-    plan made (ADR 0008); they are recorded in the Pool only once the Training
-    set is written.
-    """
+    """Which annotated image goes into which Split; nothing is written yet."""
 
     pool: Pool
     splits: dict[str, list[str]]
     seed: int
-    options: dict[str, float]  # val, the Negative ratio actually used, the reserve fraction
-    new_reserved: list[str] = field(default_factory=list)
-    new_not_reserved: list[str] = field(default_factory=list)
+    options: dict[str, float]  # val, the Negative ratio actually used, the Test reserve's settings
     warnings: list[str] = field(default_factory=list)
 
     def boxes(self, name: str) -> list[Box]:
@@ -53,7 +46,11 @@ def plan_training_set(
     seed: int | None = None,
     count: int | None = None,
 ) -> Plan:
-    """Divide the usable images: test is the Test reserve, the rest go to train and val."""
+    """Divide the usable images: test is the Test reserve, the rest go to train and val.
+
+    Only reads the Pool: annotate decides the Test reserve (ADR 0008), so every
+    usable image must be decided already.
+    """
     if count is not None and count < 1:
         raise JdasError(f"--count must be at least 1, got {count}")
     if not 0.0 <= val < 1.0:
@@ -68,9 +65,15 @@ def plan_training_set(
 
     warnings: list[str] = []
     names = _usable_images(pool, warnings)
+    undecided = [n for n in names if not pool.is_decided(n)]
+    if undecided:
+        raise JdasError(
+            f"{len(undecided)} annotated images are not decided for the Test reserve yet; "
+            f"run 'jdas annotate {pool.folder}' once to decide them"
+        )
     negative = {n for n in names if not pool.annotation(n)}
-    new_reserved, new_not_reserved = _decide(pool, names, negative, ratio, rng)
-    reserved = {n for n in names if pool.is_reserved(n)} | set(new_reserved)
+    reserved = {n for n in names if pool.is_reserved(n)}
+    _check_reserve_negatives(pool, reserved, negative, warnings)
 
     rest = [n for n in names if n not in reserved]
     rng.shuffle(rest)
@@ -109,41 +112,27 @@ def plan_training_set(
             )
     if not splits["test"]:
         warnings.append("no images are reserved for Test yet, so there is no test Split; annotate more images")
-    options = {"val": val, "negatives": ratio, "count": count, "reserve_fraction": pool.reserve_fraction}
-    return Plan(
-        pool, {s: sorted(v) for s, v in splits.items()}, seed, options,
-        sorted(new_reserved), sorted(new_not_reserved), warnings,
-    )
+    options = {
+        "val": val, "negatives": ratio, "count": count,
+        "reserve_fraction": pool.reserve_fraction, "reserve_negative_ratio": pool.reserve_negative_ratio,
+    }
+    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
 
 
-def _decide(
-    pool: Pool, names: list[str], negative: set[str], ratio: float, rng: random.Random
-) -> tuple[list[str], list[str]]:
-    """Decide the usable images not yet decided for the Test reserve (ADR 0008).
+def _check_reserve_negatives(pool: Pool, reserved: set[str], negative: set[str], warnings: list[str]) -> None:
+    """Warn when the Test reserve holds 2 or more Negative samples fewer than its ratio asks.
 
-    The targets count every usable image, decided or not, so a Pool that grows a
-    few images at a time still reaches the reserve fraction: about `fraction` of
-    the images with Boxes are reserved, plus Negative samples to keep the
-    reserve's Negative ratio.
+    That happens when many Negative samples were annotated before the images
+    with Boxes: they were decided while the reserve still needed few of them.
     """
-    undecided = [n for n in names if not pool.is_decided(n)]
-    rng.shuffle(undecided)
-    new_positives = [n for n in undecided if n not in negative]
-    new_negatives = [n for n in undecided if n in negative]
-
-    positives = [n for n in names if n not in negative]
-    reserved_positives = sum(1 for n in positives if pool.is_reserved(n))
-    reserved_negatives = sum(1 for n in negative if pool.is_reserved(n))
-
-    wanted = round(pool.reserve_fraction * len(positives)) - reserved_positives
-    take_positives = new_positives[: max(0, wanted)]
-    positives_after = reserved_positives + len(take_positives)
-    wanted = round(ratio * positives_after / (1 - ratio)) - reserved_negatives
-    take_negatives = new_negatives[: max(0, wanted)]
-
-    new_reserved = take_positives + take_negatives
-    chosen = set(new_reserved)
-    return new_reserved, [n for n in undecided if n not in chosen]
+    ratio = pool.reserve_negative_ratio
+    negatives = len(reserved & negative)
+    wanted = ratio / (1 - ratio) * (len(reserved) - negatives)
+    if wanted - negatives >= 2:
+        warnings.append(
+            f"the Test reserve has {negatives / len(reserved):.0%} Negative samples, "
+            f"below its {ratio:.0%}; Negative samples annotated from now on fill it up"
+        )
 
 
 def _usable_images(pool: Pool, warnings: list[str]) -> list[str]:
