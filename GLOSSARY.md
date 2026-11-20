@@ -68,6 +68,10 @@ _Avoid_: Dataset, Dataset folder, input folder, image folder
 
 ### Storage
 
+**Project**:
+The folder that holds one Pool together with the Training runs made from it, and the Project's own record. The Pool stays a folder of its own inside it.
+_Avoid_: Workspace, dataset, repo
+
 **Metadata file**:
 The `jdas_metadata.json` file in a Pool's root; the single source of truth for the Label set, every Annotation, and every Lost image.
 _Avoid_: Labels file, annotation file
@@ -83,12 +87,12 @@ The folder the structuring tool produces from a Pool: copies of the annotated im
 _Avoid_: Dataset, structured dataset, output dataset
 
 **Split**:
-One of the named parts of a Training set: **train** (learned from), **val** (scored during training) and the optional **test** (held back for a final check).
+One of the named parts of a Training set: **train** (learned from), **val** (scored during training) and **test** (a copy of the Test reserve, for the final scores).
 _Avoid_: Section, eval, partition, fold
 
-**Source group**:
-Images that are near-duplicates because they come from the same source, such as frames from one video. A Source group is never divided across Splits; an image with no shared source is a Source group of one.
-_Avoid_: Cluster, video group, batch
+**Test reserve**:
+The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not once, and stays that way.
+_Avoid_: Held out, test set, eval set, holdout
 
 **Training run**:
 One training of a model on a Training set, with its own folder holding the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`).

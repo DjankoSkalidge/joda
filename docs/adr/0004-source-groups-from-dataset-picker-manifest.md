@@ -1,5 +1,7 @@
 # Source groups come from the Pool's Manifest
 
+Superseded by ADR 0009: video frames are no longer grouped.
+
 Near-duplicate frames from one video must stay in one Split, or validation scores look better than the model really is (data leakage). When the Pool holds a Manifest (`manifest.txt`, first line starting with `# dataset-picker`), the structuring tool reads it and treats all frames sharing a video source (`path@seconds`, same path) as one Source group. The Manifest is optional: without it, or with a foreign `manifest.txt` (ignored with a warning), every image is its own Source group.
 
 ## Considered Options
