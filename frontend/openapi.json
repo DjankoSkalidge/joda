@@ -258,6 +258,18 @@
             "description": "when training started (ISO 8601)",
             "title": "Date"
           },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when train ended, however it ended; null while running",
+            "title": "Ended"
+          },
           "epochs": {
             "description": "the epochs trained so far, from results.csv",
             "items": {
@@ -265,6 +277,18 @@
             },
             "title": "Epochs",
             "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the run failed, when it did",
+            "title": "Error"
           },
           "family": {
             "anyOf": [
@@ -448,6 +472,8 @@
           "name",
           "state",
           "date",
+          "ended",
+          "error",
           "family",
           "model",
           "note",
@@ -480,6 +506,30 @@
             ],
             "description": "when training started (ISO 8601)",
             "title": "Date"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when train ended, however it ended; null while running",
+            "title": "Ended"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the run failed, when it did",
+            "title": "Error"
           },
           "family": {
             "anyOf": [
@@ -603,6 +653,8 @@
           "name",
           "state",
           "date",
+          "ended",
+          "error",
           "family",
           "model",
           "note",

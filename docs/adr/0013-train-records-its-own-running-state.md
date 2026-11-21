@@ -9,9 +9,11 @@ While a Training run trains, tests and exports, `train` holds an exclusive `floc
 | `jdas_train.lock`, locked | running |
 | `jdas_train.json` with test scores (`metrics.overall`) | finished (also when `stopped_during: "export"`: tested, not exported) |
 | `jdas_train.json` with `interrupted: true` (stopped while training) or `stopped_during: "test"` | stopped |
-| `jdas_train.json` without test scores, not stopped | failed (testing failed) |
-| neither (failed before the first epoch; `jdas_train.log` says why) | failed |
+| `jdas_train.json` without test scores, not stopped | failed; `error` says why |
+| neither (died in its first seconds, while writing its Training set) | failed |
 | `jdas_train.lock`, not locked | crashed (killed, or the machine went down) |
+
+`jdas_train.json` is written as soon as the run's Training set is in place and before training starts, with everything known by then: the command, note, model, Training set, test fingerprint and settings (so the planned epochs). Every step then updates it: `interrupted`, the scores, the ONNX path, `stopped_during`. When `train` ends, however it ends, it records `ended`, and `error` when it failed, so the reason is there for a run started in a terminal too, which has no log. `date` is when training started. The record never says whether the run is still running; only the lock does, so a killed run cannot claim to be running forever.
 
 Only one Training run trains at a time in a Project: `train` refuses while another run in the same runs folder holds its lock.
 
@@ -42,5 +44,6 @@ When its output is not a terminal, `train` writes it, Ultralytics' output includ
 
 - jdas needs `fcntl`, so it runs on Linux and macOS, not Windows.
 - Projects must be on a local disk (or modern NFS): on SMB/CIFS shares `flock` can quietly lock nothing.
-- `jdas_train.json` is still written only once training has produced `best.pt`; a run in progress has a lock file and no record.
+- A record no longer means there is a model: a run that failed before its first epoch has a record with `error` and no `weights/best.pt`.
+- Runs from before this change have no `ended` or `error`, and their `date` is when training ended, not when it started.
 - The `jdas_` prefix tells jdas's files in a run folder apart from Ultralytics' own (`results.csv`, `args.yaml`, `weights/`).

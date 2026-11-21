@@ -673,3 +673,44 @@ def test_run_state_reads_every_ending_from_the_folder(tmp_path):
     assert run_state(folder("odd-metrics", {"metrics": [1]})) is RunState.FAILED
     assert run_state(folder("nothing")) is RunState.FAILED
     assert run_state(folder("crashed", tested, lock="{}")) is RunState.CRASHED
+
+
+# --- the record from the start (ADR 0013) -------------------------------------------------------
+
+
+def test_the_record_is_written_before_training_and_ended_after(tmp_path):
+    folder = training_set(tmp_path / "set")
+    trainer = FakeTrainer()
+    seen = []
+    trainer.during = lambda run_dir: seen.append(json.loads((run_dir / "jdas_train.json").read_text()))
+
+    code, _, _ = run(["yolo", str(folder), "-y", "--note", "night photos"], trainer)
+
+    assert code == 0
+    while_training = seen[0]
+    assert while_training["note"] == "night photos"
+    assert while_training["model"] == "yolo26m.pt"
+    assert while_training["settings"]["epochs"] == SETTINGS["epochs"]
+    assert while_training["date"] and while_training["ended"] is None
+    assert while_training["metrics"] is None and while_training["error"] is None
+    record = record_of(tmp_path)
+    assert record["ended"] >= record["date"]
+    assert record["error"] is None and record["metrics"]
+
+
+@pytest.mark.parametrize("trainer, message", [
+    (FakeTrainer(exit_code=1), "training failed (exit code 1)"),
+    (FakeTrainer(interrupt="before"), "training was stopped before the first epoch finished"),
+], ids=["failed", "stopped-before-an-epoch"])
+def test_a_failed_run_records_why_and_when(tmp_path, trainer, message):
+    from jdas.train import RunState, run_state
+
+    folder = training_set(tmp_path / "set")
+
+    code, _, _ = run(["yolo", str(folder), "-y"], trainer)
+
+    assert code == 1
+    record = record_of(tmp_path)
+    assert record["error"].startswith(message)
+    assert record["ended"]
+    assert run_state(tmp_path / "runs" / "001-yolo26m") is RunState.FAILED

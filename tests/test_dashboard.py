@@ -394,3 +394,19 @@ def test_the_session_says_when_the_server_started(tmp_path):
     session = client(project(tmp_path)).get("/api/session").json()
 
     assert session["started"] and session["jdas_version"]
+
+
+def test_a_running_run_shows_its_record_and_a_failed_one_why(tmp_path):
+    folder = project(tmp_path)
+    running = run_folder(folder, "001-yolo26m", record(metrics=None, onnx=None, ended=None))
+    run_folder(folder, "002-yolo26m", record(metrics=None, onnx=None, ended="2026-11-21T10:05:00",
+                                              error="training failed (exit code 1)"))
+
+    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+        runs = client(folder).get("/api/runs").json()
+
+    assert runs[0]["state"] == "running"
+    assert (runs[0]["model"], runs[0]["note"], runs[0]["ended"]) == ("yolo26m.pt", "first try", None)
+    assert runs[1]["state"] == "failed"
+    assert runs[1]["error"] == "training failed (exit code 1)"
+    assert runs[1]["ended"] == "2026-11-21T10:05:00"

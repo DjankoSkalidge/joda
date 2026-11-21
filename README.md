@@ -243,7 +243,9 @@ Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `resul
 the test results in `test/` (or `val/`), `best.onnx` when exported, `jdas_train.log` when there
 was no terminal, and `jdas_train.json`: the
 command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
-Ultralytics version, scores and ONNX path.
+Ultralytics version, scores and ONNX path. It is written before training starts and updated
+after every step, with when the run started (`date`) and ended (`ended`), and why it failed
+(`error`), when it did.
 
 ## Inspect
 

@@ -465,76 +465,86 @@ def _train_test_export(
     if device == "cpu":
         say("jdas: warning: no NVIDIA GPU found; training on the CPU, which can take many hours")
     counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
-    if stop.requested:
-        raise JdasError("stopped before training started; there is no model")
-    say(f"Training {Path(model).name} on {training_set.root} ({counts} images) "
-        f"on the {'GPU' if device == '0' else 'CPU'}, into {run_dir}")
-
-    interrupted = skip_testing = False
-    try:
-        code = trainer.train(model, training_set.data_yaml, run_dir, device, attach=attach)
-    except KeyboardInterrupt as stopped:
-        interrupted, code = True, None
-        skip_testing = isinstance(stopped, StopWithoutTesting)
-
-    best = run_dir / "weights" / "best.pt"
-    if not best.is_file():
-        if interrupted:
-            raise JdasError("training was stopped before the first epoch finished; there is no model")
-        raise JdasError(f"training failed (exit code {code}); see the output above")
-    if code not in (0, None):
-        raise JdasError(f"training failed (exit code {code}); see the output above. {best} is kept")
-
-    record = _record(family, model, training_set, run_dir, device, command_line, interrupted, note)
-    if not interrupted and stop.requested:  # SIGTERM came as training ended
-        record["stopped_during"] = "test"
+    # Written now, so a run in progress shows what it is; updated after every step (ADR 0013).
+    record = _record(family, model, training_set, device, command_line, note)
     _write_record(run_dir, record)
-    if skip_testing or stop.requested:
-        say("Training was stopped; not tested or exported, as asked.")
-        say(f"Training run: {run_dir}")
-        return Outcome(run_dir, None, None, True)
-    if interrupted:
-        say("Training was stopped.")
-        answer = True if yes else ask(f"Test the best model so far ({best.name})? [Y/n] ")
-        if not answer:
-            if answer is None:
-                say("Not tested: no terminal to ask (pass -y to test and export without asking).")
-            say(f"Training run: {run_dir}")
-            return Outcome(run_dir, None, None, interrupted)
-
-    split = "test" if training_set.has_test else "val"
-    say(f"\nTesting {best} on the {split} Split ...")
     try:
-        evaluation = _evaluation(
-            split,
-            trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr, attach=attach),
-            training_set,
-        )
-    except KeyboardInterrupt:  # Ctrl+C or SIGTERM while testing
-        return _stopped_during("test", run_dir, record, None, say)
-    record["ultralytics_version"] = evaluation.version
-    record["metrics"] = {"split": split, "overall": asdict(evaluation.overall),
-                         "labels": [asdict(s) for s in evaluation.labels]}
-    _write_record(run_dir, record)
-    say("")
-    say(format_evaluation(evaluation, best))
+        if stop.requested:
+            raise JdasError("stopped before training started; there is no model")
+        say(f"Training {Path(model).name} on {training_set.root} ({counts} images) "
+            f"on the {'GPU' if device == '0' else 'CPU'}, into {run_dir}")
 
-    if stop.requested:
-        return _stopped_during("export", run_dir, record, evaluation, say)
-    onnx = None
-    answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
-    if answer:
+        interrupted = skip_testing = False
         try:
-            onnx = Path(trainer.export(best, family.rtdetr, attach=attach)["onnx"])
-        except KeyboardInterrupt:  # Ctrl+C or SIGTERM while exporting
-            return _stopped_during("export", run_dir, record, evaluation, say)
-        record["onnx"] = str(onnx)
+            code = trainer.train(model, training_set.data_yaml, run_dir, device, attach=attach)
+        except KeyboardInterrupt as stopped:
+            interrupted, code = True, None
+            skip_testing = isinstance(stopped, StopWithoutTesting)
+
+        best = run_dir / "weights" / "best.pt"
+        if not best.is_file():
+            if interrupted:
+                raise JdasError("training was stopped before the first epoch finished; there is no model")
+            raise JdasError(f"training failed (exit code {code}); see the output above")
+        if code not in (0, None):
+            raise JdasError(f"training failed (exit code {code}); see the output above. {best} is kept")
+
+        record["interrupted"] = interrupted
+        if not interrupted and stop.requested:  # SIGTERM came as training ended
+            record["stopped_during"] = "test"
         _write_record(run_dir, record)
-        say(f"ONNX model: {onnx}")
-    elif answer is None:
-        say("Not exported: no terminal to ask (pass -y to export without asking).")
-    say(f"Training run: {run_dir}")
-    return Outcome(run_dir, evaluation, onnx, interrupted)
+        if skip_testing or stop.requested:
+            say("Training was stopped; not tested or exported, as asked.")
+            say(f"Training run: {run_dir}")
+            return Outcome(run_dir, None, None, True)
+        if interrupted:
+            say("Training was stopped.")
+            answer = True if yes else ask(f"Test the best model so far ({best.name})? [Y/n] ")
+            if not answer:
+                if answer is None:
+                    say("Not tested: no terminal to ask (pass -y to test and export without asking).")
+                say(f"Training run: {run_dir}")
+                return Outcome(run_dir, None, None, interrupted)
+
+        split = "test" if training_set.has_test else "val"
+        say(f"\nTesting {best} on the {split} Split ...")
+        try:
+            evaluation = _evaluation(
+                split,
+                trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr, attach=attach),
+                training_set,
+            )
+        except KeyboardInterrupt:  # Ctrl+C or SIGTERM while testing
+            return _stopped_during("test", run_dir, record, None, say)
+        record["ultralytics_version"] = evaluation.version
+        record["metrics"] = {"split": split, "overall": asdict(evaluation.overall),
+                             "labels": [asdict(s) for s in evaluation.labels]}
+        _write_record(run_dir, record)
+        say("")
+        say(format_evaluation(evaluation, best))
+
+        if stop.requested:
+            return _stopped_during("export", run_dir, record, evaluation, say)
+        onnx = None
+        answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
+        if answer:
+            try:
+                onnx = Path(trainer.export(best, family.rtdetr, attach=attach)["onnx"])
+            except KeyboardInterrupt:  # Ctrl+C or SIGTERM while exporting
+                return _stopped_during("export", run_dir, record, evaluation, say)
+            record["onnx"] = str(onnx)
+            _write_record(run_dir, record)
+            say(f"ONNX model: {onnx}")
+        elif answer is None:
+            say("Not exported: no terminal to ask (pass -y to export without asking).")
+        say(f"Training run: {run_dir}")
+        return Outcome(run_dir, evaluation, onnx, interrupted)
+    except JdasError as e:
+        record["error"] = str(e)
+        raise
+    finally:
+        record["ended"] = datetime.now().isoformat(timespec="seconds")
+        _write_record(run_dir, record)
 
 
 def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluation | None,
@@ -548,7 +558,8 @@ def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluati
     return Outcome(run_dir, evaluation, None, True)
 
 
-def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted, note) -> dict:
+def _record(family, model, training_set: YoloFolder, device, command_line, note) -> dict:
+    """The run's record as it starts; the steps fill in the rest."""
     pool = seed = fingerprint = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
@@ -559,7 +570,8 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
         except (OSError, ValueError, AttributeError):
             pass
     return {
-        "date": datetime.now().isoformat(timespec="seconds"),
+        "date": datetime.now().isoformat(timespec="seconds"),  # when training started
+        "ended": None,  # when train ended, however it ended
         "command": command_line,
         "note": note,  # why the run was made; no other file knows
         "family": family.name,
@@ -570,11 +582,12 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
         "settings": {**SETTINGS, "device": device},
-        "interrupted": interrupted,  # stopped while training
+        "interrupted": False,  # stopped while training
         "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
         "ultralytics_version": None,
         "metrics": None,
         "onnx": None,
+        "error": None,  # why the run failed, when it did
     }
 
 

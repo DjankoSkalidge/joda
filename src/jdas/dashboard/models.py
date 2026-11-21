@@ -85,6 +85,8 @@ class RunSummary(BaseModel):
     name: str
     state: RunStateName
     date: str | None = Field(description="when training started (ISO 8601)")
+    ended: str | None = Field(description="when train ended, however it ended; null while running")
+    error: str | None = Field(description="why the run failed, when it did")
     family: str | None
     model: str | None
     note: str | None = Field(description="why the run was made (train --note)")

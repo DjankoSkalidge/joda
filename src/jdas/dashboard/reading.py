@@ -171,6 +171,8 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "name": run_dir.name,
         "state": state.value,
         "date": _str(record.get("date")) or (holder.started if holder else None),
+        "ended": _str(record.get("ended")),
+        "error": _str(record.get("error")),
         "family": _str(record.get("family")),
         "model": _str(record.get("model")),
         "note": _str(record.get("note")),
