@@ -16,10 +16,10 @@ Only one Training run trains at a time in a Project: `train` refuses while anoth
 
 ## Stopping from the Dashboard
 
-The Dashboard always starts `train` with `-y`, so no question waits for a terminal, and offers two ways to stop, by signal to the run's process group:
+The Dashboard always starts `train` with `-y`, in a process group of its own, so no question waits for a terminal, and offers two ways to stop:
 
-- **SIGINT, stop and test**: the same path as Ctrl+C in a terminal. Ultralytics saves its weights, and the best model so far is tested and exported.
-- **SIGTERM, stop without testing**: `train` passes SIGINT on to Ultralytics so the weights are still saved, records the run as stopped, and skips testing and exporting. `best.pt` is kept.
+- **SIGINT to the process group, stop and test**: what Ctrl+C sends in a terminal. Ultralytics saves its weights, and the best model so far is tested and exported.
+- **SIGTERM to the `train` process alone, stop without testing**: `train` sends SIGINT to its Ultralytics process (`uvx` hands it on), so the weights are still saved, records the run as stopped, and skips testing and exporting. `best.pt` is kept. Sent to the whole group, SIGTERM would reach Ultralytics too, which would then be killed instead of stopping.
 
 Neither deletes anything; deleting a Training run would be a command of its own.
 

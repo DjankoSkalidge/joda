@@ -6,7 +6,7 @@ from test_yolo_folder import DATA_YAML, training_set
 
 from jdas.cli import main
 from jdas.pool import Box, JdasError, Pool, TestReserve
-from jdas.train import FAMILIES, SETTINGS, resolve_model, train_command
+from jdas.train import FAMILIES, SETTINGS, StopWithoutTesting, resolve_model, train_command
 
 SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
 
@@ -16,24 +16,32 @@ class FakeTrainer:
 
     def __init__(self, gpu=True, interrupt=None, exit_code=0):
         self.gpu = gpu
-        self.interrupt = interrupt  # None, "before" or "after" the first best.pt
+        self.interrupt = interrupt  # None, "before" or "after" the first best.pt, or "term" (SIGTERM) after it
         self.exit_code = exit_code
         self.calls = []
+        self.attached = []  # the Attach each step was given
+        self.during = None  # called while training, with the run folder
 
     def has_gpu(self):
         return self.gpu
 
-    def train(self, model, data, run_dir, device):
+    def train(self, model, data, run_dir, device, attach):
         self.calls.append(("train", model, data, run_dir, device))
+        self.attached.append(attach)
+        if self.during:
+            self.during(run_dir)
         if self.interrupt == "before":
             raise KeyboardInterrupt
         (run_dir / "weights").mkdir(parents=True)
         (run_dir / "weights" / "best.pt").write_bytes(b"weights")
         if self.interrupt == "after":
             raise KeyboardInterrupt
+        if self.interrupt == "term":
+            raise StopWithoutTesting
         return self.exit_code
 
-    def evaluate(self, weights, data, split, run_dir, device, rtdetr):
+    def evaluate(self, weights, data, split, run_dir, device, rtdetr, attach):
+        self.attached.append(attach)
         self.calls.append(("evaluate", weights.name, split, device, rtdetr))
         return {
             "version": "8.4.215",
@@ -41,7 +49,8 @@ class FakeTrainer:
             "labels": [{"label": "dog", "images": 1, "instances": 3, **SCORES}],
         }
 
-    def export(self, weights, rtdetr):
+    def export(self, weights, rtdetr, attach):
+        self.attached.append(attach)
         self.calls.append(("export", weights.name, rtdetr))
         onnx = weights.with_suffix(".onnx")
         onnx.write_bytes(b"onnx")
@@ -428,3 +437,137 @@ def test_a_note_says_why_the_run_was_made(tmp_path):
     second = json.loads((tmp_path / "runs" / "002-yolo26m" / "jdas_train.json").read_text())
     assert first["note"] == "fixed loose Boxes"
     assert second["note"] is None
+
+
+# --- the running state (ADR 0013) ------------------------------------------------------------
+
+
+def test_a_run_holds_its_lock_while_it_trains_and_lets_go_after(tmp_path):
+    from jdas.lock import holder_of
+
+    folder = training_set(tmp_path / "set")
+    trainer = FakeTrainer()
+    seen = []
+    trainer.during = lambda run_dir: seen.append(holder_of(run_dir / "jdas_train.lock"))
+
+    code, _, _ = run(["yolo", str(folder), "-y"], trainer)
+
+    assert code == 0
+    assert seen[0].command == f"jdas train yolo {folder} -y"
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    assert not (run_dir / "jdas_train.lock").exists()
+    # every step's processes keep the lock open, so it lasts until they have ended
+    assert len(trainer.attached) == 3 and all(len(a.pass_fds) == 1 for a in trainer.attached)
+
+
+def test_a_second_run_in_the_same_runs_folder_is_refused_while_one_is_running(tmp_path, capsys):
+    from jdas.lock import hold
+
+    folder = training_set(tmp_path / "set")
+    running = tmp_path / "runs" / "001-yolo26m"
+    running.mkdir(parents=True)
+
+    with hold(running / "jdas_train.lock", "jdas train yolo set", "busy"):
+        code, trainer, _ = run(["yolo", str(folder), "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert "another Training run is running in" in capsys.readouterr().err
+    assert sorted(p.name for p in (tmp_path / "runs").iterdir()) == ["001-yolo26m"]
+
+
+def test_two_runs_starting_at_once_leave_no_empty_folder_behind(tmp_path, monkeypatch, capsys):
+    from jdas import train
+    from jdas.lock import Holder
+
+    folder = training_set(tmp_path / "set")
+    answers = iter([None, Holder(1, "2026-11-21T14:00:00", "jdas train yolo set")])
+    monkeypatch.setattr(train, "running_in", lambda runs, but=None: next(answers))
+
+    code, trainer, _ = run(["yolo", str(folder), "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert list((tmp_path / "runs").iterdir()) == []
+
+
+def test_a_lock_left_behind_by_a_crashed_run_blocks_nothing(tmp_path):
+    folder = training_set(tmp_path / "set")
+    crashed = tmp_path / "runs" / "001-yolo26m"
+    crashed.mkdir(parents=True)
+    (crashed / "jdas_train.lock").write_text('{"pid": 1}\n')
+
+    code, _, _ = run(["yolo", str(folder), "-y"])
+
+    assert code == 0
+    assert (tmp_path / "runs" / "002-yolo26m" / "jdas_train.json").is_file()
+
+
+def test_sigterm_stops_and_skips_testing_and_exporting_even_with_yes(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, questions = run(["yolo", str(folder), "-y"], FakeTrainer(interrupt="term"))
+
+    assert code == 130
+    assert questions == []
+    assert actions(trainer) == ["train"]
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    record = json.loads((run_dir / "jdas_train.json").read_text())
+    assert record["interrupted"] is True and record["metrics"] is None
+    assert (run_dir / "weights" / "best.pt").is_file()
+    assert "not tested or exported, as asked" in capsys.readouterr().err
+
+
+def test_without_a_terminal_the_run_logs_its_output_and_its_error(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["yolo", str(folder), "-y"], FakeTrainer(exit_code=1))
+
+    assert code == 1
+    log = tmp_path / "runs" / "001-yolo26m" / "jdas_train.log"
+    text = log.read_text()
+    assert text.startswith(f"$ jdas train yolo {folder} -y\n")
+    assert "Training yolo26m.pt on" in text
+    assert text.splitlines()[-1].startswith("jdas: error: training failed (exit code 1)")
+    assert trainer.attached[0].output.name == str(log)
+
+
+def test_in_a_terminal_there_is_no_log(tmp_path):
+    from jdas.train import run_training
+
+    folder = training_set(tmp_path / "set")
+
+    outcome = run_training(FAMILIES["yolo"], folder, None, None, None, True, lambda q: None,
+                           FakeTrainer(), "jdas train yolo set -y", say=lambda m: None, log=False)
+
+    assert not (outcome.run_dir / "jdas_train.log").exists()
+
+
+def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
+    import os
+    import signal
+    import sys
+    import threading
+    import time
+
+    from jdas.train import _run
+
+    ready, stopped = tmp_path / "ready", tmp_path / "stopped"
+    child = (
+        "import pathlib, sys, time\n"
+        "pathlib.Path(sys.argv[1]).touch()\n"
+        "try:\n    time.sleep(30)\n"
+        "except KeyboardInterrupt:\n    time.sleep(0.2); pathlib.Path(sys.argv[2]).touch(); sys.exit(130)\n"
+    )
+
+    def terminate_once_ready():
+        while not ready.exists():
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=terminate_once_ready, daemon=True).start()
+    with pytest.raises(StopWithoutTesting):
+        _run([sys.executable, "-c", child, str(ready), str(stopped)], cwd=tmp_path)
+
+    assert stopped.exists()  # it got Ctrl+C, and was waited for until it had finished
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL

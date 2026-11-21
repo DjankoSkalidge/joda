@@ -450,6 +450,7 @@ def _train(
         command_line=command_line,
         plan=_plan_for_training(args),
         note=args.note,
+        log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
     )
     return 130 if outcome.interrupted else 0
 

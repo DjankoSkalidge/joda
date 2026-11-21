@@ -228,10 +228,18 @@ without a label file are trained as Negative samples, with a warning.
 flatters it: val picked the best epoch), and a table shows P, R, mAP50 and mAP50-95 per Label.
 Then `Export best.pt to ONNX? [Y/n]`; `-y` exports without asking, and without a terminal
 nothing is exported. `Ctrl+C` stops training; if an epoch finished, the best model so far can
-still be tested and exported.
+still be tested and exported. `kill PID` (SIGTERM) stops it too, keeping `best.pt` but skipping
+the test and the export.
+
+**One at a time:** while a run trains, tests and exports it holds `jdas_train.lock` in its
+folder, and a second `jdas train` into the same runs folder is refused. Likewise `init`,
+`annotate` and `add-to-pool` refuse a Pool another of them has open (`jdas_pool.lock`). Both
+need Linux or macOS and a local disk. Without a terminal (output to a file or another program),
+`train` writes its output, Ultralytics' included, to `jdas_train.log` in the run's folder.
 
 Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
-the test results in `test/` (or `val/`), `best.onnx` when exported, and `jdas_train.json`: the
+the test results in `test/` (or `val/`), `best.onnx` when exported, `jdas_train.log` when there
+was no terminal, and `jdas_train.json`: the
 command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
 Ultralytics version, scores and ONNX path.
 

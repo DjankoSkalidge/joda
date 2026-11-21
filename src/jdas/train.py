@@ -4,8 +4,12 @@ From a Pool, each Training run gets its own Training set, written inside the
 run's folder with hard links to the Pool's images.
 
 Ultralytics runs as a separate program through `uvx`, so PyTorch never becomes
-a jdas dependency. Training output goes straight to the terminal; the test and
-export steps hand their results back as a JSON file.
+a jdas dependency. Training output goes straight to the terminal, or into the
+run's log when there is none; the test and export steps hand their results back
+as a JSON file.
+
+While a run trains, tests and exports, it holds a lock on `jdas_train.lock` in its
+folder, which tells anyone looking (the Dashboard) that it is running (ADR 0013).
 """
 
 from __future__ import annotations
@@ -13,21 +17,27 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
+from jdas.lock import Holder, hold, holder_of
 from jdas.pool import JdasError
 from jdas.project import RUNS_DIR
 from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
 from jdas.yolo_folder import YoloFolder, check_yolo_folder
 
 RECORD_FILENAME = "jdas_train.json"
+LOCK_FILENAME = "jdas_train.lock"  # locked while the run is running (ADR 0013)
+LOG_FILENAME = "jdas_train.log"  # the run's output, when it has no terminal
 TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folder
 _NUMBERED = re.compile(r"^(\d+)-")
 
@@ -78,18 +88,31 @@ class Evaluation:
     labels: list[Scores]
 
 
+class StopWithoutTesting(KeyboardInterrupt):
+    """SIGTERM: stop training, keep the weights, and skip testing and exporting (ADR 0013)."""
+
+
+@dataclass(frozen=True)
+class Attach:
+    """How the trainer's processes hang on to this one."""
+
+    output: IO[str] | None = None  # where their output goes; None for the terminal
+    pass_fds: tuple[int, ...] = ()  # kept open in them: the run's lock lasts until they end
+
+
 class Trainer(Protocol):
     """The program that does the work; Ultralytics, or a fake in the tests."""
 
     def has_gpu(self) -> bool: ...
 
-    def train(self, model: str, data: Path, run_dir: Path, device: str) -> int:
-        """Train, with output to the terminal; returns the exit code. Raises KeyboardInterrupt on Ctrl+C."""
+    def train(self, model: str, data: Path, run_dir: Path, device: str, attach: Attach = Attach()) -> int:
+        """Train; returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
         ...
 
-    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool) -> dict: ...
+    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
+                 attach: Attach = Attach()) -> dict: ...
 
-    def export(self, weights: Path, rtdetr: bool) -> dict: ...
+    def export(self, weights: Path, rtdetr: bool, attach: Attach = Attach()) -> dict: ...
 
 
 def resolve_model(model: str) -> str:
@@ -152,49 +175,80 @@ class Ultralytics:
             return False
         return listed.returncode == 0 and "GPU 0" in listed.stdout
 
-    def train(self, model: str, data: Path, run_dir: Path, device: str) -> int:
+    def train(self, model: str, data: Path, run_dir: Path, device: str, attach: Attach = Attach()) -> int:
         # Run from the runs folder, so the downloaded pretrained weights land there.
-        return _run(train_command(model, data, run_dir, device), cwd=run_dir.parent)
+        return _run(train_command(model, data, run_dir, device), cwd=run_dir.parent, attach=attach)
 
-    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool) -> dict:
+    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
+                 attach: Attach = Attach()) -> dict:
         return self._snippet({
             "action": "evaluate", "weights": str(weights), "data": str(data), "split": split,
             "imgsz": SETTINGS["imgsz"], "device": device, "project": str(run_dir), "name": split,
             "rtdetr": rtdetr,
-        }, cwd=run_dir)
+        }, cwd=run_dir, attach=attach)
 
-    def export(self, weights: Path, rtdetr: bool) -> dict:
+    def export(self, weights: Path, rtdetr: bool, attach: Attach = Attach()) -> dict:
         return self._snippet(
             {"action": "export", "weights": str(weights), "imgsz": SETTINGS["imgsz"], "rtdetr": rtdetr},
-            cwd=weights.parent,
+            cwd=weights.parent, attach=attach,
         )
 
-    def _snippet(self, args: dict, cwd: Path) -> dict:
+    def _snippet(self, args: dict, cwd: Path, attach: Attach) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "result.json"
-            code = _run([*ULTRALYTICS, "python", "-c", _SNIPPET, json.dumps({**args, "out": str(out)})], cwd=cwd)
+            code = _run([*ULTRALYTICS, "python", "-c", _SNIPPET, json.dumps({**args, "out": str(out)})],
+                        cwd=cwd, attach=attach)
             if code != 0 or not out.is_file():
                 raise JdasError(f"Ultralytics failed (exit code {code}); see its output above")
             return json.loads(out.read_text())
 
 
-def _run(command: list[str], cwd: Path) -> int:
-    """Run a command with output to the terminal. On Ctrl+C, wait for it to stop, then re-raise."""
+def _run(command: list[str], cwd: Path, attach: Attach = Attach()) -> int:
+    """Run a command and return its exit code.
+
+    On Ctrl+C, wait for it to stop, then re-raise. On SIGTERM, pass it Ctrl+C
+    (SIGINT, which uvx hands on to Ultralytics), wait the same way, and raise
+    StopWithoutTesting.
+    """
     try:
-        process = subprocess.Popen(command, cwd=cwd)
+        process = subprocess.Popen(
+            command, cwd=cwd, stdout=attach.output,
+            stderr=None if attach.output is None else subprocess.STDOUT, pass_fds=attach.pass_fds,
+        )
     except FileNotFoundError as e:
         raise JdasError("jdas train needs uv (uvx); see https://docs.astral.sh/uv/") from e
+    with _sigterm_stops(process):
+        try:
+            return process.wait()
+        except KeyboardInterrupt as stop:
+            # Ctrl+C reached Ultralytics too; let it save its weights and finish.
+            while True:
+                try:
+                    process.wait()
+                    break
+                except KeyboardInterrupt as again:
+                    if isinstance(again, StopWithoutTesting):
+                        stop = again  # asked to skip testing as well
+            raise stop
+
+
+@contextmanager
+def _sigterm_stops(process: subprocess.Popen) -> Iterator[None]:
+    """While `process` runs, SIGTERM stops it as Ctrl+C would and raises StopWithoutTesting."""
+    if threading.current_thread() is not threading.main_thread():
+        yield  # signal handlers can only be set from the main thread
+        return
+
+    def stop(signum, frame):
+        if process.poll() is None:
+            process.send_signal(signal.SIGINT)
+        raise StopWithoutTesting
+
+    previous = signal.signal(signal.SIGTERM, stop)
     try:
-        return process.wait()
-    except KeyboardInterrupt:
-        # Ctrl+C reached Ultralytics too; let it save its weights and finish.
-        while True:
-            try:
-                process.wait()
-                break
-            except KeyboardInterrupt:
-                continue
-        raise
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 # --- the Training run -----------------------------------------------------------------
@@ -231,12 +285,17 @@ def run_training(
     say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
     plan: Plan | None = None,
     note: str | None = None,
+    log: bool = False,
 ) -> Outcome:
     """Train, test and (when wanted) export; returns what happened.
 
     `folder` is a Training set, or the Pool `plan` divides; then the run's own
     Training set is written into its folder first. `ask` puts a yes/no question
-    to the user and returns None when nobody can answer.
+    to the user and returns None when nobody can answer. With `log`, everything
+    the run prints, Ultralytics' output included, goes to its `jdas_train.log` too.
+
+    Only one run trains at a time in a runs folder; the run holds its lock for as
+    long as it trains, tests and exports (ADR 0013).
     """
     training_set = None if plan else check_yolo_folder(folder)
     model = resolve_model(model or family.default_model)
@@ -245,8 +304,79 @@ def run_training(
     if "/" in name or name in ("", ".", ".."):
         raise JdasError(f"--name {name!r} must be a plain folder name")
     run_dir = runs / name
+    taken = f"{run_dir} already exists; choose another --name, or delete it"
     if run_dir.exists():
-        raise JdasError(f"{run_dir} already exists; choose another --name, or delete it")
+        raise JdasError(taken)
+    if other := running_in(runs):
+        raise _busy(runs, other)
+
+    runs.mkdir(parents=True, exist_ok=True)
+    try:
+        run_dir.mkdir()
+    except FileExistsError:
+        raise JdasError(taken) from None
+    with hold(run_dir / LOCK_FILENAME, command_line, "{holder}") as lock:  # a new folder: never refused
+        # Looked at again now this run holds its lock: two runs started at once both stop here.
+        other = running_in(runs, but=run_dir)
+        if other is None:
+            with _output(run_dir if log else None, command_line, say) as (say, output):
+                return _train_test_export(
+                    family, plan, training_set, model, run_dir, yes, ask, trainer, command_line, say, note,
+                    Attach(output, (lock,)),
+                )
+    run_dir.rmdir()
+    raise _busy(runs, other)
+
+
+def running_in(runs: Path, but: Path | None = None) -> Holder | None:
+    """Who is running a Training run in `runs` (other than `but`), or None."""
+    if not runs.is_dir():
+        return None
+    for run in sorted(runs.iterdir()):
+        if run != but and run.is_dir() and (holder := holder_of(run / LOCK_FILENAME)):
+            return holder
+    return None
+
+
+def _busy(runs: Path, holder: Holder) -> JdasError:
+    return JdasError(f"another Training run is running in {runs}: {holder.describe()}; "
+                     "wait for it to finish, or stop it")
+
+
+@contextmanager
+def _output(run_dir: Path | None, command_line: str, say: Callable[[str], None]) -> Iterator[tuple]:
+    """`say`, and where the trainer's output goes: the terminal, or the run's log."""
+    if run_dir is None:
+        yield say, None
+        return
+    with open(run_dir / LOG_FILENAME, "a", encoding="utf-8") as log:
+        def say_and_log(message: str) -> None:
+            say(message)
+            log.write(message + "\n")
+            log.flush()  # before the trainer's processes write to the same file
+
+        log.write(f"$ {command_line}\n")
+        try:
+            yield say_and_log, log
+        except JdasError as e:
+            log.write(f"jdas: error: {e}\n")
+            raise
+
+
+def _train_test_export(
+    family: Family,
+    plan: Plan | None,
+    training_set: YoloFolder | None,
+    model: str,
+    run_dir: Path,
+    yes: bool,
+    ask: Callable[[str], bool | None],
+    trainer: Trainer,
+    command_line: str,
+    say: Callable[[str], None],
+    note: str | None,
+    attach: Attach,
+) -> Outcome:
     if plan:
         write_yolo(plan, run_dir / TRAINING_SET_NAME)
         training_set = check_yolo_folder(run_dir / TRAINING_SET_NAME)
@@ -260,12 +390,12 @@ def run_training(
     say(f"Training {Path(model).name} on {training_set.root} ({counts} images) "
         f"on the {'GPU' if device == '0' else 'CPU'}, into {run_dir}")
 
-    runs.mkdir(parents=True, exist_ok=True)
-    interrupted = False
+    interrupted = skip_testing = False
     try:
-        code = trainer.train(model, training_set.data_yaml, run_dir, device)
-    except KeyboardInterrupt:
+        code = trainer.train(model, training_set.data_yaml, run_dir, device, attach=attach)
+    except KeyboardInterrupt as stop:
         interrupted, code = True, None
+        skip_testing = isinstance(stop, StopWithoutTesting)
 
     best = run_dir / "weights" / "best.pt"
     if not best.is_file():
@@ -277,6 +407,10 @@ def run_training(
 
     record = _record(family, model, training_set, run_dir, device, command_line, interrupted, note)
     _write_record(run_dir, record)
+    if skip_testing:
+        say("Training was stopped; not tested or exported, as asked.")
+        say(f"Training run: {run_dir}")
+        return Outcome(run_dir, None, None, interrupted)
     if interrupted:
         say("Training was stopped.")
         answer = True if yes else ask(f"Test the best model so far ({best.name})? [Y/n] ")
@@ -289,7 +423,8 @@ def run_training(
     split = "test" if training_set.has_test else "val"
     say(f"\nTesting {best} on the {split} Split ...")
     evaluation = _evaluation(
-        split, trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr),
+        split,
+        trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr, attach=attach),
         training_set,
     )
     record["ultralytics_version"] = evaluation.version
@@ -302,7 +437,7 @@ def run_training(
     onnx = None
     answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
     if answer:
-        onnx = Path(trainer.export(best, family.rtdetr)["onnx"])
+        onnx = Path(trainer.export(best, family.rtdetr, attach=attach)["onnx"])
         record["onnx"] = str(onnx)
         _write_record(run_dir, record)
         say(f"ONNX model: {onnx}")
