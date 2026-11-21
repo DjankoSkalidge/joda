@@ -19,7 +19,6 @@ from jdas.inspection import (
     find_images,
     manual_boxes_for,
 )
-from jdas.merge import merge_pools
 from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.session import AnnotationSession
 from jdas.structure import SPLITS, Plan, plan_training_set
@@ -90,18 +89,6 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="IMAGE",
         help="re-open only these images (annotated, lost or not) for editing",
     )
-
-    merge = sub.add_parser(
-        "merge",
-        help="combine annotated Pools into a new one",
-        description=(
-            "Copy every image except Lost ones from two or more Pools into OUTPUT, "
-            "renumbered 0001, 0002, ... in the order given, with a merged jdas_metadata.json "
-            "and manifest.txt. All folders must have the same Label set."
-        ),
-    )
-    merge.add_argument("folders", type=Path, nargs="+", metavar="FOLDER", help="Pools, then OUTPUT")
-    merge.set_defaults(merge_parser=merge)
 
     _add_add_to_pool(sub)
     _add_inspect(sub)
@@ -285,15 +272,11 @@ def main(
 ) -> int:
     args = _build_parser().parse_args(argv)
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
-    if args.command == "merge" and len(args.folders) < 3:
-        args.merge_parser.error("needs at least two Pools and an output folder")
     try:
         if args.command == "init":
             return _init(args)
         if args.command == "add-to-pool":
             return _add_to_pool(args, command_line)
-        if args.command == "merge":
-            return _merge(args.folders[:-1], args.folders[-1])
         if args.command == "inspect":
             return _inspect(args, inspect_ui, load_model, command_line)
         if args.command == "train":
@@ -520,21 +503,6 @@ def _summary_table(plan: Plan) -> str:
         "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths)))
         for row in rows
     )
-
-
-def _merge(inputs: list[Path], output: Path) -> int:
-    report = merge_pools(inputs, output)
-    for warning in report.warnings:
-        print(f"jdas: warning: {warning}", file=sys.stderr)
-    for entry in report.inputs:
-        parts = [f"{entry.copied} copied"]
-        if entry.lost:
-            parts.append(f"{entry.lost} Lost left out")
-        if entry.duplicates:
-            parts.append(f"{entry.duplicates} duplicate{'s' if entry.duplicates != 1 else ''} skipped")
-        print(f"{entry.folder}: {', '.join(parts)}")
-    print(f"Merged {report.total} images into {output}")
-    return 0
 
 
 class _CliFormatter(logging.Formatter):

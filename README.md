@@ -160,9 +160,10 @@ in the Pool.
 
 **The Test reserve:** the first time an image is saved, it is also reserved for Test or not, for
 good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Negative samples so that about
-1 in 10 of the reserve is one (both shares are chosen with `jdas init`). Reserved images only ever go into the test Split, so every Training
-run is tested on the same images. A Pool from before the Test reserve, or from `merge`, may hold
-annotated images that are not decided yet: annotate decides them when it starts, and says how many.
+1 in 10 of the reserve is one (both shares are chosen with `jdas init`). Reserved images only ever
+go into the test Split, so every Training run is tested on the same images. A Pool from before the
+Test reserve may hold annotated images that are not decided yet: annotate decides them when it
+starts, and says how many.
 
 **Adding a Label later:** pass the full set with the new Label at the end, e.g.
 `jdas annotate ~/projects/cats --labels cat,dog`. Every image annotated before is now
@@ -172,19 +173,6 @@ Label. You can stop and resume as usual; `train` leaves Incomplete images out un
 
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > lost, so Box coordinates always match the pixels on disk (ADR 0003).
-
-## Merge
-
-```bash
-jdas merge ~/pools/dogs ~/pools/guitars ~/pools/combined   # two or more Pools, then the output
-```
-
-Copies every image except Lost ones into the output, renumbered `0001`, `0002`, … in the order
-the Pools are given (ADR 0005), with a new `jdas_metadata.json` and, if any input has one, a
-merged `manifest.txt` under the new names. All Pools must have the same Label set (in any
-order). Byte-identical pictures are kept once. The output folder must not exist or be empty.
-The output is a Pool outside any Project, the one way left to make one; every command accepts
-it, and `jdas init` on the folder around it adopts it. Merge is to be removed.
 
 ## Train
 

@@ -85,17 +85,11 @@ def earlier_picks(folder: Path) -> list[Pick]:
 def next_number(folder: Path) -> int:
     """One more than the highest numbered image in the folder, so new pictures follow on.
 
-    Every extension counts: a merged Pool can hold `0007.png`, and a new
+    Every extension counts: a Pool filled by hand can hold `0007.png`, and a new
     `0007.jpg` beside it would clash in a Training set.
     """
     numbers = [int(m[1]) for p in folder.iterdir() if (m := _NUMBERED_NAME.match(p.name))]
     return max(numbers, default=0) + 1
-
-
-def write_manifest(folder: Path, header: str, sources: dict[str, str]) -> None:
-    """Write a whole Manifest at once (used when merging Pools)."""
-    lines = [f"{MANIFEST_MARKER} {header}"] + [f"{name}\t{source}" for name, source in sources.items()]
-    (folder / MANIFEST_FILENAME).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 class ManifestWriter:

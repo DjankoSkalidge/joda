@@ -1,5 +1,7 @@
 # Merging renumbers every image
 
+Deprecated by ADR 0011: merge has been removed.
+
 `jdas merge` renames every image to a fresh sequential number (`0001.jpg`, `0002.png`, …) in input order, then filename order, rather than keeping original names. Pictures from `add-to-pool` are already numbered, so clashes between inputs are the norm, and stems must be unique because Training set label files are named by stem. Sequential numbering matches add-to-pool's own scheme, so a later `add-to-pool` run continues after the highest number. The Manifests are merged and rewritten to the new names, so a later `add-to-pool` still never picks a source twice.
 
 ## Considered Options

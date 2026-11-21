@@ -341,7 +341,7 @@ def test_pool_without_a_manifest_gets_one_with_a_warning_and_numbering_continues
     images(tmp_path / "src", 3)
     pool = tmp_path / "pool"
     pool.mkdir()
-    noise(pool / "0007.png", seed=99)  # e.g. left by merging Pools
+    noise(pool / "0007.png", seed=99)  # e.g. added by hand
     Pool.create(pool, ["cat"], {"0007.png": []})
 
     add_to_pool(tmp_path / "src", pool, count=2, seed=1)
