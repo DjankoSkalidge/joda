@@ -1,0 +1,21 @@
+# The Dashboard is a React front end on a Python API
+
+The Dashboard is two parts in this repo. `jdas serve PROJECT` runs a FastAPI app (`src/jdas/dashboard/`) that reads the Project's files, using jdas's own readers, and serves them as JSON. The page is a React app written in TypeScript and built with Vite, in a sidecar project at `frontend/` with its own `package.json`. Vite builds it into `src/jdas/dashboard/static/`, and that output ships in the wheel, so installing `jdas[dashboard]` needs no Node.js; only working on the front end does. The API's typed models produce an OpenAPI schema, and the front end's TypeScript types are generated from it, so a renamed field breaks the front-end build instead of failing quietly in the browser.
+
+The Dashboard stores nothing of its own: the Project folder stays the only source of truth, and annotate and inspect stay the Tkinter windows of ADR 0001. It shows what the Project's files already hold: the Pool from `jdas_metadata.json`, and Training runs, their scores and their reasons (`train --note`) from `jdas_train.json`, `jdas_structure.json` and `results.csv`. Passes and `pass.json`, as proposed in `jdas_cycle/`, are not part of it.
+
+This decides differently from ADR 0001 on purpose. Annotate is one canvas and a few buttons, where a light install mattered most. What the Dashboard should become is still open, and charts, image grids with Boxes drawn on and live updates are what a component framework and its libraries are for. React has the largest set of those libraries.
+
+## Considered Options
+
+- **Server-rendered HTML with htmx and a chart library**: no second language or build step, but every richer view turns into hand-written JavaScript spread over templates.
+- **Svelte instead of React**: less code and smaller bundles, but fewer ready-made chart and UI libraries and fewer examples.
+- **Starlette instead of FastAPI**: smaller, but without typed models there is no schema to generate the front end's types from.
+- **A separate repo for the front end**: the API and the page change together, and two repos would let their versions drift apart.
+
+## Consequences
+
+- jdas now has two languages and two toolchains. The front end must be built before a release, or the wheel ships without a Dashboard.
+- The API and its schema are a contract between the two parts: change a model, regenerate the types and rebuild.
+- The server listens on `127.0.0.1` only, puts a random token in the URL it opens and checks the Host header, because any website open in the browser can send requests to localhost. This must be in place before the first button that starts a command.
+- FastAPI and uvicorn come only with the `dashboard` extra; the rest of jdas keeps working without them, as it does without the `inspect` extra.
