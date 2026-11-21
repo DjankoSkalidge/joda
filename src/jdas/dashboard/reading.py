@@ -17,6 +17,7 @@ from jdas.dashboard.models import (
     Epoch,
     ImageCounts,
     LabelCount,
+    LockHolder,
     PoolSummary,
     ProjectSummary,
     RunDetail,
@@ -25,7 +26,7 @@ from jdas.dashboard.models import (
     TestReserveSummary,
 )
 from jdas.inspection import ManualStatus, PoolBoxes
-from jdas.lock import holder_of
+from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
@@ -59,12 +60,15 @@ def pool_summary(pool_dir: Path) -> PoolSummary:
     counts = {status: 0 for status in ManualStatus}
     boxes: dict[str, int] = {label: 0 for label in pool.labels}
     images_with: dict[str, int] = {label: 0 for label in pool.labels}
+    checked: dict[str, int] = {label: 0 for label in pool.labels}
     reserved_with_boxes = reserved_negatives = 0
     names = pool.images()
     reserved = pool.reserved()
     for name in names:
         status, image_boxes = lookup(name)
         counts[status] += 1
+        for label in pool.checked_labels(name) or ():
+            checked[label] += 1
         for label in {box.label for box in image_boxes}:
             images_with[label] = images_with.get(label, 0) + 1
         for box in image_boxes:
@@ -76,6 +80,7 @@ def pool_summary(pool_dir: Path) -> PoolSummary:
                 reserved_negatives += 1
     return PoolSummary(
         labels=pool.labels,
+        open_in=pool_holder(pool_dir),
         images=ImageCounts(
             total=len(names),
             annotated=counts[ManualStatus.ANNOTATED],
@@ -85,7 +90,10 @@ def pool_summary(pool_dir: Path) -> PoolSummary:
             lost=counts[ManualStatus.LOST],
         ),
         missing=len(pool.missing_images(names)),
-        label_counts=[LabelCount(label=label, boxes=boxes[label], images=images_with[label]) for label in boxes],
+        label_counts=[
+            LabelCount(label=label, boxes=boxes[label], images=images_with[label], checked=checked.get(label, 0))
+            for label in boxes
+        ],
         test_reserve=TestReserveSummary(
             fraction=pool.reserve_fraction,
             negative_ratio=pool.reserve_negative_ratio,
@@ -95,6 +103,12 @@ def pool_summary(pool_dir: Path) -> PoolSummary:
             undecided=len(pool.undecided()),
         ),
     )
+
+
+def pool_holder(pool_dir: Path) -> LockHolder | None:
+    """The command that has the Pool open, if any (ADR 0014)."""
+    holder = holder_of(pool_dir / POOL_LOCK_FILENAME)
+    return LockHolder(pid=holder.pid, started=holder.started, command=holder.command) if holder else None
 
 
 def run_folders(project: Path) -> list[Path]:

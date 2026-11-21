@@ -21,9 +21,50 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from jdas.dashboard.models import ErrorDetail, ProjectSummary, RunDetail, RunSummary, Session
-from jdas.dashboard.reading import pool_version, project_summary, run_detail, run_folders, run_summary
-from jdas.pool import JdasError
+from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD
+from jdas.add_to_pool.shares import ShareType
+from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE
+from jdas.dashboard.commands import (
+    BadRequest,
+    Commands,
+    Refused,
+    add_to_pool_args,
+    annotate_args,
+    check_pool_free,
+    inspect_args,
+    stop_run,
+    train_args,
+)
+from jdas.dashboard.models import (
+    AddToPoolConfig,
+    AddToPoolRequest,
+    AnnotateRequest,
+    Command,
+    CommandDetail,
+    Config,
+    ErrorDetail,
+    FamilyConfig,
+    InspectConfig,
+    InspectRequest,
+    PickedFolder,
+    PickFolderRequest,
+    ProjectSummary,
+    RunDetail,
+    RunSummary,
+    Session,
+    StopRequest,
+    TestReserveConfig,
+    TrainConfig,
+    TrainRequest,
+    Windows,
+)
+from jdas.dashboard.reading import pool_holder, pool_version, project_summary, run_detail, run_folders, run_summary
+from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
+from jdas.media import MediaTypes
+from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, JdasError, Pool
+from jdas.project import POOL_DIR
+from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL
+from jdas.train import FAMILIES, SETTINGS
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 log = logging.getLogger(__name__)
@@ -31,6 +72,8 @@ log = logging.getLogger(__name__)
 # The API has no version in its paths: the page and the API ship together in one wheel,
 # so they never meet in different versions (ADR 0012).
 _ERRORS = {code: {"model": ErrorDetail} for code in (401, 404, 500)}
+_REFUSALS = {code: {"model": ErrorDetail} for code in (400, 403, 409)}
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
 def built_page() -> Path:
@@ -38,14 +81,24 @@ def built_page() -> Path:
     return Path(str(files("jdas.dashboard") / "static"))
 
 
-def create_app(project: Path, token: str, port: int, page: Path | None = None) -> FastAPI:
-    """The app for one Project. `page` is the built front end's folder (default: the bundled one)."""
+def create_app(
+    project: Path, token: str, port: int, page: Path | None = None, commands: Commands | None = None,
+    api_docs: bool = False, dev_page: str | None = None,
+) -> FastAPI:
+    """The app for one Project. `page` is the built front end's folder (default: the bundled one).
+
+    `commands` starts and follows the commands its buttons start; `api_docs` serves /docs, which
+    loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite dev server whose requests are accepted.
+    """
     page = built_page() if page is None else page
+    commands = Commands() if commands is None else commands
+    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", *([dev_page] if dev_page else [])}
     # Cookies are shared between ports, so each server's has its own name.
     cookie = f"jdas_token_{port}"
     started = datetime.now().isoformat(timespec="seconds")
     app = FastAPI(
-        title="jdas Dashboard", version=_jdas_version(), docs_url="/docs", redoc_url=None, responses=_ERRORS,
+        title="jdas Dashboard", version=_jdas_version(), responses=_ERRORS, redoc_url=None,
+        docs_url="/docs" if api_docs else None, openapi_url="/openapi.json" if api_docs else None,
         # The front end's client functions are named after these (getProject, listRuns, ...).
         generate_unique_id_function=lambda route: route.name,
     )
@@ -55,6 +108,26 @@ def create_app(project: Path, token: str, port: int, page: Path | None = None) -
     def signed_in(request: Request) -> None:
         if not secrets.compare_digest(request.cookies.get(cookie, ""), token):
             raise HTTPException(401, "open the link that 'jdas serve' printed")
+
+    @app.middleware("http")
+    async def only_this_page_changes_things(request: Request, call_next):
+        # Any page on 127.0.0.1, on any port, gets the cookie sent along; only this page may change
+        # things. A form or a no-cors request cannot send JSON with a header of its own (ADR 0015).
+        if request.method not in _SAFE_METHODS:
+            if request.headers.get("origin") not in origins:
+                return JSONResponse({"detail": "only the Dashboard's own page may do this"}, status_code=403)
+            if (not request.headers.get("content-type", "").startswith("application/json")
+                    or request.headers.get("x-jdas") != "1"):
+                return JSONResponse({"detail": "send JSON with the header X-Jdas: 1"}, status_code=403)
+        return await call_next(request)
+
+    @app.exception_handler(Refused)
+    async def refused(request: Request, error: Refused) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @app.exception_handler(BadRequest)
+    async def bad_request(request: Request, error: BadRequest) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=400)
 
     @app.exception_handler(JdasError)
     async def jdas_error(request: Request, error: JdasError) -> JSONResponse:
@@ -80,11 +153,14 @@ def create_app(project: Path, token: str, port: int, page: Path | None = None) -
             key = pool_version(project)
         except OSError as e:
             raise JdasError(f"cannot read the Pool of {project}: {e}") from e
-        etag = f'"{key}"'
+        # Who has the Pool open changes without the Pool changing, so it is looked up every time.
+        holder = pool_holder(project / POOL_DIR)
+        etag = f'"{key}-{holder.pid}-{holder.started}"' if holder else f'"{key}"'
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})  # type: ignore[return-value]
         response.headers["ETag"] = etag
-        return pool_cache.get(key, lambda: project_summary(project))
+        summary = pool_cache.get(key, lambda: project_summary(project))
+        return summary.model_copy(update={"pool": summary.pool.model_copy(update={"open_in": holder})})
 
     @app.get("/api/runs", name="listRuns", dependencies=[Depends(signed_in)])
     def list_runs() -> list[RunSummary]:
@@ -94,10 +170,93 @@ def create_app(project: Path, token: str, port: int, page: Path | None = None) -
     @app.get("/api/runs/{name}", name="getRun", dependencies=[Depends(signed_in)])
     def get_run(name: str) -> RunDetail:
         """One Training run: its record, its scores per Label, and its epochs so far."""
+        return run_detail(find_run(name))
+
+    def find_run(name: str) -> Path:
         for run in run_folders(project):
             if run.name == name:
-                return run_detail(run)
+                return run
         raise HTTPException(404, f"no Training run {name!r}")
+
+    @app.get("/api/config", name="getConfig", dependencies=[Depends(signed_in)])
+    def get_config() -> Config:
+        """The defaults, choices and limits of the commands' options, for the Dashboard's forms (ADR 0015)."""
+        return Config(
+            add_to_pool=AddToPoolConfig(
+                types=list(MediaTypes), default_types=MediaTypes.BOTH,
+                share_types=list(ShareType), default_share_type=ShareType.EQUAL,
+                min_size=DEFAULT_MIN_SIZE, blur_threshold=DEFAULT_BLUR_THRESHOLD,
+            ),
+            train=TrainConfig(
+                families=[FamilyConfig(name=f.name, title=f.title, default_model=f.default_model)
+                          for f in FAMILIES.values()],
+                val=DEFAULT_VAL, negatives=DEFAULT_NEGATIVE_RATIO, settings=SETTINGS,
+            ),
+            inspect=InspectConfig(
+                min_confidence=DEFAULT_THRESHOLD, min_confidence_lowest=MIN_THRESHOLD,
+                min_confidence_highest=MAX_THRESHOLD, statuses=list(STATUSES),
+            ),
+            test_reserve=TestReserveConfig(fraction=DEFAULT_RESERVE_FRACTION,
+                                           negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO),
+            windows=Windows(available=commands.windows_reason is None, reason=commands.windows_reason),
+        )
+
+    @app.get("/api/commands", name="listCommands", dependencies=[Depends(signed_in)])
+    def list_commands() -> list[Command]:
+        """The commands this server started, oldest first; forgotten when it stops (ADR 0015)."""
+        return commands.list()
+
+    @app.get("/api/commands/{id}", name="getCommand", dependencies=[Depends(signed_in)])
+    def get_command(id: str) -> CommandDetail:
+        """One command, with the end of its output."""
+        detail = commands.get(id)
+        if detail is None:
+            raise HTTPException(404, f"no command {id!r} (this server may have been restarted since)")
+        return detail
+
+    @app.post("/api/commands/add-to-pool", name="startAddToPool", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_add_to_pool(request: AddToPoolRequest) -> Command:
+        """Start `jdas add-to-pool` into the Project's Pool."""
+        args = add_to_pool_args(project, request)
+        check_pool_free(project)
+        return commands.start("add-to-pool", args)
+
+    @app.post("/api/commands/annotate", name="startAnnotate", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_annotate(request: AnnotateRequest) -> Command:
+        """Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label)."""
+        if commands.windows_reason:
+            raise Refused(commands.windows_reason)
+        check_pool_free(project)
+        labels = Pool.open(project / POOL_DIR).labels if request.add_labels else []
+        return commands.start("annotate", annotate_args(project, labels, request), window=True)
+
+    @app.post("/api/commands/train", name="startTrain", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_train(request: TrainRequest) -> Command:
+        """Start a Training run on the Project's Pool, with -y; its name is in the answer."""
+        args, name = train_args(project, request)
+        return commands.start("train", args, run=name)
+
+    @app.post("/api/commands/inspect", name="startInspect", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_inspect(request: InspectRequest) -> Command:
+        """Open inspect with a Training run's ONNX model, on its test Split, the Pool, or a folder."""
+        if commands.windows_reason:
+            raise Refused(commands.windows_reason)
+        return commands.start("inspect", inspect_args(project, find_run(request.run), request), window=True)
+
+    @app.post("/api/runs/{name}/stop", name="stopRun", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def stop(name: str, request: StopRequest) -> None:
+        """Ask a running Training run to stop; it records how it ended itself (ADR 0013)."""
+        stop_run(find_run(name), request.mode)
+
+    @app.post("/api/pick-folder", name="pickFolder", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def pick_folder(request: PickFolderRequest) -> PickedFolder:
+        """Open the system's folder dialog on this machine; answers when a folder is chosen or it is cancelled."""
+        return PickedFolder(path=commands.pick_folder(request.title, request.start))
 
     @app.get("/api/{rest:path}", include_in_schema=False)
     def no_such_api(rest: str) -> None:
@@ -169,7 +328,7 @@ _PLACEHOLDER = """<!doctype html>
 <ul>
 <li><a href="/api/project">/api/project</a>: the Pool</li>
 <li><a href="/api/runs">/api/runs</a>: the Training runs</li>
-<li><a href="/docs">/docs</a>: every endpoint, to try out</li>
+<li><a href="/api/config">/api/config</a>: the commands' defaults</li>
 </ul>
 </body></html>
 """

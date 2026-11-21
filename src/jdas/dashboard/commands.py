@@ -1,0 +1,364 @@
+"""Starting jdas commands from the Dashboard, stopping Training runs, and the folder dialog (ADR 0015).
+
+The page sends typed fields; this module turns them into an argument list for
+`python -m jdas`, never a shell line. Options are passed as `--name=value` and
+positionals after `--`, so no value can be read as another option. Each command
+runs in a session of its own, with its output in files, and is kept track of in
+memory only: everything that lasts is in the Project's files.
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from jdas.dashboard.models import (
+    AddToPoolRequest,
+    AnnotateRequest,
+    Command,
+    CommandDetail,
+    CommandName,
+    InspectRequest,
+    TrainRequest,
+)
+from jdas.lock import POOL_LOCK_FILENAME, holder_of
+from jdas.pool import JdasError
+from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.train import FAMILIES, LOCK_FILENAME, next_run_name, read_record, resolve_model, running_in
+from jdas.yolo_folder import check_yolo_folder
+
+JDAS = [sys.executable, "-m", "jdas"]
+PICK_FOLDER = [sys.executable, "-m", "jdas.dashboard.pick_folder"]
+_TAIL_BYTES = 64 * 1024
+
+
+class Refused(JdasError):
+    """The request is fine, but the Project's state does not allow it now (409)."""
+
+
+class BadRequest(JdasError):
+    """The request itself is wrong, e.g. a path that is not a folder (422)."""
+
+
+def windows_unavailable() -> str | None:
+    """Why annotate, inspect and the folder dialog cannot open here, or None when they can."""
+    if sys.platform == "darwin":
+        return None
+    if sys.platform.startswith(("linux", "freebsd", "openbsd", "netbsd")):
+        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            return None
+        return ("no display: jdas serve was started without DISPLAY or WAYLAND_DISPLAY (over SSH, or as "
+                "a service), so annotate, inspect and the folder dialog cannot open; start it from a desktop terminal")
+    return f"windows cannot open on {sys.platform}"
+
+
+_CHECK = object()
+
+
+@dataclass
+class _Started:
+    record: Command
+    process: subprocess.Popen
+    stdout: Path
+    stderr: Path
+
+
+class Commands:
+    """The commands this server started. `program` is what `jdas` is run as (a fake in the tests)."""
+
+    def __init__(self, program: list[str] = JDAS, picker: list[str] = PICK_FOLDER, windows: object = _CHECK):
+        self._program = list(program)
+        self._picker = list(picker)
+        self.windows_reason: str | None = windows_unavailable() if windows is _CHECK else windows  # type: ignore[assignment]
+        self._folder = tempfile.TemporaryDirectory(prefix="jdas-serve-")
+        self._lock = threading.Lock()
+        self._picking = threading.Lock()
+        self._numbers = itertools.count(1)
+        self._started: dict[str, _Started] = {}
+
+    def start(self, command: CommandName, args: list[str], run: str | None = None,
+              window: bool = False) -> Command:
+        """Start `jdas COMMAND ARGS`; `window` when it opens one, so it needs a display."""
+        if window and self.windows_reason:
+            raise Refused(self.windows_reason)
+        with self._lock:
+            id = f"{next(self._numbers)}"
+        folder = Path(self._folder.name)
+        stdout, stderr = folder / f"{id}.out", folder / f"{id}.err"
+        with open(stdout, "wb") as out, open(stderr, "wb") as err:
+            process = subprocess.Popen(
+                [*self._program, command, *args],
+                stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                start_new_session=True,  # its own process group: Ctrl+C on jdas serve does not reach it
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},  # its output reaches the files as it is printed
+            )
+        record = Command(id=id, command=command, args=args, started=_now(), ended=None, exit_code=None,
+                         run=run, marked=None)
+        started = _Started(record, process, stdout, stderr)
+        with self._lock:
+            self._started[id] = started
+        threading.Thread(target=self._wait, args=(started,), daemon=True, name=f"jdas-command-{id}").start()
+        return record
+
+    def _wait(self, started: _Started) -> None:
+        code = started.process.wait()
+        marked = None
+        if started.record.command == "inspect" and code == 0:
+            marked = [line for line in _read(started.stdout).splitlines() if line.strip()]
+        with self._lock:
+            started.record = started.record.model_copy(update={"ended": _now(), "exit_code": code, "marked": marked})
+
+    def list(self) -> list[Command]:
+        with self._lock:
+            return [s.record for s in self._started.values()]
+
+    def get(self, id: str) -> CommandDetail | None:
+        with self._lock:
+            started = self._started.get(id)
+        if started is None:
+            return None
+        return CommandDetail(**started.record.model_dump(), stdout=_tail(started.stdout), stderr=_tail(started.stderr))
+
+    def wait(self, id: str, timeout: float | None = None) -> Command:
+        """Wait for a command to end (for the tests)."""
+        with self._lock:
+            started = self._started[id]
+        started.process.wait(timeout)
+        while True:
+            with self._lock:
+                if started.record.exit_code is not None:
+                    return started.record
+            threading.Event().wait(0.01)
+
+    def pick_folder(self, title: str | None, start: str | None) -> str | None:
+        """Open the system's folder dialog; the chosen folder's absolute path, or None when cancelled."""
+        if self.windows_reason:
+            raise Refused(self.windows_reason)
+        if not self._picking.acquire(blocking=False):
+            raise Refused("a folder dialog is open already; choose a folder there first")
+        try:
+            args = [f"--title={title}"] if title else []
+            if start:
+                args.append(f"--start={start}")
+            result = subprocess.run([*self._picker, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        finally:
+            self._picking.release()
+        if result.returncode != 0:
+            raise JdasError(f"the folder dialog failed: {result.stderr.strip() or f'exit code {result.returncode}'}")
+        return result.stdout.strip() or None
+
+    def close(self) -> None:
+        """Remove the output files; commands still running keep running."""
+        self._folder.cleanup()
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _tail(path: Path) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - _TAIL_BYTES))
+            data = f.read()
+    except OSError:
+        return ""
+    text = data.decode("utf-8", errors="replace")
+    if size > _TAIL_BYTES:
+        text = text[text.find("\n") + 1:]  # from the first whole line
+    return text
+
+
+# --- the argument lists -----------------------------------------------------------------
+
+
+def _opt(name: str, value: object) -> list[str]:
+    return [] if value is None else [f"--{name}={value}"]
+
+
+def _folder(path: str, what: str) -> Path:
+    folder = Path(path).expanduser()
+    if not folder.is_absolute():
+        raise BadRequest(f"{what} {path!r} must be an absolute path")
+    if not folder.is_dir():
+        raise BadRequest(f"{what} {folder} is not a folder")
+    return folder
+
+
+def check_pool_free(project: Path) -> None:
+    """Refuse at once when another command has the Pool open; the command itself would too (ADR 0014)."""
+    holder = holder_of(project / POOL_DIR / POOL_LOCK_FILENAME)
+    if holder:
+        raise Refused(f"the Pool is open in {holder.describe()}; wait for it to finish, or close it")
+
+
+def add_to_pool_args(project: Path, request: AddToPoolRequest) -> list[str]:
+    source = _folder(request.source, "the source folder")
+    args = [
+        f"--count={request.count}",
+        *_opt("types", request.types.value if request.types else None),
+        *_opt("share-type", request.share_type.value if request.share_type else None),
+        *_opt("seed", request.seed),
+        *_opt("min-size", request.min_size),
+        *_opt("filter-blur", request.filter_blur),
+    ]
+    args += [f"--ignore={pattern}" for pattern in request.ignore]
+    args += [f"--ignore-folder={pattern}" for pattern in request.ignore_folder]
+    return [*args, "--", str(source), str(project / POOL_DIR)]
+
+
+def annotate_args(project: Path, labels: list[str], request: AnnotateRequest) -> list[str]:
+    """`labels` is the Pool's Label set now; Add Label passes it with the new Labels at the end."""
+    args: list[str] = []
+    new = [label.strip() for label in request.add_labels]
+    if new:
+        for label in new:
+            if not label or "," in label:
+                raise BadRequest(f"a Label must be a non-empty name without commas, not {label!r}")
+            if label in labels:
+                raise BadRequest(f"{label!r} is in the Label set already")
+        if len(set(new)) != len(new):
+            raise BadRequest("the same new Label is given twice")
+        args.append(f"--labels={','.join([*labels, *new])}")
+    if request.redo:
+        bad = [name for name in request.redo if not name or name.startswith("-")]
+        if bad:
+            raise BadRequest(f"not an image name: {bad[0]!r}")
+        args += ["--redo", *request.redo]
+    return [*args, "--", str(project / POOL_DIR)]
+
+
+def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
+    """The arguments and the run's name: chosen here when not given, so the run is known before it starts."""
+    family = FAMILIES.get(request.family)
+    if family is None:
+        raise BadRequest(f"no Model family {request.family!r}; one of: {', '.join(FAMILIES)}")
+    runs = project / RUNS_DIR
+    if holder := running_in(runs):
+        raise Refused(f"another Training run is running in {runs}: {holder.describe()}; "
+                      "wait for it to finish, or stop it")
+    try:
+        model = resolve_model(request.model or family.default_model)
+    except JdasError as e:
+        raise BadRequest(str(e)) from None
+    name = request.name or next_run_name(runs, model)
+    if "/" in name or name in ("", ".", ".."):
+        raise BadRequest(f"the run's name {name!r} must be a plain folder name")
+    if (runs / name).exists():
+        raise BadRequest(f"there is a Training run {name!r} already; choose another name")
+    args = [
+        family.name,
+        *_opt("model", request.model),
+        f"--name={name}",
+        *_opt("note", request.note),
+        *_opt("val", request.val),
+        *_opt("negatives", request.negatives),
+        *_opt("count", request.count),
+        *_opt("seed", request.seed),
+        "-y",  # nobody is at a terminal to answer (ADR 0013)
+        "--", str(project),
+    ]
+    return args, name
+
+
+def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[str]:
+    record = read_record(run_dir) or {}
+    onnx = record.get("onnx")
+    if not isinstance(onnx, str) or not Path(onnx).is_file():
+        raise Refused(f"Training run {run_dir.name} has no ONNX model to inspect with; "
+                      "only runs exported to ONNX can be inspected")
+    status: list[str] = []
+    if request.on == "test":
+        folder = _test_images(run_dir.name, record)
+    elif request.on == "pool":
+        folder = project / POOL_DIR
+        status = list(request.status)
+    else:
+        if not request.folder:
+            raise BadRequest("inspecting a folder needs the folder")
+        folder = _folder(request.folder, "the folder")
+    args = [*_opt("min-confidence", request.min_confidence)]
+    if status:
+        args += ["--status", *status]
+    return [*args, "--", onnx, str(folder)]
+
+
+def _test_images(run: str, record: dict) -> Path:
+    """The images of the run's test Split, or of val when its Training set has no test Split."""
+    training_set = record.get("training_set")
+    if not isinstance(training_set, str):
+        raise Refused(f"Training run {run} does not record its Training set")
+    try:
+        folder = check_yolo_folder(Path(training_set))
+    except JdasError as e:
+        raise Refused(f"the Training set of run {run} cannot be read: {e}") from None
+    split = folder.splits.get("test") or folder.splits.get("val")
+    if split is None:
+        raise Refused(f"the Training set of run {run} has neither a test nor a val Split")
+    return split.images
+
+
+# --- stopping a Training run (ADR 0013, 0015) ---------------------------------------------
+
+
+def stop_run(run_dir: Path, mode: str) -> None:
+    """Stop a running Training run: `test` (SIGINT to its group) or `skip-test` (SIGTERM to train)."""
+    holder = holder_of(run_dir / LOCK_FILENAME)
+    if holder is None or holder.pid is None:
+        raise Refused(f"Training run {run_dir.name} is not running")
+    pid = holder.pid
+    if not is_jdas_train(command_line_of(pid)):
+        # A pid in a lock file can be stale: the train process died while Ultralytics runs on, and
+        # the pid was given to another process since.
+        raise Refused(f"the process holding run {run_dir.name}'s lock (pid {pid}) is no longer a jdas train; "
+                      "stop its Ultralytics process where it runs")
+    try:
+        if mode == "test":
+            if os.getpgid(pid) != pid:
+                raise Refused(f"Training run {run_dir.name} was started in a terminal: stop and test it with "
+                              "Ctrl+C there, or stop it without testing here")
+            os.killpg(pid, signal.SIGINT)
+        else:
+            os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        raise Refused(f"Training run {run_dir.name} has just ended") from None
+
+
+def command_line_of(pid: int) -> list[str]:
+    """A process's arguments, or [] when it is gone or cannot be read."""
+    proc = Path(f"/proc/{pid}/cmdline")
+    if proc.parent.is_dir():
+        try:
+            return [arg.decode(errors="replace") for arg in proc.read_bytes().split(b"\0") if arg]
+        except OSError:
+            return []
+    try:  # macOS: no /proc. ps does not quote, but splitting on spaces keeps "jdas" and "train" apart.
+        result = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    except OSError:
+        return []
+    return result.stdout.split() if result.returncode == 0 else []
+
+
+def is_jdas_train(args: list[str]) -> bool:
+    """Whether a command line is `jdas train ...`: the jdas script, or `python -m jdas`, then train."""
+    for i, arg in enumerate(args):
+        if Path(arg).name == "jdas":
+            return i + 1 < len(args) and args[i + 1] == "train"
+    return False

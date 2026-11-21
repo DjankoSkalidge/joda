@@ -12,13 +12,17 @@ from urllib.parse import urlsplit
 import uvicorn
 
 from jdas.dashboard.app import create_app
+from jdas.dashboard.commands import Commands
 from jdas.pool import JdasError
 from jdas.project import PROJECT_FILENAME
 
 DEFAULT_PORT = 8359
 
 
-def serve(project: Path, port: int = DEFAULT_PORT, open_browser: bool = True, dev_page: str | None = None) -> None:
+def serve(
+    project: Path, port: int = DEFAULT_PORT, open_browser: bool = True, dev_page: str | None = None,
+    api_docs: bool = False,
+) -> None:
     """Serve the Dashboard on 127.0.0.1 until Ctrl+C.
 
     `dev_page` is a Vite dev server's address (e.g. http://127.0.0.1:5173), which
@@ -35,9 +39,13 @@ def serve(project: Path, port: int = DEFAULT_PORT, open_browser: bool = True, de
     print(f"Dashboard for {project}:\n  {url}\nCtrl+C to stop.", file=sys.stderr)
     if open_browser:
         webbrowser.open(url)  # the socket already listens, so the browser's request waits for the server
-    app = create_app(project, token, port)
+    commands = Commands()
+    app = create_app(project, token, port, commands=commands, api_docs=api_docs, dev_page=page)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-    server.run(sockets=[sock])
+    try:
+        server.run(sockets=[sock])
+    finally:
+        commands.close()  # the commands it started keep running (ADR 0015)
 
 
 def check_dev_page(url: str) -> str:

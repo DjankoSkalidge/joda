@@ -11,6 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from jdas.add_to_pool.shares import ShareType
+from jdas.media import MediaTypes
+
 RunStateName = Literal["running", "finished", "stopped", "failed", "crashed"]
 
 
@@ -42,6 +45,7 @@ class LabelCount(BaseModel):
     label: str
     boxes: int
     images: int = Field(description="images with at least one Box of this Label")
+    checked: int = Field(description="annotated images checked for this Label (its Checked Labels hold it)")
 
 
 class TestReserveSummary(BaseModel):
@@ -55,8 +59,19 @@ class TestReserveSummary(BaseModel):
     undecided: int = Field(description="annotated images not decided yet; annotate decides them")
 
 
+class LockHolder(BaseModel):
+    """Who holds a lock; fields are null when its file could not be read."""
+
+    pid: int | None
+    started: str | None
+    command: str | None
+
+
 class PoolSummary(BaseModel):
     labels: list[str] = Field(description="the Label set, in class-ID order")
+    open_in: LockHolder | None = Field(
+        description="the command that has the Pool open (annotate, add-to-pool, init); null when none (ADR 0014)"
+    )
     images: ImageCounts
     missing: int = Field(description="images recorded in the Metadata file but no longer in the folder")
     label_counts: list[LabelCount]
@@ -124,3 +139,144 @@ class RunDetail(RunSummary):
     )
     label_scores: list[Scores]
     epochs: list[Epoch] = Field(description="the epochs trained so far, from results.csv")
+
+
+# --- starting commands (ADR 0015) --------------------------------------------------------
+
+CommandName = Literal["add-to-pool", "annotate", "train", "inspect"]
+StatusName = Literal["annotated", "negative", "incomplete", "unannotated", "lost"]
+
+
+class Command(BaseModel):
+    """A jdas command this server started. Kept in its memory only, until it stops (ADR 0015)."""
+
+    id: str
+    command: CommandName
+    args: list[str] = Field(description="the arguments after 'jdas'")
+    started: str = Field(description="ISO 8601")
+    ended: str | None = Field(description="null while it runs")
+    exit_code: int | None = Field(description="null while it runs; 0 when it succeeded")
+    run: str | None = Field(description="train: the Training run's name")
+    marked: list[str] | None = Field(description="inspect: the Marked images, once the window is closed")
+
+
+class CommandDetail(Command):
+    stdout: str = Field(description="the end of what it printed on stdout")
+    stderr: str = Field(description="the end of what it printed on stderr: progress, warnings and errors")
+
+
+class AddToPoolRequest(BaseModel):
+    """`jdas add-to-pool`; a null field is left to the command's default (GET /api/config)."""
+
+    source: str = Field(description="the folder of photos and videos to pick from (an absolute path)")
+    count: int = Field(ge=1)
+    types: MediaTypes | None = None
+    share_type: ShareType | None = None
+    seed: int | None = None
+    min_size: int | None = Field(default=None, ge=1)
+    filter_blur: float | None = Field(default=None, ge=0, description="null: no blur filter")
+    ignore: list[str] = []
+    ignore_folder: list[str] = []
+
+
+class AnnotateRequest(BaseModel):
+    """`jdas annotate` on the Project's Pool."""
+
+    add_labels: list[str] = Field(default=[], description="Labels to add to the end of the Label set (Add Label)")
+    redo: list[str] = Field(default=[], description="only re-open these images")
+
+
+class TrainRequest(BaseModel):
+    """`jdas train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config)."""
+
+    family: str = Field(description="a Model family's name, from GET /api/config")
+    model: str | None = None
+    name: str | None = Field(default=None, description="the run's folder name; null: the next numbered name")
+    note: str | None = None
+    val: float | None = Field(default=None, gt=0, lt=1)
+    negatives: float | None = Field(default=None, ge=0, lt=1)
+    count: int | None = Field(default=None, ge=1)
+    seed: int | None = None
+
+
+class InspectRequest(BaseModel):
+    """`jdas inspect` with a Training run's ONNX model."""
+
+    run: str = Field(description="the Training run whose model to inspect with; it must be exported to ONNX")
+    on: Literal["test", "pool", "folder"] = Field(
+        default="test",
+        description="test: the run's test Split (val when it has none); pool: the Pool; folder: `folder`",
+    )
+    folder: str | None = Field(default=None, description="with on=folder: the folder to inspect (an absolute path)")
+    status: list[StatusName] = Field(default=[], description="with on=pool: only images with these statuses")
+    min_confidence: float | None = None
+
+
+class StopRequest(BaseModel):
+    mode: Literal["test", "skip-test"] = Field(
+        description="test: stop training, then test and export the best model so far; "
+        "skip-test: stop without testing (ADR 0013)"
+    )
+
+
+class PickFolderRequest(BaseModel):
+    title: str | None = None
+    start: str | None = Field(default=None, description="the folder the dialog opens in")
+
+
+class PickedFolder(BaseModel):
+    path: str | None = Field(description="the chosen folder's absolute path; null when cancelled")
+
+
+# --- the defaults the forms show (ADR 0015) ----------------------------------------------
+
+
+class AddToPoolConfig(BaseModel):
+    types: list[MediaTypes]
+    default_types: MediaTypes
+    share_types: list[ShareType]
+    default_share_type: ShareType
+    min_size: int = Field(description="pixels on the shorter side")
+    blur_threshold: float = Field(description="the blur filter's threshold when it is on; higher is stricter")
+
+
+class FamilyConfig(BaseModel):
+    name: str
+    title: str
+    default_model: str
+
+
+class TrainConfig(BaseModel):
+    families: list[FamilyConfig]
+    val: float
+    negatives: float
+    settings: dict[str, str | int | float | bool] = Field(description="the settings every run trains with")
+
+
+class InspectConfig(BaseModel):
+    min_confidence: float
+    min_confidence_lowest: float
+    min_confidence_highest: float
+    statuses: list[StatusName]
+
+
+class TestReserveConfig(BaseModel):
+    __test__ = False  # not a pytest test class, despite the name
+
+    fraction: float
+    negative_ratio: float
+
+
+class Windows(BaseModel):
+    """Whether annotate, inspect and the folder dialog can open (they need a display)."""
+
+    available: bool
+    reason: str | None = Field(description="why not, when they cannot")
+
+
+class Config(BaseModel):
+    add_to_pool: AddToPoolConfig
+    train: TrainConfig
+    inspect: InspectConfig
+    test_reserve: TestReserveConfig
+    windows: Windows

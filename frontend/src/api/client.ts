@@ -3,11 +3,16 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 
-export const api = createClient<paths>({ baseUrl: window.location.origin });
+// X-Jdas: jdas serve only accepts a request that changes something with this header, which a
+// form or another site's page cannot send (ADR 0015).
+export const api = createClient<paths>({ baseUrl: window.location.origin, headers: { "X-Jdas": "1" } });
 
 export type ProjectSummary = components["schemas"]["ProjectSummary"];
 export type RunSummary = components["schemas"]["RunSummary"];
 export type RunDetail = components["schemas"]["RunDetail"];
+export type Config = components["schemas"]["Config"];
+export type Command = components["schemas"]["Command"];
+export type CommandDetail = components["schemas"]["CommandDetail"];
 
 /** Why a request got no data: not signed in (an old or missing link), or another error. */
 export type Problem = { kind: "signed-out" } | { kind: "error"; detail: string };

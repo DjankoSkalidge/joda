@@ -309,14 +309,20 @@ jdas serve ~/projects/cats --port 8400 --no-browser
 
 Shows a Project in the browser: its Pool (images by status, Boxes per Label, the Test reserve)
 and its Training runs (running, finished, stopped, failed or crashed, with their scores and
-epochs so far). It only reads the Project's files and stores nothing of its own (ADR 0012).
-The page itself is not built yet; until then `/` links to the JSON API and to `/docs`, where
-every endpoint can be tried.
+epochs so far). It stores nothing of its own in the Project (ADR 0012).
+
+Its API can also start commands: `add-to-pool`, `annotate` (also to add a Label), `train` and
+`inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
+stopped, with or without testing. Annotate, inspect and the folder dialog open their windows on
+this machine, so they need a display: not when `jdas serve` runs over SSH. The commands started
+are remembered until `jdas serve` stops (ADR 0015). `jdas serve --api-docs` adds `/docs`, where
+every endpoint can be tried; it loads Swagger UI from a CDN, so it is off by default.
 
 It listens on `127.0.0.1` only. The link it prints holds a token that is new every time; the
 first visit swaps it for a cookie, and requests without it, or for another host name, are
-refused, so other websites open in the browser cannot read the Project. A taken port is an
-error, not a reason to pick another.
+refused, so other websites open in the browser cannot read the Project. A request that changes
+something must also come from the Dashboard's own page (its `Origin`), as JSON with the header
+`X-Jdas: 1`. A taken port is an error, not a reason to pick another.
 
 ## Develop
 

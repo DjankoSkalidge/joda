@@ -1,0 +1,514 @@
+"""The Dashboard's buttons (ADR 0015): starting commands, stopping runs, the folder dialog and the defaults.
+
+The commands are started for real, as processes, but of a fake `jdas` that only
+reports what it was asked to do.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from conftest import make_image  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD  # noqa: E402
+from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE  # noqa: E402
+from jdas.dashboard.app import create_app  # noqa: E402
+from jdas.dashboard.commands import Commands, is_jdas_train  # noqa: E402
+from jdas.inspection import DEFAULT_THRESHOLD, STATUSES  # noqa: E402
+from jdas.lock import hold, hold_pool  # noqa: E402
+from jdas.pool import DEFAULT_RESERVE_FRACTION  # noqa: E402
+from jdas.project import init_project  # noqa: E402
+from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL  # noqa: E402
+from jdas.train import FAMILIES, SETTINGS  # noqa: E402
+
+TOKEN = "s3cret"
+PORT = 8359
+ORIGIN = f"http://127.0.0.1:{PORT}"
+CHANGE = {"Origin": ORIGIN, "X-Jdas": "1"}
+
+# Reports its arguments on stderr; as inspect, prints Marked images on stdout; "fail" makes it fail.
+FAKE_JDAS = """
+import json, sys
+args = sys.argv[1:]
+print(json.dumps(args), file=sys.stderr)
+if any("fail" in a for a in args):
+    print("jdas: error: it failed", file=sys.stderr)
+    sys.exit(1)
+if args[0] == "inspect":
+    print("007.jpg")
+    print("012.jpg")
+"""
+
+FAKE_PICKER = """
+import sys
+args = sys.argv[1:]
+if "--title=broken" in args:
+    print("no display", file=sys.stderr)
+    sys.exit(1)
+if "--title=cancel" not in args:
+    print("/home/someone/photos")
+"""
+
+# A `jdas train` that holds its run's lock until a signal comes, and writes which one it was.
+FAKE_TRAIN = """
+import pathlib, signal, sys, time
+from jdas.lock import hold
+run = pathlib.Path(sys.argv[2])
+def stop(signum, frame):
+    (run / "signal").write_text(signal.Signals(signum).name)
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+with hold(run / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    (run / "ready").touch()
+    time.sleep(30)
+"""
+
+
+@pytest.fixture
+def project(tmp_path):
+    folder = tmp_path / "cats"
+    init_project(folder, ["cat", "dog"])
+    for name in ["001.jpg", "002.jpg"]:
+        make_image(folder / "pool", name)
+    return folder
+
+
+@pytest.fixture
+def commands(tmp_path):
+    fakes = tmp_path / "fakes"
+    fakes.mkdir()
+    (fakes / "jdas.py").write_text(FAKE_JDAS)
+    (fakes / "picker.py").write_text(FAKE_PICKER)
+    made = Commands(program=[sys.executable, str(fakes / "jdas.py")],
+                    picker=[sys.executable, str(fakes / "picker.py")], windows=None)
+    yield made
+    made.close()
+
+
+def client(project, commands, **options):
+    c = TestClient(create_app(project, TOKEN, PORT, page=project / "no-page", commands=commands, **options),
+                   base_url=ORIGIN)
+    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    return c
+
+
+def post(c, path, body=None, **headers):
+    return c.post(path, json={} if body is None else body, headers={**CHANGE, **headers})
+
+
+def finished(c, commands, response):
+    """The command a 202 answer started, once it has ended, with its output."""
+    assert response.status_code == 202, response.text
+    commands.wait(response.json()["id"], timeout=30)
+    return c.get(f"/api/commands/{response.json()['id']}").json()
+
+
+def args_of(detail):
+    return json.loads(detail["stderr"].splitlines()[0])
+
+
+# --- the defaults the forms show --------------------------------------------------------------
+
+
+def test_the_config_holds_the_defaults_the_commands_use(project, commands):
+    config = client(project, commands).get("/api/config").json()
+
+    assert config["add_to_pool"]["min_size"] == DEFAULT_MIN_SIZE
+    assert config["add_to_pool"]["blur_threshold"] == DEFAULT_BLUR_THRESHOLD
+    assert config["add_to_pool"]["types"] == ["images", "videos", "both"]
+    assert config["add_to_pool"]["default_types"] == "both"
+    assert config["add_to_pool"]["share_types"] == ["equal", "square", "random"]
+    assert config["train"]["families"] == [
+        {"name": f.name, "title": f.title, "default_model": f.default_model} for f in FAMILIES.values()]
+    assert config["train"]["val"] == DEFAULT_VAL
+    assert config["train"]["negatives"] == DEFAULT_NEGATIVE_RATIO
+    assert config["train"]["settings"] == SETTINGS
+    assert config["inspect"]["min_confidence"] == DEFAULT_THRESHOLD
+    assert config["inspect"]["statuses"] == list(STATUSES)
+    assert config["test_reserve"]["fraction"] == DEFAULT_RESERVE_FRACTION
+    assert config["windows"] == {"available": True, "reason": None}
+
+
+def test_the_status_names_the_api_takes_are_inspects():
+    from typing import get_args
+
+    from jdas.dashboard.models import StatusName
+
+    assert list(get_args(StatusName)) == list(STATUSES)
+
+
+# --- who may change things --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("headers, content", [
+    ({"X-Jdas": "1"}, "json"),  # no Origin: not a browser's own fetch
+    ({"Origin": "http://127.0.0.1:3000", "X-Jdas": "1"}, "json"),  # another local page: it gets the cookie too
+    ({"Origin": "https://evil.example", "X-Jdas": "1"}, "json"),
+    ({"Origin": ORIGIN}, "json"),  # no X-Jdas
+    ({"Origin": ORIGIN, "X-Jdas": "1"}, "form"),  # what a plain HTML form can send
+])
+def test_only_the_dashboards_own_page_can_start_a_command(project, commands, headers, content):
+    c = client(project, commands)
+    body = {"source": str(project), "count": 3}
+    if content == "json":
+        response = c.post("/api/commands/add-to-pool", json=body, headers=headers)
+    else:
+        response = c.post("/api/commands/add-to-pool", data={"source": "x"}, headers=headers)
+
+    assert response.status_code == 403
+    assert commands.list() == []
+
+
+def test_a_command_needs_the_sign_in_too(project, commands):
+    c = client(project, commands)
+    c.cookies.clear()
+
+    assert post(c, "/api/commands/annotate").status_code == 401
+    assert commands.list() == []
+
+
+def test_a_vite_dev_server_may_change_things_when_serve_was_told_of_it(project, commands):
+    c = client(project, commands, dev_page="http://127.0.0.1:5173")
+
+    response = post(c, "/api/commands/annotate", Origin="http://127.0.0.1:5173")
+
+    assert response.status_code == 202
+
+
+# --- add-to-pool --------------------------------------------------------------------------
+
+
+def test_add_to_pool_passes_every_option_so_no_value_is_read_as_another(project, commands, tmp_path):
+    c = client(project, commands)
+    source = tmp_path / "photos"
+    source.mkdir()
+
+    detail = finished(c, commands, post(c, "/api/commands/add-to-pool", {
+        "source": str(source), "count": 40, "types": "images", "share_type": "square", "seed": 7,
+        "min_size": 200, "filter_blur": 60, "ignore": ["IMG_*", "--evil"], "ignore_folder": ["screens*"],
+    }))
+
+    assert args_of(detail) == [
+        "add-to-pool", "--count=40", "--types=images", "--share-type=square", "--seed=7", "--min-size=200",
+        "--filter-blur=60.0", "--ignore=IMG_*", "--ignore=--evil", "--ignore-folder=screens*",
+        "--", str(source), str(project / "pool"),
+    ]
+    assert detail["exit_code"] == 0 and detail["ended"]
+
+
+def test_add_to_pool_leaves_unset_options_to_the_command(project, commands, tmp_path):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/add-to-pool", {"source": str(tmp_path), "count": 5}))
+
+    assert args_of(detail) == ["add-to-pool", "--count=5", "--", str(tmp_path), str(project / "pool")]
+
+
+@pytest.mark.parametrize("source", ["photos", "/no/such/folder"])
+def test_add_to_pool_needs_an_absolute_folder(project, commands, source):
+    response = post(client(project, commands), "/api/commands/add-to-pool", {"source": source, "count": 5})
+
+    assert response.status_code == 400
+    assert commands.list() == []
+
+
+def test_a_failed_command_keeps_its_exit_code_and_error(project, commands, tmp_path):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/add-to-pool", {
+        "source": str(tmp_path), "count": 5, "ignore": ["fail"]}))
+
+    assert detail["exit_code"] == 1
+    assert "jdas: error: it failed" in detail["stderr"]
+    assert [cmd["id"] for cmd in c.get("/api/commands").json()] == [detail["id"]]
+
+
+def test_an_unknown_command_is_not_found(project, commands):
+    assert client(project, commands).get("/api/commands/99").status_code == 404
+
+
+# --- the Pool lock (ADR 0014) ---------------------------------------------------------------
+
+
+def test_a_pool_open_in_another_command_refuses_at_once_and_says_who(project, commands, tmp_path):
+    c = client(project, commands)
+
+    with hold_pool(project / "pool", "jdas annotate cats"):
+        annotate = post(c, "/api/commands/annotate")
+        adding = post(c, "/api/commands/add-to-pool", {"source": str(tmp_path), "count": 5})
+        summary = c.get("/api/project").json()["pool"]
+
+    assert annotate.status_code == adding.status_code == 409
+    assert "jdas annotate cats" in annotate.json()["detail"]
+    assert summary["open_in"]["command"] == "jdas annotate cats"
+    assert summary["open_in"]["pid"] == os.getpid()
+    assert c.get("/api/project").json()["pool"]["open_in"] is None  # not kept from the cache
+    assert commands.list() == []
+
+
+# --- annotate and Add Label ---------------------------------------------------------------
+
+
+def test_annotate_opens_on_the_pool(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"redo": ["001.jpg"]}))
+
+    assert args_of(detail) == ["annotate", "--redo", "001.jpg", "--", str(project / "pool")]
+
+
+def test_add_label_passes_the_whole_label_set_with_the_new_ones_at_the_end(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"add_labels": ["bird", " fox "]}))
+
+    assert args_of(detail) == ["annotate", "--labels=cat,dog,bird,fox", "--", str(project / "pool")]
+
+
+@pytest.mark.parametrize("body", [
+    {"add_labels": ["dog"]}, {"add_labels": ["a,b"]}, {"add_labels": [""]}, {"add_labels": ["fox", "fox"]},
+    {"redo": ["--labels=x"]},
+])
+def test_annotate_refuses_what_would_not_be_read_as_meant(project, commands, body):
+    response = post(client(project, commands), "/api/commands/annotate", body)
+
+    assert response.status_code == 400
+    assert commands.list() == []
+
+
+def test_without_a_display_no_window_opens_and_the_config_says_why(project, tmp_path):
+    no_display = Commands(program=[sys.executable, "-c", "pass"], windows="no display: started over SSH")
+    try:
+        c = client(project, no_display)
+        response = post(c, "/api/commands/annotate")
+        picked = post(c, "/api/pick-folder")
+        windows = c.get("/api/config").json()["windows"]
+    finally:
+        no_display.close()
+
+    assert response.status_code == picked.status_code == 409
+    assert "started over SSH" in response.json()["detail"]
+    assert windows == {"available": False, "reason": "no display: started over SSH"}
+
+
+# --- train ------------------------------------------------------------------------------------
+
+
+def test_train_names_the_run_itself_and_never_asks(project, commands):
+    c = client(project, commands)
+    (project / "runs" / "001-yolo26m").mkdir()
+
+    response = post(c, "/api/commands/train", {"family": "yolo", "note": "--fixed boxes", "val": 0.25})
+    detail = finished(c, commands, response)
+
+    assert response.json()["run"] == detail["run"] == "002-yolo26m"
+    assert args_of(detail) == [
+        "train", "yolo", "--name=002-yolo26m", "--note=--fixed boxes", "--val=0.25", "-y", "--", str(project)]
+
+
+def test_train_takes_a_model_and_a_name(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/train", {
+        "family": "rt-detr", "model": "rtdetr-x", "name": "big", "count": 300, "seed": 1, "negatives": 0}))
+
+    assert args_of(detail) == ["train", "rt-detr", "--model=rtdetr-x", "--name=big", "--negatives=0.0",
+                               "--count=300", "--seed=1", "-y", "--", str(project)]
+
+
+@pytest.mark.parametrize("body", [
+    {"family": "detr"}, {"family": "yolo", "name": "a/b"}, {"family": "yolo", "name": "taken"},
+    {"family": "yolo", "model": "/no/such/model.pt"},
+])
+def test_train_refuses_a_request_it_cannot_carry_out(project, commands, body):
+    (project / "runs" / "taken").mkdir()
+
+    assert post(client(project, commands), "/api/commands/train", body).status_code == 400
+
+
+def test_train_refuses_while_another_run_is_running(project, commands):
+    running = project / "runs" / "001-yolo26m"
+    running.mkdir()
+
+    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+        response = post(client(project, commands), "/api/commands/train", {"family": "yolo"})
+
+    assert response.status_code == 409
+    assert "jdas train yolo cats -y" in response.json()["detail"]
+
+
+# --- inspect ----------------------------------------------------------------------------------
+
+
+def exported_run(project, name="001-yolo26m", test_split=True):
+    run = project / "runs" / name
+    training_set = run / "training_set"
+    splits = ["train", "val", *(["test"] if test_split else [])]
+    for split in splits:
+        make_image(training_set / "images" / split, f"{split}.jpg")
+        (training_set / "labels" / split).mkdir(parents=True)
+        (training_set / "labels" / split / f"{split}.txt").write_text("")
+    (training_set / "data.yaml").write_text(
+        "".join(f"{split}: images/{split}\n" for split in splits) + "names:\n  0: cat\n  1: dog\n")
+    (run / "weights").mkdir()
+    onnx = run / "weights" / "best.onnx"
+    onnx.write_bytes(b"onnx")
+    (run / "jdas_train.json").write_text(json.dumps({"training_set": str(training_set), "onnx": str(onnx)}))
+    return run
+
+
+def test_inspect_on_a_runs_test_split_and_the_marked_images_come_back(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name, "min_confidence": 0.4}))
+
+    assert args_of(detail) == ["inspect", "--min-confidence=0.4", "--", str(run / "weights" / "best.onnx"),
+                               str(run / "training_set" / "images" / "test")]
+    assert detail["marked"] == ["007.jpg", "012.jpg"]
+
+
+def test_inspect_uses_val_when_the_training_set_has_no_test_split(project, commands):
+    run = exported_run(project, test_split=False)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name}))
+
+    assert args_of(detail)[-1] == str(run / "training_set" / "images" / "val")
+
+
+def test_inspect_on_the_pool_by_status_or_on_any_folder(project, commands, tmp_path):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    pool = finished(c, commands, post(c, "/api/commands/inspect", {
+        "run": run.name, "on": "pool", "status": ["unannotated", "incomplete"]}))
+    folder = finished(c, commands, post(c, "/api/commands/inspect", {
+        "run": run.name, "on": "folder", "folder": str(tmp_path)}))
+
+    onnx = str(run / "weights" / "best.onnx")
+    assert args_of(pool) == ["inspect", "--status", "unannotated", "incomplete", "--", onnx, str(project / "pool")]
+    assert args_of(folder) == ["inspect", "--", onnx, str(tmp_path)]
+
+
+def test_inspect_needs_an_onnx_model(project, commands):
+    run = exported_run(project)
+    (run / "weights" / "best.onnx").unlink()
+    c = client(project, commands)
+
+    assert post(c, "/api/commands/inspect", {"run": run.name}).status_code == 409
+    assert post(c, "/api/commands/inspect", {"run": "no-such-run"}).status_code == 404
+    assert commands.list() == []
+
+
+# --- stopping a Training run (ADR 0013) ----------------------------------------------------
+
+
+@pytest.fixture
+def start_train(project, tmp_path):
+    """Start a fake `jdas train` that holds a run's lock: in a session of its own, or in ours."""
+    script = tmp_path / "bin" / "jdas"
+    script.parent.mkdir()
+    script.write_text(FAKE_TRAIN)
+    processes = []
+
+    def start(name, own_session=True):
+        run = project / "runs" / name
+        run.mkdir(parents=True)
+        processes.append(subprocess.Popen([sys.executable, str(script), "train", str(run)],
+                                          start_new_session=own_session))
+        deadline = time.monotonic() + 10
+        while not (run / "ready").exists():
+            assert time.monotonic() < deadline, "the fake train did not start"
+            time.sleep(0.02)
+        return run, processes[-1]
+
+    yield start
+    for process in processes:
+        process.kill()
+        process.wait()
+
+
+@pytest.mark.parametrize("mode, sent", [("test", "SIGINT"), ("skip-test", "SIGTERM")])
+def test_stop_signals_a_run_the_dashboard_started(project, commands, start_train, mode, sent):
+    run, process = start_train("001-yolo26m")
+
+    response = post(client(project, commands), f"/api/runs/{run.name}/stop", {"mode": mode})
+    process.wait(10)
+
+    assert response.status_code == 202
+    assert (run / "signal").read_text() == sent
+
+
+def test_a_run_started_in_a_terminal_can_only_be_stopped_without_testing(project, commands, start_train):
+    run, process = start_train("001-yolo26m", own_session=False)
+    c = client(project, commands)
+
+    refused = post(c, f"/api/runs/{run.name}/stop", {"mode": "test"})
+    stopped = post(c, f"/api/runs/{run.name}/stop", {"mode": "skip-test"})
+    process.wait(10)
+
+    assert refused.status_code == 409 and "terminal" in refused.json()["detail"]
+    assert stopped.status_code == 202
+    assert (run / "signal").read_text() == "SIGTERM"
+
+
+def test_stop_refuses_a_run_that_is_not_running_or_a_lock_held_by_something_else(project, commands):
+    c = client(project, commands)
+    (project / "runs" / "001-yolo26m").mkdir()
+    other = project / "runs" / "002-yolo26m"
+    other.mkdir()
+
+    not_running = post(c, "/api/runs/001-yolo26m/stop", {"mode": "skip-test"})
+    with hold(other / "jdas_train.lock", "jdas train yolo cats -y", "busy"):  # held by pytest, not jdas train
+        not_train = post(c, "/api/runs/002-yolo26m/stop", {"mode": "skip-test"})
+
+    assert not_running.status_code == 409 and "not running" in not_running.json()["detail"]
+    assert not_train.status_code == 409 and "no longer a jdas train" in not_train.json()["detail"]
+    assert post(c, "/api/runs/nothing/stop", {"mode": "test"}).status_code == 404
+
+
+@pytest.mark.parametrize("args, expected", [
+    (["/usr/bin/python3", "/home/x/.venv/bin/jdas", "train", "yolo", "cats"], True),
+    (["/usr/bin/python3", "-m", "jdas", "train", "yolo", "cats"], True),
+    (["/usr/bin/python3", "-m", "jdas", "annotate", "cats"], False),
+    (["/usr/bin/python3", "-m", "pytest", "tests"], False),
+    (["vim", "train"], False),
+    ([], False),
+])
+def test_is_jdas_train(args, expected):
+    assert is_jdas_train(args) is expected
+
+
+def test_the_signals_reach_a_train_started_as_the_dashboard_starts_it():
+    # start_new_session makes the process lead its own group, which "stop and test" relies on.
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        assert os.getpgid(process.pid) == process.pid
+    finally:
+        os.kill(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+# --- the folder dialog ------------------------------------------------------------------------
+
+
+def test_the_folder_dialog_answers_with_the_chosen_folder_or_none(project, commands):
+    c = client(project, commands)
+
+    chosen = post(c, "/api/pick-folder", {"title": "Source folder", "start": "/home"})
+    cancelled = post(c, "/api/pick-folder", {"title": "cancel"})
+    broken = post(c, "/api/pick-folder", {"title": "broken"})
+
+    assert chosen.status_code == 200 and chosen.json() == {"path": "/home/someone/photos"}
+    assert cancelled.json() == {"path": None}
+    assert broken.status_code == 500 and "no display" in broken.json()["detail"]

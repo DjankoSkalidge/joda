@@ -1,6 +1,397 @@
 {
   "components": {
     "schemas": {
+      "AddToPoolConfig": {
+        "properties": {
+          "blur_threshold": {
+            "description": "the blur filter's threshold when it is on; higher is stricter",
+            "title": "Blur Threshold",
+            "type": "number"
+          },
+          "default_share_type": {
+            "$ref": "#/components/schemas/ShareType"
+          },
+          "default_types": {
+            "$ref": "#/components/schemas/MediaTypes"
+          },
+          "min_size": {
+            "description": "pixels on the shorter side",
+            "title": "Min Size",
+            "type": "integer"
+          },
+          "share_types": {
+            "items": {
+              "$ref": "#/components/schemas/ShareType"
+            },
+            "title": "Share Types",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/MediaTypes"
+            },
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "default_types",
+          "share_types",
+          "default_share_type",
+          "min_size",
+          "blur_threshold"
+        ],
+        "title": "AddToPoolConfig",
+        "type": "object"
+      },
+      "AddToPoolRequest": {
+        "description": "`jdas add-to-pool`; a null field is left to the command's default (GET /api/config).",
+        "properties": {
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "filter_blur": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: no blur filter",
+            "title": "Filter Blur"
+          },
+          "ignore": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignore",
+            "type": "array"
+          },
+          "ignore_folder": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignore Folder",
+            "type": "array"
+          },
+          "min_size": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Size"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "share_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShareType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "description": "the folder of photos and videos to pick from (an absolute path)",
+            "title": "Source",
+            "type": "string"
+          },
+          "types": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaTypes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "count"
+        ],
+        "title": "AddToPoolRequest",
+        "type": "object"
+      },
+      "AnnotateRequest": {
+        "description": "`jdas annotate` on the Project's Pool.",
+        "properties": {
+          "add_labels": {
+            "default": [],
+            "description": "Labels to add to the end of the Label set (Add Label)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Add Labels",
+            "type": "array"
+          },
+          "redo": {
+            "default": [],
+            "description": "only re-open these images",
+            "items": {
+              "type": "string"
+            },
+            "title": "Redo",
+            "type": "array"
+          }
+        },
+        "title": "AnnotateRequest",
+        "type": "object"
+      },
+      "Command": {
+        "description": "A jdas command this server started. Kept in its memory only, until it stops (ADR 0015).",
+        "properties": {
+          "args": {
+            "description": "the arguments after 'jdas'",
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "enum": [
+              "add-to-pool",
+              "annotate",
+              "train",
+              "inspect"
+            ],
+            "title": "Command",
+            "type": "string"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null while it runs",
+            "title": "Ended"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null while it runs; 0 when it succeeded",
+            "title": "Exit Code"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "marked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "inspect: the Marked images, once the window is closed",
+            "title": "Marked"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train: the Training run's name",
+            "title": "Run"
+          },
+          "started": {
+            "description": "ISO 8601",
+            "title": "Started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "command",
+          "args",
+          "started",
+          "ended",
+          "exit_code",
+          "run",
+          "marked"
+        ],
+        "title": "Command",
+        "type": "object"
+      },
+      "CommandDetail": {
+        "properties": {
+          "args": {
+            "description": "the arguments after 'jdas'",
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "enum": [
+              "add-to-pool",
+              "annotate",
+              "train",
+              "inspect"
+            ],
+            "title": "Command",
+            "type": "string"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null while it runs",
+            "title": "Ended"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null while it runs; 0 when it succeeded",
+            "title": "Exit Code"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "marked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "inspect: the Marked images, once the window is closed",
+            "title": "Marked"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train: the Training run's name",
+            "title": "Run"
+          },
+          "started": {
+            "description": "ISO 8601",
+            "title": "Started",
+            "type": "string"
+          },
+          "stderr": {
+            "description": "the end of what it printed on stderr: progress, warnings and errors",
+            "title": "Stderr",
+            "type": "string"
+          },
+          "stdout": {
+            "description": "the end of what it printed on stdout",
+            "title": "Stdout",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "command",
+          "args",
+          "started",
+          "ended",
+          "exit_code",
+          "run",
+          "marked",
+          "stdout",
+          "stderr"
+        ],
+        "title": "CommandDetail",
+        "type": "object"
+      },
+      "Config": {
+        "properties": {
+          "add_to_pool": {
+            "$ref": "#/components/schemas/AddToPoolConfig"
+          },
+          "inspect": {
+            "$ref": "#/components/schemas/InspectConfig"
+          },
+          "test_reserve": {
+            "$ref": "#/components/schemas/TestReserveConfig"
+          },
+          "train": {
+            "$ref": "#/components/schemas/TrainConfig"
+          },
+          "windows": {
+            "$ref": "#/components/schemas/Windows"
+          }
+        },
+        "required": [
+          "add_to_pool",
+          "train",
+          "inspect",
+          "test_reserve",
+          "windows"
+        ],
+        "title": "Config",
+        "type": "object"
+      },
       "Epoch": {
         "description": "One row of Ultralytics' results.csv.",
         "properties": {
@@ -93,6 +484,29 @@
         "title": "ErrorDetail",
         "type": "object"
       },
+      "FamilyConfig": {
+        "properties": {
+          "default_model": {
+            "title": "Default Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "default_model"
+        ],
+        "title": "FamilyConfig",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -148,10 +562,118 @@
         "title": "ImageCounts",
         "type": "object"
       },
+      "InspectConfig": {
+        "properties": {
+          "min_confidence": {
+            "title": "Min Confidence",
+            "type": "number"
+          },
+          "min_confidence_highest": {
+            "title": "Min Confidence Highest",
+            "type": "number"
+          },
+          "min_confidence_lowest": {
+            "title": "Min Confidence Lowest",
+            "type": "number"
+          },
+          "statuses": {
+            "items": {
+              "enum": [
+                "annotated",
+                "negative",
+                "incomplete",
+                "unannotated",
+                "lost"
+              ],
+              "type": "string"
+            },
+            "title": "Statuses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "min_confidence",
+          "min_confidence_lowest",
+          "min_confidence_highest",
+          "statuses"
+        ],
+        "title": "InspectConfig",
+        "type": "object"
+      },
+      "InspectRequest": {
+        "description": "`jdas inspect` with a Training run's ONNX model.",
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with on=folder: the folder to inspect (an absolute path)",
+            "title": "Folder"
+          },
+          "min_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Confidence"
+          },
+          "on": {
+            "default": "test",
+            "description": "test: the run's test Split (val when it has none); pool: the Pool; folder: `folder`",
+            "enum": [
+              "test",
+              "pool",
+              "folder"
+            ],
+            "title": "On",
+            "type": "string"
+          },
+          "run": {
+            "description": "the Training run whose model to inspect with; it must be exported to ONNX",
+            "title": "Run",
+            "type": "string"
+          },
+          "status": {
+            "default": [],
+            "description": "with on=pool: only images with these statuses",
+            "items": {
+              "enum": [
+                "annotated",
+                "negative",
+                "incomplete",
+                "unannotated",
+                "lost"
+              ],
+              "type": "string"
+            },
+            "title": "Status",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "title": "InspectRequest",
+        "type": "object"
+      },
       "LabelCount": {
         "properties": {
           "boxes": {
             "title": "Boxes",
+            "type": "integer"
+          },
+          "checked": {
+            "description": "annotated images checked for this Label (its Checked Labels hold it)",
+            "title": "Checked",
             "type": "integer"
           },
           "images": {
@@ -167,9 +689,115 @@
         "required": [
           "label",
           "boxes",
-          "images"
+          "images",
+          "checked"
         ],
         "title": "LabelCount",
+        "type": "object"
+      },
+      "LockHolder": {
+        "description": "Who holds a lock; fields are null when its file could not be read.",
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          }
+        },
+        "required": [
+          "pid",
+          "started",
+          "command"
+        ],
+        "title": "LockHolder",
+        "type": "object"
+      },
+      "MediaTypes": {
+        "description": "Which kinds of Source Media to pick from.",
+        "enum": [
+          "images",
+          "videos",
+          "both"
+        ],
+        "title": "MediaTypes",
+        "type": "string"
+      },
+      "PickFolderRequest": {
+        "properties": {
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the folder the dialog opens in",
+            "title": "Start"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "PickFolderRequest",
+        "type": "object"
+      },
+      "PickedFolder": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the chosen folder's absolute path; null when cancelled",
+            "title": "Path"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "PickedFolder",
         "type": "object"
       },
       "PoolSummary": {
@@ -197,12 +825,24 @@
             "title": "Missing",
             "type": "integer"
           },
+          "open_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LockHolder"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the command that has the Pool open (annotate, add-to-pool, init); null when none (ADR 0014)"
+          },
           "test_reserve": {
             "$ref": "#/components/schemas/TestReserveSummary"
           }
         },
         "required": [
           "labels",
+          "open_in",
           "images",
           "missing",
           "label_counts",
@@ -746,6 +1386,51 @@
         "title": "Session",
         "type": "object"
       },
+      "ShareType": {
+        "enum": [
+          "equal",
+          "square",
+          "random"
+        ],
+        "title": "ShareType",
+        "type": "string"
+      },
+      "StopRequest": {
+        "properties": {
+          "mode": {
+            "description": "test: stop training, then test and export the best model so far; skip-test: stop without testing (ADR 0013)",
+            "enum": [
+              "test",
+              "skip-test"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "StopRequest",
+        "type": "object"
+      },
+      "TestReserveConfig": {
+        "properties": {
+          "fraction": {
+            "title": "Fraction",
+            "type": "number"
+          },
+          "negative_ratio": {
+            "title": "Negative Ratio",
+            "type": "number"
+          }
+        },
+        "required": [
+          "fraction",
+          "negative_ratio"
+        ],
+        "title": "TestReserveConfig",
+        "type": "object"
+      },
       "TestReserveSummary": {
         "properties": {
           "fraction": {
@@ -788,6 +1473,152 @@
         "title": "TestReserveSummary",
         "type": "object"
       },
+      "TrainConfig": {
+        "properties": {
+          "families": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyConfig"
+            },
+            "title": "Families",
+            "type": "array"
+          },
+          "negatives": {
+            "title": "Negatives",
+            "type": "number"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "the settings every run trains with",
+            "title": "Settings",
+            "type": "object"
+          },
+          "val": {
+            "title": "Val",
+            "type": "number"
+          }
+        },
+        "required": [
+          "families",
+          "val",
+          "negatives",
+          "settings"
+        ],
+        "title": "TrainConfig",
+        "type": "object"
+      },
+      "TrainRequest": {
+        "description": "`jdas train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config).",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "family": {
+            "description": "a Model family's name, from GET /api/config",
+            "title": "Family",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run's folder name; null: the next numbered name",
+            "title": "Name"
+          },
+          "negatives": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Negatives"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "val": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val"
+          }
+        },
+        "required": [
+          "family"
+        ],
+        "title": "TrainRequest",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -827,6 +1658,33 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Windows": {
+        "description": "Whether annotate, inspect and the folder dialog can open (they need a display).",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not, when they cannot",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "reason"
+        ],
+        "title": "Windows",
+        "type": "object"
       }
     }
   },
@@ -836,6 +1694,673 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/commands": {
+      "get": {
+        "description": "The commands this server started, oldest first; forgotten when it stops (ADR 0015).",
+        "operationId": "listCommands",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Command"
+                  },
+                  "title": "Response Listcommands",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Listcommands"
+      }
+    },
+    "/api/commands/add-to-pool": {
+      "post": {
+        "description": "Start `jdas add-to-pool` into the Project's Pool.",
+        "operationId": "startAddToPool",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToPoolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Startaddtopool"
+      }
+    },
+    "/api/commands/annotate": {
+      "post": {
+        "description": "Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label).",
+        "operationId": "startAnnotate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Startannotate"
+      }
+    },
+    "/api/commands/inspect": {
+      "post": {
+        "description": "Open inspect with a Training run's ONNX model, on its test Split, the Pool, or a folder.",
+        "operationId": "startInspect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Startinspect"
+      }
+    },
+    "/api/commands/train": {
+      "post": {
+        "description": "Start a Training run on the Project's Pool, with -y; its name is in the answer.",
+        "operationId": "startTrain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Starttrain"
+      }
+    },
+    "/api/commands/{id}": {
+      "get": {
+        "description": "One command, with the end of its output.",
+        "operationId": "getCommand",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getcommand"
+      }
+    },
+    "/api/config": {
+      "get": {
+        "description": "The defaults, choices and limits of the commands' options, for the Dashboard's forms (ADR 0015).",
+        "operationId": "getConfig",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Config"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getconfig"
+      }
+    },
+    "/api/pick-folder": {
+      "post": {
+        "description": "Open the system's folder dialog on this machine; answers when a folder is chosen or it is cancelled.",
+        "operationId": "pickFolder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickFolderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickedFolder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Pickfolder"
+      }
+    },
     "/api/project": {
       "get": {
         "description": "The Project and its Pool: images by status, Boxes per Label, and the Test reserve.\n\nAnswers 304 to an `If-None-Match` with the ETag of the last answer while the Pool is unchanged.",
@@ -1006,6 +2531,114 @@
           }
         },
         "summary": "Getrun"
+      }
+    },
+    "/api/runs/{name}/stop": {
+      "post": {
+        "description": "Ask a running Training run to stop; it records how it ended itself (ADR 0013).",
+        "operationId": "stopRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stoprun"
       }
     },
     "/api/session": {

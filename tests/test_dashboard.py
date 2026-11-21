@@ -120,9 +120,11 @@ def test_the_project_summary_counts_the_pool(tmp_path):
     assert summary["labels"] == ["cat", "dog", "bird"]
     assert summary["images"] == {"total": 5, "annotated": 0, "negative": 1, "incomplete": 1,
                                  "unannotated": 2, "lost": 1}
-    assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1},
-                                       {"label": "dog", "boxes": 1, "images": 1},
-                                       {"label": "bird", "boxes": 0, "images": 0}]
+    # a.jpg was checked for cat and dog before bird was added; b.jpg for all three
+    assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1, "checked": 2},
+                                       {"label": "dog", "boxes": 1, "images": 1, "checked": 2},
+                                       {"label": "bird", "boxes": 0, "images": 0, "checked": 1}]
+    assert summary["open_in"] is None
     assert summary["test_reserve"]["reserved_with_boxes"] == 1
     assert summary["test_reserve"]["undecided"] == 0
     assert summary["missing"] == 0
@@ -212,7 +214,7 @@ def test_without_a_built_page_a_placeholder_points_to_the_api(tmp_path):
     response = client(project(tmp_path), page=tmp_path / "no-page").get("/")
 
     assert response.status_code == 200
-    assert "/api/project" in response.text and "/docs" in response.text
+    assert "/api/project" in response.text and "/api/config" in response.text
 
 
 def test_the_built_page_is_served_and_routes_fall_back_to_it(tmp_path):
@@ -232,13 +234,30 @@ def test_the_built_page_is_served_and_routes_fall_back_to_it(tmp_path):
 
 
 def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
-    schema = client(project(tmp_path)).get("/openapi.json").json()
+    schema = create_app(project(tmp_path), TOKEN, PORT).openapi()
 
-    assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch"} <= set(schema["components"]["schemas"])
-    assert set(schema["paths"]) == {"/api/session", "/api/project", "/api/runs", "/api/runs/{name}"}
+    assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch", "Config", "Command"} <= set(
+        schema["components"]["schemas"])
+    assert set(schema["paths"]) == {
+        "/api/session", "/api/project", "/api/runs", "/api/runs/{name}", "/api/config", "/api/commands",
+        "/api/commands/{id}", "/api/commands/add-to-pool", "/api/commands/annotate", "/api/commands/train",
+        "/api/commands/inspect", "/api/runs/{name}/stop", "/api/pick-folder",
+    }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
-    assert ids == {"getSession", "getProject", "listRuns", "getRun"}
+    assert ids == {"getSession", "getProject", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
+                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "stopRun", "pickFolder"}
     assert "ErrorDetail" in schema["components"]["schemas"]
+
+
+def test_the_api_docs_are_only_served_when_asked_for(tmp_path):
+    folder = project(tmp_path)
+    page = tmp_path / "no-page"
+
+    assert client(folder, page=page).get("/docs").status_code == 404
+    assert "swagger" not in client(folder, page=page).get("/openapi.json").text.lower()
+    docs = TestClient(create_app(folder, TOKEN, PORT, page=page, api_docs=True), base_url=f"http://127.0.0.1:{PORT}")
+    assert docs.get("/docs").status_code == 200
+    assert docs.get("/openapi.json").json()["paths"]
 
 
 def test_the_committed_schema_is_up_to_date():

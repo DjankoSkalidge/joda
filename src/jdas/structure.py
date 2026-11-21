@@ -17,6 +17,7 @@ from jdas.yolo_folder import DATA_YAML
 SPLITS = ("train", "val", "test")
 STRUCTURE_RECORD = "jdas_structure.json"
 DEFAULT_NEGATIVE_RATIO = 0.1
+DEFAULT_VAL = 0.2  # the share of the images not reserved for Test that go to val
 
 
 @dataclass
@@ -45,7 +46,7 @@ class Plan:
 
 def plan_training_set(
     pool: Pool,
-    val: float = 0.2,
+    val: float = DEFAULT_VAL,
     negatives: float | None = None,
     seed: int | None = None,
     count: int | None = None,

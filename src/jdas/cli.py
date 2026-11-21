@@ -19,9 +19,15 @@ from jdas.inspection import (
     find_images,
     manual_boxes_for,
 )
-from jdas.pool import METADATA_FILENAME, JdasError, Pool
+from jdas.pool import (
+    DEFAULT_RESERVE_FRACTION,
+    DEFAULT_RESERVE_NEGATIVE_RATIO,
+    METADATA_FILENAME,
+    JdasError,
+    Pool,
+)
 from jdas.session import AnnotationSession
-from jdas.structure import SPLITS, Plan, plan_training_set
+from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
@@ -56,13 +62,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     init.add_argument(
         "--reserve", type=float, metavar="F",
-        help="the share of images with Boxes reserved for Test (default 0.1); "
+        help=f"the share of images with Boxes reserved for Test (default {DEFAULT_RESERVE_FRACTION:g}); "
         "only while no image is decided yet",
     )
     init.add_argument(
         "--reserve-negatives", type=float, metavar="R",
         help="the share of Negative samples the Test reserve holds; set it to the share of empty "
-        "pictures the model will meet in use (default 0.1)",
+        f"pictures the model will meet in use (default {DEFAULT_RESERVE_NEGATIVE_RATIO:g})",
     )
 
     annotate = sub.add_parser(
@@ -112,6 +118,10 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
     serve.add_argument("--port", type=int, default=8359, help="the port to listen on (default: 8359)")
     serve.add_argument("--no-browser", action="store_true", help="only print the link; do not open a browser")
     serve.add_argument(
+        "--api-docs", action="store_true",
+        help="also serve the API's interactive docs at /docs; they load Swagger UI from a CDN",
+    )
+    serve.add_argument(
         "--dev-page", metavar="URL",
         help="while working on the page: open it on the Vite dev server at URL (e.g. http://127.0.0.1:5173), "
         "which passes the API on to this server",
@@ -149,11 +159,11 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         pool = parser.add_argument_group("when FOLDER is a Pool")
         pool.add_argument(
             "--val", type=float, metavar="F",
-            help="fraction of the images not reserved for Test that go to val (default 0.2)",
+            help=f"fraction of the images not reserved for Test that go to val (default {DEFAULT_VAL:g})",
         )
         pool.add_argument(
             "--negatives", type=float, metavar="R",
-            help="Negative ratio in train and val, 0 to below 1 (default 0.1; an explicit ratio "
+            help=f"Negative ratio in train and val, 0 to below 1 (default {DEFAULT_NEGATIVE_RATIO:g}; an explicit ratio "
             "that cannot be reached is an error)",
         )
         pool.add_argument(
@@ -490,7 +500,8 @@ def _serve(args: argparse.Namespace) -> int:
             f"jdas serve needs FastAPI and uvicorn ({e.name} is missing); install them with "
             "'./install.sh --extra dashboard' (or 'uv sync --extra dashboard', or pip install 'jdas[dashboard]')"
         ) from e
-    serve(args.project, args.port, open_browser=not args.no_browser, dev_page=args.dev_page)
+    serve(args.project, args.port, open_browser=not args.no_browser, dev_page=args.dev_page,
+          api_docs=args.api_docs)
     return 0
 
 
@@ -512,7 +523,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         return None
     plan = plan_training_set(
         Pool.open(folder),
-        val=0.2 if args.val is None else args.val,
+        val=DEFAULT_VAL if args.val is None else args.val,
         negatives=args.negatives,
         seed=args.seed,
         count=args.count,
