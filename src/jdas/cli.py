@@ -174,6 +174,12 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "them; the test Split is always the whole Test reserve (default: every usable image)",
         )
         pool.add_argument("--seed", type=int, help="seed for train and val (default: random, recorded)")
+        pool.add_argument(
+            "--only-labels", type=_parse_labels, metavar="LABELS",
+            help="train on these Labels only, comma-separated, e.g. pigeon,sparrow; Boxes of other Labels "
+            "are left out, so an image with only those is a Negative sample, and images need only be "
+            "checked for these (default: the whole Label set)",
+        )
         parser.add_argument(
             "--model", metavar="MODEL",
             help=f"a model name such as {family.default_model} (downloaded) or a .pt file to "
@@ -536,7 +542,8 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
     if folder.is_dir() and not is_pool and not is_set:
         raise JdasError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'jdas annotate' "
                         f"on it first) nor a Training set (it has no {DATA_YAML})")
-    pool_options = [f"--{name}" for name in ("val", "negatives", "count", "seed") if getattr(args, name) is not None]
+    pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "negatives", "count", "seed", "only_labels")
+                    if getattr(args, name) is not None]
     if not is_pool:
         if pool_options:
             raise JdasError(f"{', '.join(pool_options)} only apply when FOLDER is a Pool; "
@@ -548,6 +555,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         negatives=args.negatives,
         seed=args.seed,
         count=args.count,
+        only_labels=args.only_labels,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
@@ -558,7 +566,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
 
 
 def _summary_table(plan: Plan) -> str:
-    labels = plan.pool.labels
+    labels = plan.labels
     rows = [["Split", "Images", "Negatives", "", *labels]]
     for split in SPLITS:
         names = plan.splits[split]

@@ -1130,6 +1130,21 @@
             "title": "Label Scores",
             "type": "array"
           },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Labels it trains on, by class ID; null when not recorded",
+            "title": "Labels"
+          },
           "model": {
             "anyOf": [
               {
@@ -1304,6 +1319,7 @@
           "scores",
           "test_fingerprint",
           "onnx",
+          "labels",
           "pid",
           "command",
           "training_set",
@@ -1363,6 +1379,21 @@
               }
             ],
             "title": "Family"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Labels it trains on, by class ID; null when not recorded",
+            "title": "Labels"
           },
           "model": {
             "anyOf": [
@@ -1485,6 +1516,7 @@
           "scores",
           "test_fingerprint",
           "onnx",
+          "labels",
           "pid"
         ],
         "title": "RunSummary",
@@ -1769,6 +1801,21 @@
               }
             ],
             "title": "Note"
+          },
+          "only_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train on these Labels only (ADR 0017); null: the whole Label set",
+            "title": "Only Labels"
           },
           "seed": {
             "anyOf": [

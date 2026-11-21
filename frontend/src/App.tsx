@@ -144,7 +144,7 @@ export function App() {
             <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onStarted={refresh} />
           )}
           {circle === "models" && (
-            <ModelsPanel runs={runs.data} config={config.data} onTrain={() => setTraining(true)} onStarted={refresh} />
+            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setTraining(true)} onStarted={refresh} />
           )}
         </Overlay>
       ))}
@@ -152,6 +152,7 @@ export function App() {
       <TrainDialog
         open={training}
         config={config.data}
+        labels={pool?.labels}
         onClose={() => setTraining(false)}
         onStarted={() => {
           setTraining(false);

@@ -203,6 +203,7 @@ is shown as it runs.
 | `--negatives R` | Pool only: the share of Negative samples in train and val (default 0.1); surplus ones are left out |
 | `--count N` | Pool only: use N images for train and val instead of all of them, with the Negative ratio inside the N |
 | `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
+| `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Negative sample, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
 
 **From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its
 folder: the annotated images as hard links to the Pool's (so it takes no extra space and keeps

@@ -6,7 +6,13 @@ import { floatOrNull, formatPercent, intOrNull } from "../numbers";
  * The train config popup: the Model family, model and note up front, the Pool options under
  * Advanced. Empty fields keep train's own defaults, shown as placeholders. Always runs with -y.
  */
-export function TrainDialog(props: { open: boolean; config?: Config; onClose: () => void; onStarted: (run: string | null) => void }) {
+export function TrainDialog(props: {
+  open: boolean;
+  config?: Config;
+  labels?: string[];
+  onClose: () => void;
+  onStarted: (run: string | null) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { config } = props;
   const families = config?.train.families ?? [];
@@ -18,6 +24,11 @@ export function TrainDialog(props: { open: boolean; config?: Config; onClose: ()
   const [count, setCount] = useState("");
   const [seed, setSeed] = useState("");
   const [name, setName] = useState("");
+  const [leftOut, setLeftOut] = useState<string[]>([]); // Labels not trained on (ADR 0017)
+  const labels = props.labels ?? [];
+  const trained = labels.filter((label) => !leftOut.includes(label));
+  const toggleLabel = (label: string) =>
+    setLeftOut((now) => (now.includes(label) ? now.filter((l) => l !== label) : [...now, label]));
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
@@ -44,6 +55,7 @@ export function TrainDialog(props: { open: boolean; config?: Config; onClose: ()
       negatives: floatOrNull(negatives),
       count: intOrNull(count),
       seed: intOrNull(seed),
+      only_labels: leftOut.length > 0 ? trained : null,
     };
     setSending(true);
     const result = await started(api.POST("/api/commands/train", { body }));
@@ -94,8 +106,26 @@ export function TrainDialog(props: { open: boolean; config?: Config; onClose: ()
           <label htmlFor="train-note">Why this run</label>
           <input id="train-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. fixed loose Boxes" />
         </div>
-        <details className="advanced">
+        <details className="advanced" open={leftOut.length > 0 || undefined}>
           <summary>Advanced</summary>
+          {labels.length > 1 && (
+            <fieldset className="field">
+              <legend>Labels to train on</legend>
+              <div className="checks">
+                {labels.map((label) => (
+                  <label key={label} className="check">
+                    <input type="checkbox" checked={!leftOut.includes(label)} onChange={() => toggleLabel(label)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <p className="hint">
+                {leftOut.length === 0
+                  ? "All of them. Untick one to leave its Boxes out: images with only those become Negative samples."
+                  : "Boxes of unticked Labels are left out, and images need only be checked for the ticked ones. Scores compare only with runs on the same Labels."}
+              </p>
+            </fieldset>
+          )}
           <div className="field-row">
             <div className="field">
               <label htmlFor="train-val">Share to val</label>
@@ -127,7 +157,9 @@ export function TrainDialog(props: { open: boolean; config?: Config; onClose: ()
         {problem && <p className="hint is-problem" role="alert">{problem}</p>}
         <div className="button-row end">
           <button type="button" className="ghost" onClick={props.onClose}>Cancel</button>
-          <button type="submit" className="primary" disabled={sending || !chosen}>Start training</button>
+          <button type="submit" className="primary" disabled={sending || !chosen || trained.length === 0} title={trained.length === 0 ? "Tick at least one Label" : undefined}>
+            Start training
+          </button>
         </div>
       </form>
     </dialog>

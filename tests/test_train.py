@@ -105,6 +105,7 @@ def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
     assert record["model"] == "yolo26m.pt"
     assert record["training_set"] == str(folder.resolve())
     assert record["structure_seed"] == 42
+    assert record["labels"] == ["cat", "dog"]  # from data.yaml, by class ID
     assert record["test_fingerprint"] == "0123456789abcdef"
     assert record["settings"] == {**SETTINGS, "device": "0"}
     assert record["ultralytics_version"] == "8.4.215"
@@ -365,7 +366,8 @@ def test_runs_are_numbered_on_from_the_highest_numbered_run(tmp_path):
     assert trainer.calls[0][3].name == "013-yolo26m"
 
 
-@pytest.mark.parametrize("option", [["--val", "0.3"], ["--negatives", "0.2"], ["--count", "5"], ["--seed", "3"]])
+@pytest.mark.parametrize("option", [["--val", "0.3"], ["--negatives", "0.2"], ["--count", "5"], ["--seed", "3"],
+                                    ["--only-labels", "cat"]])
 def test_pool_options_are_refused_for_a_training_set(tmp_path, capsys, option):
     folder = training_set(tmp_path / "set")
 
@@ -714,3 +716,28 @@ def test_a_failed_run_records_why_and_when(tmp_path, trainer, message):
     assert record["error"].startswith(message)
     assert record["ended"]
     assert run_state(tmp_path / "runs" / "001-yolo26m") is RunState.FAILED
+
+
+def test_only_labels_trains_on_those_labels_and_records_them(tmp_path, capsys):
+    pool = a_pool(tmp_path)
+
+    code, _, _ = run(["yolo", str(pool), "--only-labels", "cat", "-y"])
+
+    assert code == 0
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    assert json.loads((run_dir / "jdas_train.json").read_text())["labels"] == ["cat"]
+    structured = json.loads((run_dir / "training_set" / "jdas_structure.json").read_text())
+    assert structured["options"]["only_labels"] == ["cat"]
+    assert (run_dir / "training_set" / "data.yaml").read_text().endswith('names:\n  0: "cat"\n')
+
+    run(["yolo", str(pool), "--only-labels", "dog,cat", "-y"])  # the whole Label set, in another order
+
+    structured = json.loads((tmp_path / "runs" / "002-yolo26m" / "training_set" / "jdas_structure.json").read_text())
+    assert "only_labels" not in structured["options"]
+
+
+def test_only_labels_refuses_a_label_outside_the_label_set(tmp_path, capsys):
+    code, trainer, _ = run(["yolo", str(a_pool(tmp_path)), "--only-labels", "cat,wolf", "-y"])
+
+    assert code == 1 and trainer.calls == []
+    assert "wolf not in the Label set" in capsys.readouterr().err

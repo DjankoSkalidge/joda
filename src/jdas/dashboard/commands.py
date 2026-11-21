@@ -263,6 +263,9 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         raise BadRequest(f"the run's name {name!r} must be a plain folder name")
     if (runs / name).exists():
         raise BadRequest(f"there is a Training run {name!r} already; choose another name")
+    only = request.only_labels
+    if only is not None and (not only or any(not label or "," in label for label in only)):
+        raise BadRequest("--only-labels needs one or more Label names, without commas")
     args = [
         family.name,
         *_opt("model", request.model),
@@ -272,6 +275,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         *_opt("negatives", request.negatives),
         *_opt("count", request.count),
         *_opt("seed", request.seed),
+        *_opt("only-labels", ",".join(only) if only is not None else None),
         "-y",  # nobody is at a terminal to answer (ADR 0013)
         "--", str(project),
     ]

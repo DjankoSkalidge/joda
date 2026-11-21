@@ -16,7 +16,13 @@ const STATE_WORDS: Record<RunSummary["state"], string> = {
 };
 
 /** A bar per Training run, newest first; opening one shows its scores, its epochs and what to do with it. */
-export function ModelsPanel(props: { runs?: RunSummary[]; config?: Config; onTrain: () => void; onStarted: () => void }) {
+export function ModelsPanel(props: {
+  runs?: RunSummary[];
+  config?: Config;
+  poolLabels?: string[];
+  onTrain: () => void;
+  onStarted: () => void;
+}) {
   const runs = [...(props.runs ?? [])].reverse();
   const [open, setOpen] = useState<string | null>(null);
   const shown = open ?? runs[0]?.name ?? null;
@@ -41,12 +47,19 @@ export function ModelsPanel(props: { runs?: RunSummary[]; config?: Config; onTra
                   {run.state === "running" && <span className="pulse" aria-hidden="true" />}
                   {STATE_WORDS[run.state]}
                 </span>
-                <span className="run-note muted">{run.note}</span>
+                <span className="run-note muted">
+                  {props.poolLabels && run.labels && run.labels.length < props.poolLabels.length && (
+                    <span className="subset-tag" title="trained on these Labels only">{run.labels.join(", ")}</span>
+                  )}
+                  {run.note}
+                </span>
                 <span className="run-score" title="mAP50-95 on the test Split">
                   {run.scores ? formatScore(run.scores.map50_95) : ""}
                 </span>
               </button>
-              {isOpen && props.config && <RunBody summary={run} config={props.config} onStarted={props.onStarted} />}
+              {isOpen && props.config && (
+                <RunBody summary={run} config={props.config} poolLabels={props.poolLabels} onStarted={props.onStarted} />
+              )}
             </li>
           );
         })}
@@ -55,7 +68,7 @@ export function ModelsPanel(props: { runs?: RunSummary[]; config?: Config; onTra
   );
 }
 
-function RunBody(props: { summary: RunSummary; config: Config; onStarted: () => void }) {
+function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: string[]; onStarted: () => void }) {
   const { summary, config } = props;
   const name = summary.name;
   const load = useCallback(async () => {
@@ -82,6 +95,17 @@ function RunBody(props: { summary: RunSummary; config: Config; onStarted: () => 
             )}
           </dd>
         </div>
+        {summary.labels && (
+          <div>
+            <dt>Labels</dt>
+            <dd>
+              {summary.labels.join(", ")}
+              {props.poolLabels && summary.labels.length < props.poolLabels.length && (
+                <span className="muted"> (of {props.poolLabels.length})</span>
+              )}
+            </dd>
+          </div>
+        )}
         {summary.stopped_during && (
           <div>
             <dt>Stopped</dt>

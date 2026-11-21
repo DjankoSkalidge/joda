@@ -579,6 +579,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note)
         "model": model,
         "pool": pool,
         "training_set": str(training_set.root),
+        "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
         "settings": {**SETTINGS, "device": device},

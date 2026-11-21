@@ -1,8 +1,10 @@
+import json
+
 import pytest
 from conftest import make_image
 
 from jdas.pool import Box, JdasError, Pool, TestReserve
-from jdas.structure import plan_training_set
+from jdas.structure import plan_training_set, write_yolo
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
@@ -309,3 +311,83 @@ def test_count_below_one_is_refused(tmp_path):
     pool = pool_with(tmp_path, positives=20)
     with pytest.raises(JdasError, match="--count"):
         plan_training_set(pool, count=0, seed=1)
+
+
+# --- training on a subset of the Label set (ADR 0017) ------------------------------------------
+
+DOG = Box("dog", 0.3, 0.3, 0.1, 0.1)
+BIRD = Box("bird", 0.7, 0.7, 0.1, 0.1)
+
+
+def mixed_pool(tmp_path):
+    """Cats, dogs and birds: p images hold a cat and a dog, d images only a dog, n images nothing."""
+    annotations = {f"p{i:03d}.jpg": [CAT, DOG] for i in range(20)}
+    annotations |= {f"d{i:03d}.jpg": [DOG] for i in range(10)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(5)}
+    for name in annotations:
+        make_image(tmp_path, name)
+    reserved = {"p000.jpg", "p001.jpg", "d000.jpg"}
+    reserve = TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved)
+    return Pool.create(tmp_path, ["bird", "cat", "dog"], annotations, reserve=reserve)
+
+
+def test_only_labels_leaves_out_boxes_of_other_labels(tmp_path):
+    plan = plan_training_set(mixed_pool(tmp_path), negatives=0.3, seed=1, only_labels=["cat"])
+
+    assert plan.labels == ["cat"]
+    assert plan.boxes("p003.jpg") == [CAT]
+    assert plan.boxes("d003.jpg") == []
+    assert plan.options["only_labels"] == ["cat"]
+
+
+def test_an_image_with_only_other_labels_is_a_negative_sample_also_in_test(tmp_path):
+    plan = plan_training_set(mixed_pool(tmp_path), negatives=0.3, seed=1, only_labels=["cat"])
+
+    assert "d000.jpg" in plan.splits["test"]  # reserved, and now a Negative sample there
+    used = set(plan.splits["train"] + plan.splits["val"])
+    assert {n for n in used if n.startswith("d")}  # dog-only images train as Negative samples
+
+
+def test_class_ids_follow_the_label_set_not_the_order_typed(tmp_path):
+    pool = mixed_pool(tmp_path)
+    plan = plan_training_set(pool, seed=1, only_labels=["dog", "cat"])
+
+    write_yolo(plan, tmp_path / "set")
+
+    assert plan.labels == ["cat", "dog"]
+    assert (tmp_path / "set" / "data.yaml").read_text().endswith('names:\n  0: "cat"\n  1: "dog"\n')
+    p = next((tmp_path / "set" / "labels").rglob("p003.txt"))
+    assert [line.split()[0] for line in p.read_text().splitlines()] == ["0", "1"]
+
+
+def test_images_need_only_be_checked_for_the_labels_trained_on(tmp_path):
+    pool = mixed_pool(tmp_path)
+    pool = Pool.open(tmp_path, labels=["bird", "cat", "dog", "fox"])  # every image is Incomplete now
+
+    with pytest.raises(JdasError):
+        plan_training_set(pool, seed=1)  # nothing is checked for fox
+    plan = plan_training_set(pool, seed=1, only_labels=["cat", "dog"])
+
+    assert {n for n in all_names(plan) if not n.startswith("n")} == {f"p{i:03d}.jpg" for i in range(20)} | {
+        f"d{i:03d}.jpg" for i in range(10)}  # every image with Boxes is used
+    assert not any("Incomplete" in warning for warning in plan.warnings)
+
+
+def test_the_test_fingerprint_differs_from_a_run_on_the_whole_label_set(tmp_path):
+    pool = mixed_pool(tmp_path)
+    whole = plan_training_set(pool, seed=1)
+    subset = plan_training_set(pool, seed=1, only_labels=["cat"])
+
+    write_yolo(whole, tmp_path / "whole")
+    write_yolo(subset, tmp_path / "subset")
+
+    fingerprints = [json.loads((tmp_path / s / "jdas_structure.json").read_text())["test_fingerprint"]
+                    for s in ("whole", "subset")]
+    assert fingerprints[0] != fingerprints[1]
+    assert "only_labels" not in whole.options
+
+
+@pytest.mark.parametrize("only, message", [(["cat", "wolf"], "wolf not in the Label set"), ([], "at least one")])
+def test_only_labels_must_be_labels_of_the_pool(tmp_path, only, message):
+    with pytest.raises(JdasError, match=message):
+        plan_training_set(mixed_pool(tmp_path), seed=1, only_labels=only)

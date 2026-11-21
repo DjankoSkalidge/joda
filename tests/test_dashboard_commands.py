@@ -325,9 +325,18 @@ def test_train_takes_a_model_and_a_name(project, commands):
                                "--count=300", "--seed=1", "-y", "--", str(project)]
 
 
+def test_train_passes_only_labels(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "only_labels": ["dog", "cat"]}))
+
+    assert "--only-labels=dog,cat" in args_of(detail)
+
+
 @pytest.mark.parametrize("body", [
     {"family": "detr"}, {"family": "yolo", "name": "a/b"}, {"family": "yolo", "name": "taken"},
-    {"family": "yolo", "model": "/no/such/model.pt"},
+    {"family": "yolo", "model": "/no/such/model.pt"}, {"family": "yolo", "only_labels": []},
+    {"family": "yolo", "only_labels": ["a,b"]},
 ])
 def test_train_refuses_a_request_it_cannot_carry_out(project, commands, body):
     (project / "runs" / "taken").mkdir()

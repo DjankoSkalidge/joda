@@ -114,6 +114,7 @@ class RunSummary(BaseModel):
         description="scores are directly comparable only between runs with the same fingerprint (ADR 0008)"
     )
     onnx: bool = Field(description="whether the model was exported to ONNX")
+    labels: list[str] | None = Field(description="the Labels it trains on, by class ID; null when not recorded")
     pid: int | None = Field(description="the train process, while running")
 
 
@@ -219,6 +220,9 @@ class TrainRequest(BaseModel):
     negatives: float | None = Field(default=None, ge=0, lt=1)
     count: int | None = Field(default=None, ge=1)
     seed: int | None = None
+    only_labels: list[str] | None = Field(
+        default=None, description="train on these Labels only (ADR 0017); null: the whole Label set"
+    )
 
 
 class InspectRequest(BaseModel):

@@ -27,11 +27,17 @@ class Plan:
     pool: Pool
     splits: dict[str, list[str]]
     seed: int
-    options: dict[str, float]  # val, the Negative ratio actually used, the Test reserve's settings
+    options: dict  # val, the Negative ratio actually used, the Test reserve's settings, the Labels
     warnings: list[str] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)  # what it trains on, in Label set order; empty: all
+
+    def __post_init__(self):
+        if not self.labels:
+            self.labels = list(self.pool.labels)
 
     def boxes(self, name: str) -> list[Box]:
-        return self.pool.annotation(name) or []
+        """The image's Boxes of the Labels trained on; Boxes of other Labels are left out (ADR 0017)."""
+        return [box for box in self.pool.annotation(name) or [] if box.label in self.labels]
 
     def label_gaps(self) -> list[str]:
         """Short notes for each Label with no Boxes in a non-empty val or test Split."""
@@ -40,7 +46,7 @@ class Plan:
             if not self.splits[split]:
                 continue
             present = {box.label for name in self.splits[split] for box in self.boxes(name)}
-            gaps += [f"{split}: no {label}" for label in self.pool.labels if label not in present]
+            gaps += [f"{split}: no {label}" for label in self.labels if label not in present]
         return gaps
 
 
@@ -50,12 +56,16 @@ def plan_training_set(
     negatives: float | None = None,
     seed: int | None = None,
     count: int | None = None,
+    only_labels: list[str] | None = None,
 ) -> Plan:
     """Divide the usable images: test is the Test reserve, the rest go to train and val.
 
     Only reads the Pool: annotate decides the Test reserve (ADR 0008), so every
-    usable image must be decided already.
+    usable image must be decided already. With `only_labels`, only those Labels are
+    trained on: Boxes of others are left out, and an image needs to be checked for
+    those Labels only (ADR 0017).
     """
+    labels = _chosen_labels(pool, only_labels)
     if count is not None and count < 1:
         raise JdasError(f"--count must be at least 1, got {count}")
     if not 0.0 <= val < 1.0:
@@ -69,14 +79,15 @@ def plan_training_set(
     rng = random.Random(seed)
 
     warnings: list[str] = []
-    names = _usable_images(pool, warnings)
+    names = _usable_images(pool, labels, warnings)
     undecided = [n for n in names if not pool.is_decided(n)]
     if undecided:
         raise JdasError(
             f"{len(undecided)} annotated images are not decided for the Test reserve yet; "
             f"run 'jdas annotate {pool.folder}' once to decide them"
         )
-    negative = {n for n in names if not pool.annotation(n)}
+    # Negative for these Labels: an image whose only Boxes are of other Labels is one too (ADR 0017).
+    negative = {n for n in names if not any(box.label in labels for box in pool.annotation(n) or [])}
     reserved = {n for n in names if pool.is_reserved(n)}
     _check_reserve_negatives(pool, reserved, negative, warnings)
 
@@ -121,7 +132,21 @@ def plan_training_set(
         "val": val, "negatives": ratio, "count": count,
         "reserve_fraction": pool.reserve_fraction, "reserve_negative_ratio": pool.reserve_negative_ratio,
     }
-    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings)
+    if labels != pool.labels:
+        options["only_labels"] = labels
+    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings, labels)
+
+
+def _chosen_labels(pool: Pool, only_labels: list[str] | None) -> list[str]:
+    """The Labels to train on, in the Label set's order, so their class IDs are predictable."""
+    if only_labels is None:
+        return list(pool.labels)
+    unknown = [label for label in only_labels if label not in pool.labels]
+    if unknown:
+        raise JdasError(f"--only-labels: {', '.join(unknown)} not in the Label set ({', '.join(pool.labels)})")
+    if not only_labels:
+        raise JdasError("--only-labels needs at least one Label")
+    return [label for label in pool.labels if label in only_labels]
 
 
 def _check_reserve_negatives(pool: Pool, reserved: set[str], negative: set[str], warnings: list[str]) -> None:
@@ -140,21 +165,27 @@ def _check_reserve_negatives(pool: Pool, reserved: set[str], negative: set[str],
         )
 
 
-def _usable_images(pool: Pool, warnings: list[str]) -> list[str]:
-    """Annotated images present in the folder, at most one per file stem."""
+def _usable_images(pool: Pool, labels: list[str], warnings: list[str]) -> list[str]:
+    """Annotated images present in the folder, checked for `labels`, at most one per file stem."""
     unannotated = sum(1 for n in pool.images() if pool.annotation(n) is None and not pool.is_lost(n))
     if unannotated:
         warnings.append(f"{unannotated} Unannotated images are left out")
-    incomplete = sum(1 for n in pool.images() if pool.is_incomplete(n))
+
+    def unchecked(name: str) -> bool:
+        checked = pool.checked_labels(name)
+        return checked is not None and not set(labels) <= set(checked)
+
+    incomplete = sum(1 for n in pool.images() if unchecked(n))
     if incomplete:
-        warnings.append(f"{incomplete} Incomplete images (not checked for every Label) are left out")
+        which = "every Label" if labels == pool.labels else ", ".join(labels)
+        warnings.append(f"{incomplete} Incomplete images (not checked for {which}) are left out")
     gone = [n for n in pool.missing_images() if pool.annotation(n) is not None]
     if gone:
         warnings.append(f"annotated but no longer in the folder, left out: {', '.join(gone)}")
 
     kept: dict[str, str] = {}  # stem -> image; label files are named by stem
     for name in pool.images():  # sorted, so the first in filename order wins
-        if pool.annotation(name) is None or pool.is_incomplete(name):
+        if pool.annotation(name) is None or unchecked(name):
             continue
         stem = Path(name).stem
         if stem in kept:
@@ -257,7 +288,7 @@ def _link_or_copy(source: Path, target: Path) -> None:
 
 def _label_file(plan: Plan, name: str) -> str:
     """The YOLO label file of `name`: one `class cx cy w h` line per Box."""
-    class_ids = {label: i for i, label in enumerate(plan.pool.labels)}
+    class_ids = {label: i for i, label in enumerate(plan.labels)}
     return "".join(
         f"{class_ids[b.label]} {b.cx:.6f} {b.cy:.6f} {b.w:.6f} {b.h:.6f}\n" for b in plan.boxes(name)
     )
@@ -271,7 +302,7 @@ def _test_fingerprint(plan: Plan) -> str | None:
     """
     if not plan.splits["test"]:
         return None
-    h = hashlib.sha256(json.dumps(plan.pool.labels).encode())
+    h = hashlib.sha256(json.dumps(plan.labels).encode())
     for name in sorted(plan.splits["test"]):
         h.update(f"\0{name}\0{_label_file(plan, name)}".encode())
     return h.hexdigest()[:16]
@@ -286,5 +317,5 @@ def _write_data_yaml(plan: Plan, output: Path) -> None:
         if plan.splits[split]:
             lines.append(f"{split}: images/{split}")
     lines.append("names:")
-    lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.pool.labels)]
+    lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.labels)]
     (output / DATA_YAML).write_text("\n".join(lines) + "\n")

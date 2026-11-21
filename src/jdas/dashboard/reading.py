@@ -197,6 +197,7 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "scores": _scores(metrics.get("overall")),
         "test_fingerprint": _str(record.get("test_fingerprint")),
         "onnx": bool(_str(record.get("onnx"))),
+        "labels": _labels(record.get("labels")),
         "pid": holder.pid if holder else None,
     }
 
@@ -250,6 +251,10 @@ def log_events(project: Path) -> list[LogEvent]:
             error=_str(raw.get("error")),
         ))
     return events
+
+
+def _labels(value: object) -> list[str] | None:
+    return [x for x in value if isinstance(x, str)] if isinstance(value, list) else None
 
 
 def _int(value: object) -> int | None:
