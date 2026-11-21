@@ -1,5 +1,7 @@
 import json
+import os
 import random
+import stat
 
 import pytest
 from conftest import make_image
@@ -371,3 +373,14 @@ def test_a_lost_image_reserved_for_test_stays_reserved(tmp_path):
     assert Pool.open(tmp_path).is_reserved("a.jpg")
     pool.save_annotation("a.jpg", [])
     assert Pool.open(tmp_path).is_reserved("a.jpg")
+
+
+def test_the_metadata_file_is_group_readable_like_any_other_new_file(tmp_path):
+    # tempfile.mkstemp alone would leave the Metadata file 0600.
+    old = os.umask(0o002)
+    try:
+        pool = Pool.create(tmp_path, ["cat"], {})
+    finally:
+        os.umask(old)
+
+    assert stat.S_IMODE(pool.metadata_path.stat().st_mode) == 0o664

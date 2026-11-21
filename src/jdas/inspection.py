@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 from jdas.detector import Prediction
 from jdas.media import SOURCE_IMAGE_EXTENSIONS
 from jdas.pool import METADATA_FILENAME, Box, Pool
-from jdas.yolo_folder import read_data_yaml_names
+from jdas.yolo_folder import DATA_YAML, read_data_yaml_names
 
 MIN_THRESHOLD = 0.05
 MAX_THRESHOLD = 0.95
@@ -127,7 +127,7 @@ class YoloLabelBoxes:
         # The Training set root is the folder holding the `labels` folder.
         root = next(p for p in label_path.parents if p.name == "labels").parent
         if root not in self._names:
-            self._names[root] = read_data_yaml_names(root / "data.yaml") or self.fallback
+            self._names[root] = read_data_yaml_names(root / DATA_YAML) or self.fallback
         return self._names[root]
 
 
@@ -206,7 +206,7 @@ class InspectionSession:
             try:
                 with Image.open(self.image_path) as raw:
                     picture = ImageOps.exif_transpose(raw).convert("RGB")
-            except OSError as e:
+            except (OSError, Image.DecompressionBombError) as e:
                 self._errors[name] = f"cannot read the image: {e}"
                 picture = None
             self._image = (name, picture)

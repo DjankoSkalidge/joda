@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
-import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageOps
+
+from jdas.atomic import atomic_replace
 
 ORIENTATION_TAG = 0x0112
 JPEG_QUALITY = 95
@@ -42,14 +42,8 @@ def normalize_orientation(path: Path | str) -> bool:
             options["quality"] = JPEG_QUALITY
 
     # Temp file + rename, so a crash never leaves a half-written image.
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=path.suffix)
-    os.close(fd)
-    try:
+    with atomic_replace(path) as tmp:
         upright.save(tmp, fmt, **options)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
     return True
 
 

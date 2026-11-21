@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -11,8 +12,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jdas.pool import Box, JdasError, Pool
+from jdas.yolo_folder import DATA_YAML
 
 SPLITS = ("train", "val", "test")
+STRUCTURE_RECORD = "jdas_structure.json"
 DEFAULT_NEGATIVE_RATIO = 0.1
 
 
@@ -233,13 +236,21 @@ def write_yolo(plan: Plan, output: Path) -> None:
         "counts": {split: len(names) for split, names in plan.splits.items()},
         "test_fingerprint": _test_fingerprint(plan),
     }
-    (output / "jdas_structure.json").write_text(json.dumps(record, indent=2) + "\n")
+    (output / STRUCTURE_RECORD).write_text(json.dumps(record, indent=2) + "\n")
+
+
+# Why a hard link can fail although copying would work: another filesystem, a
+# filesystem without hard links, or too many links to one file. Any other error
+# (a missing source, an existing target) is real and is not hidden behind a copy.
+_CANNOT_LINK = frozenset({errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 def _link_or_copy(source: Path, target: Path) -> None:
     try:
         os.link(source, target)
-    except OSError:
+    except OSError as e:
+        if e.errno not in _CANNOT_LINK:
+            raise
         shutil.copy2(source, target)
 
 
@@ -275,4 +286,4 @@ def _write_data_yaml(plan: Plan, output: Path) -> None:
             lines.append(f"{split}: images/{split}")
     lines.append("names:")
     lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.pool.labels)]
-    (output / "data.yaml").write_text("\n".join(lines) + "\n")
+    (output / DATA_YAML).write_text("\n".join(lines) + "\n")

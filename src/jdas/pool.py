@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 import random
-import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from jdas.atomic import atomic_replace
 
 METADATA_FILENAME = "jdas_metadata.json"
 FORMAT_VERSION = 2  # 2 added the Test reserve; version 1 files are still read
@@ -273,17 +273,9 @@ class Pool:
                 "not_reserved": sorted(self._reserve.not_reserved),
             },
         }
-        # Write to a temp file in the same folder, then rename: a crash mid-write
-        # can never leave a truncated Metadata file behind.
-        fd, tmp = tempfile.mkstemp(dir=self.folder, prefix=".jdas_metadata.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(data, f, indent=2)
-                f.write("\n")
-            os.replace(tmp, self.metadata_path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        # A crash mid-write can never leave a truncated Metadata file behind.
+        with atomic_replace(self.metadata_path) as tmp:
+            tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 class _ReserveTally:

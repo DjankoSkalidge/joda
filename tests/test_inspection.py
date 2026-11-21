@@ -330,3 +330,13 @@ def test_a_session_can_start_at_any_image_and_still_go_back(tmp_path):
     assert session.position == (3, 3)
     session.previous()
     assert session.image_name == "b.jpg"
+
+
+def test_an_image_too_large_to_decode_safely_shows_an_error(tmp_path, monkeypatch):
+    # Pillow refuses images over twice MAX_IMAGE_PIXELS with DecompressionBombError,
+    # which is not an OSError.
+    session = session_for(tmp_path, ["huge.jpg"])
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)
+
+    assert session.image is None
+    assert "cannot read the image" in session.error

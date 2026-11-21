@@ -1,3 +1,4 @@
+import stat
 from pathlib import Path
 
 from PIL import Image
@@ -101,3 +102,13 @@ def test_rotated_lossy_webp_is_rewritten_lossy(tmp_path):
         assert image.format == "WEBP"
         assert image.size == (20, 40)
         assert is_red(image.getpixel((10, 5)))
+
+
+def test_a_rewritten_image_keeps_its_permissions(tmp_path):
+    path = tmp_path / "phone.jpg"
+    make_half_red_half_blue(path, orientation=6)
+    path.chmod(0o664)
+
+    assert normalize_orientation(path) is True
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o664

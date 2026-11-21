@@ -10,7 +10,6 @@ import enum
 import fnmatch
 import io
 import json
-import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from jdas.atomic import atomic_replace
 from jdas.pool import IMAGE_EXTENSIONS
 
 # Files another tool writes into a media library; never picked as Source Media.
@@ -143,6 +143,5 @@ def laplacian_variance(grey: Image.Image) -> float:
 
 def save_jpeg(picture: Image.Image, destination: Path, quality: int = 95) -> None:
     """Write a JPEG without metadata, under a temporary name first so a crash never leaves half a file."""
-    temporary = destination.with_name(f".{destination.name}.tmp")
-    picture.save(temporary, format="JPEG", quality=quality)
-    os.replace(temporary, destination)
+    with atomic_replace(destination) as temporary:
+        picture.save(temporary, format="JPEG", quality=quality)

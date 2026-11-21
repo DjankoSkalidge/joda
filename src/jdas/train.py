@@ -23,11 +23,11 @@ from pathlib import Path
 from typing import Protocol
 
 from jdas.pool import JdasError
-from jdas.structure import Plan, write_yolo
+from jdas.project import RUNS_DIR
+from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
 from jdas.yolo_folder import YoloFolder, check_yolo_folder
 
 RECORD_FILENAME = "jdas_train.json"
-STRUCTURE_RECORD = "jdas_structure.json"
 TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folder
 _NUMBERED = re.compile(r"^(\d+)-")
 
@@ -209,7 +209,7 @@ class Outcome:
 
 
 def default_runs(folder: Path) -> Path:
-    return folder.resolve().parent / "runs"
+    return folder.resolve().parent / RUNS_DIR
 
 
 def next_run_name(runs: Path, model: str) -> str:

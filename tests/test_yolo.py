@@ -1,4 +1,7 @@
+import errno
 import json
+import os
+import shutil
 
 import pytest
 from conftest import make_image
@@ -173,3 +176,29 @@ def test_images_are_copied_where_they_cannot_be_linked(plan, tmp_path, monkeypat
     copied = out / "images" / "test" / "c7.jpg"
     assert copied.read_bytes() == (plan.pool.folder / "c7.jpg").read_bytes()
     assert copied.stat().st_ino != (plan.pool.folder / "c7.jpg").stat().st_ino
+
+
+def test_images_are_copied_when_they_cannot_be_hard_linked(plan, tmp_path, monkeypatch):
+    def other_filesystem(source, target):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(os, "link", other_filesystem)
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    copy = out / "images" / split_of(plan, "a.jpg") / "a.jpg"
+    assert copy.read_bytes() == (tmp_path / "images" / "a.jpg").read_bytes()
+
+
+def test_a_missing_pool_image_is_reported_not_hidden_behind_a_copy(plan, tmp_path, monkeypatch):
+    def missing(source, target):
+        raise FileNotFoundError(errno.ENOENT, "No such file", str(source))
+
+    copies = []
+    monkeypatch.setattr(os, "link", missing)
+    monkeypatch.setattr(shutil, "copy2", lambda *args: copies.append(args))
+
+    with pytest.raises(FileNotFoundError):
+        write_yolo(plan, tmp_path / "training_set")
+    assert copies == []
