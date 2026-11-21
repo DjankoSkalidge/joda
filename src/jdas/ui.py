@@ -9,7 +9,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox
 
-from PIL import Image, ImageOps, ImageTk
+from PIL import Image, ImageTk
 
 from jdas.session import AnnotationSession
 from jdas.viewport import Viewport
@@ -67,7 +67,8 @@ class AnnotationWindow:
         actions.pack(fill="x", padx=8, pady=(2, 8))
         tk.Button(actions, text="Undo (Ctrl+Z)", command=self.undo).pack(side="left")
         tk.Label(actions, text="Right-click a box to delete it", fg="gray").pack(side="left", padx=12)
-        tk.Button(actions, text="Save & Next (Enter)", command=self.save_next).pack(side="right")
+        self.save_button = tk.Button(actions, text="Save & Next (Enter)", command=self.save_next)
+        self.save_button.pack(side="right")
         tk.Button(actions, text="Skip (S)", command=self.skip).pack(side="right", padx=4)
         tk.Button(actions, text="Lose (L)", command=self.lose).pack(side="right", padx=4)
 
@@ -91,13 +92,13 @@ class AnnotationWindow:
         if self.session.done:
             self.show_summary()
             return
-        with Image.open(self.session.image_path) as raw:
-            # Show the image the way its EXIF tag says; Boxes are relative to this view.
-            self.image = ImageOps.exif_transpose(raw).convert("RGB")
+        self.image = self.session.image
+        # An unreadable image can only be Skipped or Lost.
+        self.save_button.config(state="disabled" if self.session.error else "normal")
         self.render()
 
     def render(self) -> None:
-        if self.session.done or self.image is None:
+        if self.session.done:
             return
         index, total = self.session.position
         status = f"{index} / {total}    {self.session.image_name}"
@@ -110,6 +111,14 @@ class AnnotationWindow:
 
         cw, ch = self.canvas.winfo_width(), self.canvas.winfo_height()
         if cw < 2 or ch < 2:
+            return
+        if self.image is None:
+            self.view = None  # nothing to draw Boxes on
+            self.canvas.delete("all")
+            self.canvas.create_text(
+                cw / 2, ch / 2, width=cw - 40, fill="white", font=("TkDefaultFont", 12),
+                text=f"{self.session.error}\n\nSkip (S) to leave it for later, or Lose (L) to never use it.",
+            )
             return
         self.view = Viewport.fit(self.image.size, (cw, ch))
         left, top, width, height = self.view.image_rect
@@ -195,6 +204,9 @@ class AnnotationWindow:
         self.render()
 
     def save_next(self) -> None:
+        if self.session.error:
+            self.root.bell()
+            return
         self._act(self.session.save_next)
 
     def skip(self) -> None:

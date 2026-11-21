@@ -198,3 +198,64 @@ def test_save_next_on_an_incomplete_image_completes_it(tmp_path):
     reopened = Pool.open(tmp_path)
     assert reopened.annotation("a.jpg") == [Box("dog", 0.2, 0.2, 0.2, 0.2)]
     assert reopened.queue() == []
+
+
+def start_with_broken(tmp_path):
+    (tmp_path / "a.jpg").write_bytes(b"not a jpeg")
+    return start(tmp_path, ["a.jpg", "b.jpg"])
+
+
+def test_an_unreadable_image_has_no_picture_and_says_why(tmp_path):
+    session = start_with_broken(tmp_path)
+
+    assert session.image_name == "a.jpg"
+    assert session.image is None
+    assert "cannot read this image" in session.error
+
+
+def test_a_readable_image_is_loaded_upright_with_no_error(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+
+    assert session.image is not None
+    assert session.error is None
+
+
+def test_an_unreadable_image_cannot_be_saved(tmp_path):
+    session = start_with_broken(tmp_path)
+
+    with pytest.raises(RuntimeError):
+        session.save_next()
+
+    assert session.image_name == "a.jpg"
+    assert session.pool.annotation("a.jpg") is None
+
+
+def test_an_unreadable_image_can_be_lost_without_touching_the_file(tmp_path):
+    session = start_with_broken(tmp_path)
+
+    session.lose()
+
+    assert session.image_name == "b.jpg"
+    assert session.error is None
+    assert (tmp_path / "a.jpg").read_bytes() == b"not a jpeg"
+    assert Pool.open(tmp_path).is_lost("a.jpg")
+
+
+def test_an_unreadable_image_can_be_skipped_and_returns_next_session(tmp_path):
+    session = start_with_broken(tmp_path)
+
+    session.skip()
+
+    assert session.image_name == "b.jpg"
+    assert session.summary.skipped == 1
+    assert "a.jpg" in session.pool.queue()
+
+
+def test_an_image_too_large_to_decode_safely_is_unreadable(tmp_path, monkeypatch):
+    make_image(tmp_path, "a.jpg")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)
+
+    session = start(tmp_path, ["a.jpg"])
+
+    assert session.image is None
+    assert session.error is not None

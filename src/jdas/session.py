@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from PIL import Image, ImageOps
+
 from jdas.orientation import normalize_orientation
 from jdas.pool import Box, Pool
 
@@ -36,6 +38,15 @@ class Summary:
 
 
 class AnnotationSession:
+    """Annotating a queue of Pool images one at a time.
+
+    `image` is the current image, upright. When it cannot be read, `image` is None and
+    `error` says why: the image can then be Skipped or Lost, but not saved.
+    """
+
+    image: Image.Image | None
+    error: str | None
+
     def __init__(self, pool: Pool, queue: list[str]):
         self.pool = pool
         self._queue = list(queue)
@@ -103,6 +114,8 @@ class AnnotationSession:
         return False
 
     def save_next(self) -> None:
+        if self.error is not None:
+            raise RuntimeError(f"{self.image_name} cannot be read, so it cannot be annotated")
         # Boxes were drawn on the EXIF-rotated view; bake the rotation into the
         # file first so pixels and Annotation always agree (ADR 0003).
         normalize_orientation(self.image_path)
@@ -118,7 +131,9 @@ class AnnotationSession:
         self._advance()
 
     def lose(self) -> None:
-        normalize_orientation(self.image_path)
+        # An unreadable image has no pixels to make upright; it is only recorded as Lost.
+        if self.error is None:
+            normalize_orientation(self.image_path)
         self.pool.lose(self.image_name)
         self.summary.lost += 1
         self._advance()
@@ -128,8 +143,18 @@ class AnnotationSession:
         self._load_current()
 
     def _load_current(self) -> None:
+        self.image, self.error = (None, None) if self.done else _read_upright(self.image_path)
         existing = None if self.done else self.pool.annotation(self.image_name)
         self._saved_boxes: list[Box] = existing or []
         self.boxes = list(self._saved_boxes)
         if self.still_to_check:
             self.label = self.still_to_check[0]
+
+
+def _read_upright(path: Path) -> tuple[Image.Image | None, str | None]:
+    """The image upright per its EXIF tag (Boxes are relative to this view), or why it cannot be read."""
+    try:
+        with Image.open(path) as raw:
+            return ImageOps.exif_transpose(raw).convert("RGB"), None
+    except (OSError, Image.DecompressionBombError) as e:
+        return None, f"cannot read this image: {e}"
