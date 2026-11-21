@@ -30,7 +30,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Protocol
 
-from jdas.lock import Holder, hold, holder_of
+from jdas.atomic import atomic_replace
+from jdas.lock import Holder, LockHeld, hold, holder_of
 from jdas.pool import JdasError
 from jdas.project import RUNS_DIR
 from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
@@ -316,17 +317,49 @@ def run_training(
         run_dir.mkdir()
     except FileExistsError:
         raise JdasError(taken) from None
-    with hold(run_dir / LOCK_FILENAME, command_line, "{holder}") as lock:  # a new folder: never refused
-        # Looked at again now this run holds its lock: two runs started at once both stop here.
-        other = running_in(runs, but=run_dir)
-        if other is None:
-            with _output(run_dir if log else None, command_line, say) as (say, output):
-                return _train_test_export(
-                    family, plan, training_set, model, run_dir, yes, ask, trainer, command_line, say, note,
-                    Attach(output, (lock,)),
-                )
+    try:
+        with hold(run_dir / LOCK_FILENAME, command_line, "{holder}") as lock, _sigterm_requests_stop() as stop:
+            # Looked at again now this run holds its lock: two runs started at once both stop here.
+            other = running_in(runs, but=run_dir)
+            if other is None:
+                with _output(run_dir if log else None, command_line, say) as (say, output):
+                    return _train_test_export(
+                        family, plan, training_set, model, run_dir, yes, ask, trainer, command_line, say, note,
+                        Attach(output, (lock,)), stop,
+                    )
+    except LockHeld as refused:  # cannot happen in a new folder, but leave nothing behind if it does
+        run_dir.rmdir()
+        raise _busy(runs, refused.holder) from None
     run_dir.rmdir()
     raise _busy(runs, other)
+
+
+class _StopRequest:
+    """Set when SIGTERM arrives while no trainer process runs; checked between the steps."""
+
+    requested = False
+
+
+@contextmanager
+def _sigterm_requests_stop() -> Iterator[_StopRequest]:
+    """For the whole run, SIGTERM means "stop without testing" (ADR 0013).
+
+    While a trainer process runs, `_run` handles SIGTERM itself; between the
+    steps, it only sets the request, so no file is left half written.
+    """
+    request = _StopRequest()
+    if threading.current_thread() is not threading.main_thread():
+        yield request  # signal handlers can only be set from the main thread
+        return
+
+    def note(signum, frame):
+        request.requested = True
+
+    previous = signal.signal(signal.SIGTERM, note)
+    try:
+        yield request
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def running_in(runs: Path, but: Path | None = None) -> Holder | None:
@@ -349,19 +382,28 @@ class RunState(enum.Enum):
     CRASHED = "crashed"  # killed, or the machine went down, while it ran
 
 
-def run_state(run_dir: Path) -> RunState:
-    """The state of the Training run in `run_dir`, read from its lock and its record."""
+_NO_RECORD: dict = {}
+
+
+def run_state(run_dir: Path, record: dict | None = _NO_RECORD) -> RunState:
+    """The state of the Training run in `run_dir`, read from its lock and its record.
+
+    Pass the record when it has been read already (None for none), so it is not read twice.
+    """
     lock = run_dir / LOCK_FILENAME
     if holder_of(lock):
         return RunState.RUNNING
     if lock.exists():
         return RunState.CRASHED  # nobody holds it, and nobody cleaned it up
-    record = read_record(run_dir)
+    if record is _NO_RECORD:
+        record = read_record(run_dir)
     if record is None:
         return RunState.FAILED
-    if record.get("interrupted"):
+    if record.get("interrupted") is True or record.get("stopped_during") == "test":
         return RunState.STOPPED
-    return RunState.FINISHED if record.get("metrics") else RunState.FAILED
+    metrics = record.get("metrics")
+    tested = isinstance(metrics, dict) and isinstance(metrics.get("overall"), dict)
+    return RunState.FINISHED if tested else RunState.FAILED
 
 
 def read_record(run_dir: Path) -> dict | None:
@@ -411,6 +453,7 @@ def _train_test_export(
     say: Callable[[str], None],
     note: str | None,
     attach: Attach,
+    stop: _StopRequest,
 ) -> Outcome:
     if plan:
         write_yolo(plan, run_dir / TRAINING_SET_NAME)
@@ -422,15 +465,17 @@ def _train_test_export(
     if device == "cpu":
         say("jdas: warning: no NVIDIA GPU found; training on the CPU, which can take many hours")
     counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
+    if stop.requested:
+        raise JdasError("stopped before training started; there is no model")
     say(f"Training {Path(model).name} on {training_set.root} ({counts} images) "
         f"on the {'GPU' if device == '0' else 'CPU'}, into {run_dir}")
 
     interrupted = skip_testing = False
     try:
         code = trainer.train(model, training_set.data_yaml, run_dir, device, attach=attach)
-    except KeyboardInterrupt as stop:
+    except KeyboardInterrupt as stopped:
         interrupted, code = True, None
-        skip_testing = isinstance(stop, StopWithoutTesting)
+        skip_testing = isinstance(stopped, StopWithoutTesting)
 
     best = run_dir / "weights" / "best.pt"
     if not best.is_file():
@@ -441,11 +486,13 @@ def _train_test_export(
         raise JdasError(f"training failed (exit code {code}); see the output above. {best} is kept")
 
     record = _record(family, model, training_set, run_dir, device, command_line, interrupted, note)
+    if not interrupted and stop.requested:  # SIGTERM came as training ended
+        record["stopped_during"] = "test"
     _write_record(run_dir, record)
-    if skip_testing:
+    if skip_testing or stop.requested:
         say("Training was stopped; not tested or exported, as asked.")
         say(f"Training run: {run_dir}")
-        return Outcome(run_dir, None, None, interrupted)
+        return Outcome(run_dir, None, None, True)
     if interrupted:
         say("Training was stopped.")
         answer = True if yes else ask(f"Test the best model so far ({best.name})? [Y/n] ")
@@ -457,11 +504,14 @@ def _train_test_export(
 
     split = "test" if training_set.has_test else "val"
     say(f"\nTesting {best} on the {split} Split ...")
-    evaluation = _evaluation(
-        split,
-        trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr, attach=attach),
-        training_set,
-    )
+    try:
+        evaluation = _evaluation(
+            split,
+            trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr, attach=attach),
+            training_set,
+        )
+    except KeyboardInterrupt:  # Ctrl+C or SIGTERM while testing
+        return _stopped_during("test", run_dir, record, None, say)
     record["ultralytics_version"] = evaluation.version
     record["metrics"] = {"split": split, "overall": asdict(evaluation.overall),
                          "labels": [asdict(s) for s in evaluation.labels]}
@@ -469,10 +519,15 @@ def _train_test_export(
     say("")
     say(format_evaluation(evaluation, best))
 
+    if stop.requested:
+        return _stopped_during("export", run_dir, record, evaluation, say)
     onnx = None
     answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
     if answer:
-        onnx = Path(trainer.export(best, family.rtdetr, attach=attach)["onnx"])
+        try:
+            onnx = Path(trainer.export(best, family.rtdetr, attach=attach)["onnx"])
+        except KeyboardInterrupt:  # Ctrl+C or SIGTERM while exporting
+            return _stopped_during("export", run_dir, record, evaluation, say)
         record["onnx"] = str(onnx)
         _write_record(run_dir, record)
         say(f"ONNX model: {onnx}")
@@ -480,6 +535,17 @@ def _train_test_export(
         say("Not exported: no terminal to ask (pass -y to export without asking).")
     say(f"Training run: {run_dir}")
     return Outcome(run_dir, evaluation, onnx, interrupted)
+
+
+def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluation | None,
+                    say: Callable[[str], None]) -> Outcome:
+    """Record that the run was stopped while testing or exporting, and say so."""
+    record["stopped_during"] = step
+    _write_record(run_dir, record)
+    say(f"Stopped while {'testing' if step == 'test' else 'exporting'}; "
+        f"{'not tested or exported' if step == 'test' else 'not exported'}.")
+    say(f"Training run: {run_dir}")
+    return Outcome(run_dir, evaluation, None, True)
 
 
 def _record(family, model, training_set: YoloFolder, run_dir, device, command_line, interrupted, note) -> dict:
@@ -504,7 +570,8 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
         "settings": {**SETTINGS, "device": device},
-        "interrupted": interrupted,
+        "interrupted": interrupted,  # stopped while training
+        "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
         "ultralytics_version": None,
         "metrics": None,
         "onnx": None,
@@ -512,7 +579,9 @@ def _record(family, model, training_set: YoloFolder, run_dir, device, command_li
 
 
 def _write_record(run_dir: Path, record: dict) -> None:
-    (run_dir / RECORD_FILENAME).write_text(json.dumps(record, indent=2) + "\n")
+    # Atomic: the Dashboard may read the record at any moment.
+    with atomic_replace(run_dir / RECORD_FILENAME) as tmp:
+        tmp.write_text(json.dumps(record, indent=2) + "\n")
 
 
 def _evaluation(split: str, raw: dict, training_set: YoloFolder) -> Evaluation:

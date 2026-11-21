@@ -112,9 +112,10 @@ def test_localhost_is_a_local_host_too(tmp_path):
 
 
 def test_the_project_summary_counts_the_pool(tmp_path):
-    summary = client(project(tmp_path)).get("/api/project").json()
+    project_ = client(project(tmp_path)).get("/api/project").json()
+    summary = project_["pool"]
 
-    assert summary["name"] == "cats"
+    assert project_["name"] == "cats"
     assert summary["labels"] == ["cat", "dog", "bird"]
     assert summary["images"] == {"total": 5, "annotated": 0, "negative": 1, "incomplete": 1,
                                  "unannotated": 2, "lost": 1}
@@ -180,10 +181,9 @@ def test_a_run_shows_its_scores_per_label_and_its_epochs_so_far(tmp_path):
     assert run["state"] == "finished"
     assert run["command"] == "jdas train yolo cats -y"
     assert run["label_scores"][0]["label"] == "dog"
-    assert [e["epoch"] for e in run["epochs"]] == [1, 2, 3]
+    assert [e["epoch"] for e in run["epochs"]] == [1, 2]  # the row being written is left out
     assert run["epochs"][1]["map50"] == 0.4
     assert run["epochs"][0]["values"]["train/box_loss"] == 1.2345
-    assert run["epochs"][2]["map50"] is None
 
 
 def test_an_unknown_run_or_a_path_outside_runs_is_not_found(tmp_path):
@@ -234,7 +234,22 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     schema = client(project(tmp_path)).get("/openapi.json").json()
 
     assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch"} <= set(schema["components"]["schemas"])
-    assert set(schema["paths"]) == {"/api/project", "/api/runs", "/api/runs/{name}"}
+    assert set(schema["paths"]) == {"/api/session", "/api/project", "/api/runs", "/api/runs/{name}"}
+    ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
+    assert ids == {"getSession", "getProject", "listRuns", "getRun"}
+    assert "ErrorDetail" in schema["components"]["schemas"]
+
+
+def test_the_committed_schema_is_up_to_date():
+    from pathlib import Path
+
+    from jdas.dashboard.schema import schema_json
+
+    committed = Path(__file__).parent.parent / "frontend" / "openapi.json"
+    assert committed.read_text() == schema_json(), (
+        "the API changed: regenerate the front end's schema with "
+        "'uv run python -m jdas.dashboard.schema > frontend/openapi.json'"
+    )
 
 
 # --- jdas serve ----------------------------------------------------------------------------
@@ -275,3 +290,107 @@ def test_serve_without_the_dashboard_extra_says_how_to_install_it(tmp_path, caps
 
     assert code == 1
     assert "--extra dashboard" in capsys.readouterr().err
+
+
+# --- files as they come ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("changes, state", [
+    ({"metrics": [1, 2]}, "failed"),
+    ({"metrics": {"overall": None, "labels": "x"}}, "failed"),
+    ({"metrics": {"overall": {"label": "all", "precision": "high"}}}, "finished"),  # tested; scores unreadable
+    ({"settings": {"epochs": 150, "augment": ["mosaic"], "lr": float("nan")}}, "finished"),
+    ({"date": 7, "note": ["x"], "onnx": True, "stopped_during": "lunch"}, "finished"),
+], ids=["metrics-list", "overall-null", "scores-wrong-type", "nested-settings", "wrong-types"])
+def test_an_unusual_record_shows_empty_fields_never_an_error(tmp_path, changes, state):
+    folder = project(tmp_path)
+    run_folder(folder, "001-yolo26m", record(**changes))
+    c = client(folder)
+
+    runs = c.get("/api/runs")
+    run = c.get("/api/runs/001-yolo26m")
+
+    assert runs.status_code == 200 and run.status_code == 200
+    assert run.json()["state"] == state
+    if "metrics" in changes:
+        assert run.json()["scores"] is None
+    if "settings" in changes:
+        assert run.json()["settings"] == {"epochs": 150}
+    if "date" in changes:
+        assert run.json()["date"] is None and run.json()["onnx"] is False
+        assert run.json()["stopped_during"] is None
+
+
+def test_nan_in_results_becomes_null_and_a_nan_epoch_is_left_out(tmp_path):
+    folder = project(tmp_path)
+    results = ("epoch,train/box_loss,metrics/mAP50(B)\n"
+               "1,1.5,0.3\n"
+               "2,nan,inf\n"
+               "nan,1.0,0.2\n"
+               "4,1.0\n"  # columns missing
+               "5,1.0,0.2,9\n")  # one too many
+    run_folder(folder, "001-yolo26m", record(), results)
+
+    epochs = client(folder).get("/api/runs/001-yolo26m").json()["epochs"]
+
+    assert [e["epoch"] for e in epochs] == [1, 2]
+    assert epochs[1]["values"]["train/box_loss"] is None
+    assert epochs[1]["map50"] is None
+
+
+def test_an_unexpected_error_is_answered_as_json(tmp_path, monkeypatch):
+    from jdas.dashboard import app as app_module
+
+    folder = project(tmp_path)
+    monkeypatch.setattr(app_module, "run_folders", lambda project: 1 / 0)
+
+    response = TestClient(create_app(folder, TOKEN, PORT), base_url=f"http://127.0.0.1:{PORT}",
+                          raise_server_exceptions=False, cookies={f"jdas_token_{PORT}": TOKEN}).get("/api/runs")
+
+    assert response.status_code == 500
+    assert "ZeroDivisionError" in response.json()["detail"]
+
+
+def test_a_run_stopped_while_testing_shows_as_stopped(tmp_path):
+    folder = project(tmp_path)
+    run_folder(folder, "001-yolo26m", record(metrics=None, stopped_during="test"))
+    run_folder(folder, "002-yolo26m", record(onnx=None, stopped_during="export"))
+
+    runs = client(folder).get("/api/runs").json()
+
+    assert [(r["state"], r["stopped_during"]) for r in runs] == [("stopped", "test"), ("finished", "export")]
+
+
+# --- polling the Pool ------------------------------------------------------------------------
+
+
+def test_the_pool_summary_has_an_etag_and_is_not_read_again_while_unchanged(tmp_path, monkeypatch):
+    from jdas.dashboard import app as app_module
+
+    folder = project(tmp_path)
+    reads = []
+    real = app_module.project_summary
+    monkeypatch.setattr(app_module, "project_summary", lambda p: reads.append(p) or real(p))
+    c = client(folder)
+
+    first = c.get("/api/project")
+    again = c.get("/api/project", headers={"If-None-Match": first.headers["etag"]})
+    plain = c.get("/api/project")
+
+    assert again.status_code == 304
+    assert plain.json() == first.json()
+    assert len(reads) == 1
+
+    make_image(folder / "pool", "f.jpg")  # the folder changes
+    changed = c.get("/api/project", headers={"If-None-Match": first.headers["etag"]})
+
+    assert changed.status_code == 200
+    assert changed.json()["pool"]["images"]["total"] == 6
+    assert changed.headers["etag"] != first.headers["etag"]
+    assert len(reads) == 2
+
+
+def test_the_session_says_when_the_server_started(tmp_path):
+    session = client(project(tmp_path)).get("/api/session").json()
+
+    assert session["started"] and session["jdas_version"]

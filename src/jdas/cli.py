@@ -304,6 +304,9 @@ def main(
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("jdas: stopped", file=sys.stderr)
+        return 130
 
 
 def _require_pool(folder: Path) -> None:

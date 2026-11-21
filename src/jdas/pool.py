@@ -130,9 +130,9 @@ class Pool:
             if (name not in self._annotations and name not in self._lost) or self.is_incomplete(name)
         ]
 
-    def missing_images(self) -> list[str]:
-        """Annotated or Lost images whose file is no longer in the folder."""
-        present = set(self.images())
+    def missing_images(self, images: list[str] | None = None) -> list[str]:
+        """Annotated or Lost images whose file is no longer in the folder (or not in `images`, its listing)."""
+        present = set(self.images() if images is None else images)
         return sorted((self._annotations.keys() | self._lost) - present)
 
     def annotation(self, name: str) -> list[Box] | None:

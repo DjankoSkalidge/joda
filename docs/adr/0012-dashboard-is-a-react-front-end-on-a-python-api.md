@@ -16,6 +16,7 @@ This decides differently from ADR 0001 on purpose. Annotate is one canvas and a 
 ## Consequences
 
 - jdas now has two languages and two toolchains. The front end must be built before a release, or the wheel ships without a Dashboard.
-- The API and its schema are a contract between the two parts: change a model, regenerate the types and rebuild.
+- The API and its schema are a contract between the two parts: change a model, regenerate the types and rebuild. The schema is committed as `frontend/openapi.json` (made by `python -m jdas.dashboard.schema`), and a Python test fails while it is out of date, so a renamed field fails the Python tests too. Operation IDs are set by hand (`getProject`, `listRuns`, ...), since the generated client functions are named after them.
+- The API has no version in its paths (`/api/...`): the page and the API ship together in one wheel, so they never meet in different versions. A page left open across a restart notices it by `GET /api/session` (a new `started`) or by 401s, since each server has a new token.
 - The server listens on `127.0.0.1` only, puts a random token in the URL it opens and checks the Host header, because any website open in the browser can send requests to localhost. This must be in place before the first button that starts a command.
 - FastAPI and uvicorn come only with the `dashboard` extra; the rest of jdas keeps working without them, as it does without the `inspect` extra.

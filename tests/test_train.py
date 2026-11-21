@@ -571,3 +571,105 @@ def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
 
     assert stopped.exists()  # it got Ctrl+C, and was waited for until it had finished
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+# --- SIGTERM at every step (ADR 0013) --------------------------------------------------------
+
+
+class SignalledTrainer(FakeTrainer):
+    """Gets SIGTERM, or Ctrl+C, at a chosen step, from outside any trainer process."""
+
+    def __init__(self, at, raise_=None):
+        super().__init__()
+        self.at, self.raise_ = at, raise_
+
+    def _maybe(self, step):
+        if step == self.at:
+            if self.raise_:
+                raise self.raise_
+            import os
+            import signal
+            os.kill(os.getpid(), signal.SIGTERM)  # handled: only noted, as between steps
+
+    def has_gpu(self):
+        self._maybe("start")
+        return True
+
+    def evaluate(self, *args, **kwargs):
+        self._maybe("evaluate")
+        return super().evaluate(*args, **kwargs)
+
+
+def record_of(tmp_path):
+    return json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+
+
+def test_sigterm_before_training_stops_cleanly_without_a_model(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("start"))
+
+    assert code == 1
+    assert actions(trainer) == []
+    assert "stopped before training started" in capsys.readouterr().err
+    assert not (tmp_path / "runs" / "001-yolo26m" / "jdas_train.lock").exists()
+
+
+def test_sigterm_while_testing_is_recorded_as_stopped_during_the_test(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("evaluate", StopWithoutTesting()))
+
+    assert code == 130
+    assert actions(trainer) == ["train"]
+    assert record_of(tmp_path)["stopped_during"] == "test"
+    assert record_of(tmp_path)["metrics"] is None
+
+
+def test_ctrl_c_while_testing_ends_without_a_traceback(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    code, _, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("evaluate", KeyboardInterrupt()))
+
+    assert code == 130
+    assert record_of(tmp_path)["stopped_during"] == "test"
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_sigterm_between_test_and_export_keeps_the_scores_and_skips_the_export(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("evaluate"))
+
+    assert code == 130
+    assert "export" not in actions(trainer)
+    record = record_of(tmp_path)
+    assert record["stopped_during"] == "export"
+    assert record["metrics"]["overall"]["map50"] == 0.85
+
+
+def test_run_state_reads_every_ending_from_the_folder(tmp_path):
+    from jdas.lock import hold
+    from jdas.train import RunState, run_state
+
+    def folder(name, record=None, lock=None):
+        run_dir = tmp_path / name
+        run_dir.mkdir()
+        if record is not None:
+            (run_dir / "jdas_train.json").write_text(json.dumps(record))
+        if lock is not None:
+            (run_dir / "jdas_train.lock").write_text(lock)
+        return run_dir
+
+    tested = {"metrics": {"overall": {"label": "all"}}}
+    running = folder("running")
+    with hold(running / "jdas_train.lock", None, "busy"):
+        assert run_state(running) is RunState.RUNNING
+    assert run_state(folder("finished", tested)) is RunState.FINISHED
+    assert run_state(folder("stopped", {"interrupted": True})) is RunState.STOPPED
+    assert run_state(folder("stopped-test", {"stopped_during": "test"})) is RunState.STOPPED
+    assert run_state(folder("stopped-export", {**tested, "stopped_during": "export"})) is RunState.FINISHED
+    assert run_state(folder("untested", {"metrics": None})) is RunState.FAILED
+    assert run_state(folder("odd-metrics", {"metrics": [1]})) is RunState.FAILED
+    assert run_state(folder("nothing")) is RunState.FAILED
+    assert run_state(folder("crashed", tested, lock="{}")) is RunState.CRASHED

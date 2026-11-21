@@ -1,14 +1,23 @@
-"""Reading a Project's files into the API's models. The Dashboard stores nothing of its own (ADR 0012)."""
+"""Reading a Project's files into the API's models. The Dashboard stores nothing of its own (ADR 0012).
+
+The run readers take any file as it comes: a damaged or unusual record, or a
+results.csv being written, gives empty fields, never an error, so one bad run
+folder cannot break the list.
+"""
 
 from __future__ import annotations
 
 import csv
+import io
+import math
+import os
 from pathlib import Path
 
 from jdas.dashboard.models import (
     Epoch,
     ImageCounts,
     LabelCount,
+    PoolSummary,
     ProjectSummary,
     RunDetail,
     RunSummary,
@@ -17,9 +26,9 @@ from jdas.dashboard.models import (
 )
 from jdas.inspection import ManualStatus, PoolBoxes
 from jdas.lock import holder_of
-from jdas.pool import Pool
+from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
-from jdas.train import LOCK_FILENAME, read_record, run_state
+from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
 
 RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch
 
@@ -32,14 +41,27 @@ _EPOCH_COLUMNS = {
 }
 
 
+def pool_version(project: Path) -> str:
+    """Changes whenever the Pool's summary may have: its Metadata file is replaced, or images come or go."""
+    pool_dir = project / POOL_DIR
+    metadata = os.stat(pool_dir / METADATA_FILENAME)
+    folder = os.stat(pool_dir)
+    return f"{metadata.st_mtime_ns:x}-{metadata.st_size:x}-{folder.st_mtime_ns:x}"
+
+
 def project_summary(project: Path) -> ProjectSummary:
-    pool = Pool.open(project / POOL_DIR)
+    return ProjectSummary(name=project.name, path=str(project), pool=pool_summary(project / POOL_DIR))
+
+
+def pool_summary(pool_dir: Path) -> PoolSummary:
+    pool = Pool.open(pool_dir)
     lookup = PoolBoxes(pool).lookup
     counts = {status: 0 for status in ManualStatus}
     boxes: dict[str, int] = {label: 0 for label in pool.labels}
     images_with: dict[str, int] = {label: 0 for label in pool.labels}
     reserved_with_boxes = reserved_negatives = 0
     names = pool.images()
+    reserved = pool.reserved()
     for name in names:
         status, image_boxes = lookup(name)
         counts[status] += 1
@@ -47,15 +69,12 @@ def project_summary(project: Path) -> ProjectSummary:
             images_with[label] = images_with.get(label, 0) + 1
         for box in image_boxes:
             boxes[box.label] = boxes.get(box.label, 0) + 1
-        if pool.is_reserved(name):
+        if name in reserved:
             if image_boxes:
                 reserved_with_boxes += 1
             elif status is ManualStatus.NEGATIVE:
                 reserved_negatives += 1
-    present = set(names)
-    return ProjectSummary(
-        name=project.name,
-        path=str(project),
+    return PoolSummary(
         labels=pool.labels,
         images=ImageCounts(
             total=len(names),
@@ -65,12 +84,12 @@ def project_summary(project: Path) -> ProjectSummary:
             unannotated=counts[ManualStatus.UNANNOTATED],
             lost=counts[ManualStatus.LOST],
         ),
-        missing=len(pool.missing_images()),
+        missing=len(pool.missing_images(names)),
         label_counts=[LabelCount(label=label, boxes=boxes[label], images=images_with[label]) for label in boxes],
         test_reserve=TestReserveSummary(
             fraction=pool.reserve_fraction,
             negative_ratio=pool.reserve_negative_ratio,
-            reserved=len(pool.reserved() & present),
+            reserved=len(reserved & set(names)),
             reserved_with_boxes=reserved_with_boxes,
             reserved_negatives=reserved_negatives,
             undecided=len(pool.undecided()),
@@ -87,55 +106,67 @@ def run_folders(project: Path) -> list[Path]:
 
 
 def run_summary(run_dir: Path) -> RunSummary:
-    return RunSummary(**_summary_fields(run_dir, read_record(run_dir) or {}))
+    return RunSummary(**_summary_fields(run_dir, read_record(run_dir)))
 
 
 def run_detail(run_dir: Path) -> RunDetail:
-    record = read_record(run_dir) or {}
-    metrics = record.get("metrics") or {}
-    settings = record.get("settings")
+    record = read_record(run_dir)
+    fields = _summary_fields(run_dir, record)
+    record = record or {}
+    metrics = _dict(record.get("metrics"))
+    labels = metrics.get("labels")
+    settings = _dict(record.get("settings"))
     return RunDetail(
-        **_summary_fields(run_dir, record),
+        **fields,
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
         ultralytics_version=_str(record.get("ultralytics_version")),
-        settings=settings if isinstance(settings, dict) else None,
-        label_scores=[s for s in map(_scores, metrics.get("labels") or []) if s],
+        settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
+        label_scores=[s for s in map(_scores, labels if isinstance(labels, list) else []) if s],
         epochs=read_epochs(run_dir / RESULTS_CSV),
     )
 
 
 def read_epochs(path: Path) -> list[Epoch]:
-    """The rows of a results.csv; a row being written, or not a number, is left out."""
+    """The finished rows of a results.csv; nan and inf become None.
+
+    Ultralytics appends a row after every epoch, so the last line may still be
+    being written: a line without its newline, or with columns missing, is left out.
+    """
     try:
-        with open(path, newline="", encoding="utf-8") as f:
-            rows = list(csv.DictReader(f, skipinitialspace=True))
-    except OSError:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return []
+    if not text.endswith("\n"):
+        text = text[: text.rfind("\n") + 1]
     epochs = []
-    for row in rows:
-        values = {}
+    for row in csv.DictReader(io.StringIO(text), skipinitialspace=True):
+        if None in row or None in row.values():  # columns missing or extra
+            continue
+        values: dict[str, float | None] = {}
         for key, value in row.items():
-            if key is None or value is None:
-                continue
             try:
-                values[key.strip()] = float(value)
+                number = float(value)
             except ValueError:
                 continue
-        if "epoch" not in values:
+            values[key.strip()] = number if math.isfinite(number) else None
+        epoch = values.get("epoch")
+        if epoch is None:
             continue
         epochs.append(Epoch(
-            epoch=int(values["epoch"]),
+            epoch=int(epoch),
             **{field: values.get(column) for column, field in _EPOCH_COLUMNS.items()},
             values=values,
         ))
     return epochs
 
 
-def _summary_fields(run_dir: Path, record: dict) -> dict:
-    state = run_state(run_dir)
-    holder = holder_of(run_dir / LOCK_FILENAME) if state.value == "running" else None
-    metrics = record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
+def _summary_fields(run_dir: Path, record: dict | None) -> dict:
+    state = run_state(run_dir, record)
+    holder = holder_of(run_dir / LOCK_FILENAME) if state is RunState.RUNNING else None
+    record = record or {}
+    metrics = _dict(record.get("metrics"))
+    stopped_during = record.get("stopped_during")
     return {
         "name": run_dir.name,
         "state": state.value,
@@ -143,10 +174,11 @@ def _summary_fields(run_dir: Path, record: dict) -> dict:
         "family": _str(record.get("family")),
         "model": _str(record.get("model")),
         "note": _str(record.get("note")),
+        "stopped_during": stopped_during if stopped_during in ("test", "export") else None,
         "split": _str(metrics.get("split")),
         "scores": _scores(metrics.get("overall")),
         "test_fingerprint": _str(record.get("test_fingerprint")),
-        "onnx": bool(record.get("onnx")),
+        "onnx": bool(_str(record.get("onnx"))),
         "pid": holder.pid if holder else None,
     }
 
@@ -155,9 +187,21 @@ def _scores(raw: object) -> Scores | None:
     if not isinstance(raw, dict):
         return None
     try:
-        return Scores.model_validate(raw)
+        scores = Scores.model_validate(raw)
     except ValueError:
         return None
+    numbers = (scores.precision, scores.recall, scores.map50, scores.map50_95)
+    return scores if all(math.isfinite(n) for n in numbers) else None
+
+
+def _plain(value: object) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return value is None or isinstance(value, (str, int, bool))
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
 
 
 def _str(value: object) -> str | None:

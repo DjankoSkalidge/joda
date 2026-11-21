@@ -1,0 +1,1009 @@
+{
+  "components": {
+    "schemas": {
+      "Epoch": {
+        "description": "One row of Ultralytics' results.csv.",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "map50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map50"
+          },
+          "map50_95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map50 95"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "every column of the row, as Ultralytics names it; null for nan or inf (a diverged run)",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "epoch",
+          "precision",
+          "recall",
+          "map50",
+          "map50_95",
+          "values"
+        ],
+        "title": "Epoch",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "description": "What every error answers with.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImageCounts": {
+        "description": "The Pool's images by status; together they add up to `total`.",
+        "properties": {
+          "annotated": {
+            "description": "annotated, with at least one Box, for the whole Label set",
+            "title": "Annotated",
+            "type": "integer"
+          },
+          "incomplete": {
+            "description": "annotated, but not checked for every Label",
+            "title": "Incomplete",
+            "type": "integer"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "integer"
+          },
+          "negative": {
+            "description": "Negative samples: annotated with zero Boxes",
+            "title": "Negative",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unannotated": {
+            "title": "Unannotated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "annotated",
+          "negative",
+          "incomplete",
+          "unannotated",
+          "lost"
+        ],
+        "title": "ImageCounts",
+        "type": "object"
+      },
+      "LabelCount": {
+        "properties": {
+          "boxes": {
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "images": {
+            "description": "images with at least one Box of this Label",
+            "title": "Images",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "boxes",
+          "images"
+        ],
+        "title": "LabelCount",
+        "type": "object"
+      },
+      "PoolSummary": {
+        "properties": {
+          "images": {
+            "$ref": "#/components/schemas/ImageCounts"
+          },
+          "label_counts": {
+            "items": {
+              "$ref": "#/components/schemas/LabelCount"
+            },
+            "title": "Label Counts",
+            "type": "array"
+          },
+          "labels": {
+            "description": "the Label set, in class-ID order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "missing": {
+            "description": "images recorded in the Metadata file but no longer in the folder",
+            "title": "Missing",
+            "type": "integer"
+          },
+          "test_reserve": {
+            "$ref": "#/components/schemas/TestReserveSummary"
+          }
+        },
+        "required": [
+          "labels",
+          "images",
+          "missing",
+          "label_counts",
+          "test_reserve"
+        ],
+        "title": "PoolSummary",
+        "type": "object"
+      },
+      "ProjectSummary": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "pool": {
+            "$ref": "#/components/schemas/PoolSummary"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "pool"
+        ],
+        "title": "ProjectSummary",
+        "type": "object"
+      },
+      "RunDetail": {
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when training started (ISO 8601)",
+            "title": "Date"
+          },
+          "epochs": {
+            "description": "the epochs trained so far, from results.csv",
+            "items": {
+              "$ref": "#/components/schemas/Epoch"
+            },
+            "title": "Epochs",
+            "type": "array"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "label_scores": {
+            "items": {
+              "$ref": "#/components/schemas/Scores"
+            },
+            "title": "Label Scores",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the run was made (train --note)",
+            "title": "Note"
+          },
+          "onnx": {
+            "description": "whether the model was exported to ONNX",
+            "title": "Onnx",
+            "type": "boolean"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the train process, while running",
+            "title": "Pid"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the overall scores; null until tested"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the training settings; only their plain values",
+            "title": "Settings"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Split the scores were measured on: test, or val",
+            "title": "Split"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "finished",
+              "stopped",
+              "failed",
+              "crashed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stopped_during": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "export"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stopped after training, before this step was done",
+            "title": "Stopped During"
+          },
+          "test_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
+            "title": "Test Fingerprint"
+          },
+          "training_set": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Set"
+          },
+          "ultralytics_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultralytics Version"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "date",
+          "family",
+          "model",
+          "note",
+          "stopped_during",
+          "split",
+          "scores",
+          "test_fingerprint",
+          "onnx",
+          "pid",
+          "command",
+          "training_set",
+          "ultralytics_version",
+          "settings",
+          "label_scores",
+          "epochs"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunSummary": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when training started (ISO 8601)",
+            "title": "Date"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the run was made (train --note)",
+            "title": "Note"
+          },
+          "onnx": {
+            "description": "whether the model was exported to ONNX",
+            "title": "Onnx",
+            "type": "boolean"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the train process, while running",
+            "title": "Pid"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the overall scores; null until tested"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Split the scores were measured on: test, or val",
+            "title": "Split"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "finished",
+              "stopped",
+              "failed",
+              "crashed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stopped_during": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "export"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stopped after training, before this step was done",
+            "title": "Stopped During"
+          },
+          "test_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
+            "title": "Test Fingerprint"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "date",
+          "family",
+          "model",
+          "note",
+          "stopped_during",
+          "split",
+          "scores",
+          "test_fingerprint",
+          "onnx",
+          "pid"
+        ],
+        "title": "RunSummary",
+        "type": "object"
+      },
+      "Scores": {
+        "description": "Test (or val) scores for one Label, or for all of them together (label `all`).",
+        "properties": {
+          "images": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Images"
+          },
+          "instances": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instances"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "map50": {
+            "title": "Map50",
+            "type": "number"
+          },
+          "map50_95": {
+            "title": "Map50 95",
+            "type": "number"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "images",
+          "instances",
+          "precision",
+          "recall",
+          "map50",
+          "map50_95"
+        ],
+        "title": "Scores",
+        "type": "object"
+      },
+      "Session": {
+        "description": "This server: a page that sees `started` change knows the server was restarted, and its link is old.",
+        "properties": {
+          "jdas_version": {
+            "title": "Jdas Version",
+            "type": "string"
+          },
+          "started": {
+            "description": "when this server started (ISO 8601)",
+            "title": "Started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jdas_version",
+          "started"
+        ],
+        "title": "Session",
+        "type": "object"
+      },
+      "TestReserveSummary": {
+        "properties": {
+          "fraction": {
+            "description": "the share of images with Boxes reserved for Test",
+            "title": "Fraction",
+            "type": "number"
+          },
+          "negative_ratio": {
+            "description": "the share of the reserve that is Negative samples",
+            "title": "Negative Ratio",
+            "type": "number"
+          },
+          "reserved": {
+            "description": "images reserved for Test that are in the folder",
+            "title": "Reserved",
+            "type": "integer"
+          },
+          "reserved_negatives": {
+            "title": "Reserved Negatives",
+            "type": "integer"
+          },
+          "reserved_with_boxes": {
+            "title": "Reserved With Boxes",
+            "type": "integer"
+          },
+          "undecided": {
+            "description": "annotated images not decided yet; annotate decides them",
+            "title": "Undecided",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fraction",
+          "negative_ratio",
+          "reserved",
+          "reserved_with_boxes",
+          "reserved_negatives",
+          "undecided"
+        ],
+        "title": "TestReserveSummary",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "jdas Dashboard",
+    "version": "see jdas"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/project": {
+      "get": {
+        "description": "The Project and its Pool: images by status, Boxes per Label, and the Test reserve.\n\nAnswers 304 to an `If-None-Match` with the ETag of the last answer while the Pool is unchanged.",
+        "operationId": "getProject",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getproject"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "description": "Every Training run in the Project, by name, with its state and overall scores.",
+        "operationId": "listRuns",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunSummary"
+                  },
+                  "title": "Response Listruns",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Listruns"
+      }
+    },
+    "/api/runs/{name}": {
+      "get": {
+        "description": "One Training run: its record, its scores per Label, and its epochs so far.",
+        "operationId": "getRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getrun"
+      }
+    },
+    "/api/session": {
+      "get": {
+        "description": "This server's jdas version and start time.",
+        "operationId": "getSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getsession"
+      }
+    }
+  }
+}

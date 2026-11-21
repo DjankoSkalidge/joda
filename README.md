@@ -321,3 +321,10 @@ error, not a reason to pick another.
 ```bash
 uv run pytest
 ```
+
+After changing the Dashboard's API models, regenerate the schema the front end's types come
+from; a test fails until you do:
+
+```bash
+uv run python -m jdas.dashboard.schema > frontend/openapi.json
+```

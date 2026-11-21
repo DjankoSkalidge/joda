@@ -2,24 +2,27 @@
 
 The Dashboard (ADR 0012) starts `jdas train` and follows it, but stores nothing of its own, and a run started in a terminal must show up there too. So `train` records its own state in the run's folder, and the Dashboard only reads it. Only `train` does this: it is the one command that runs for long, while `annotate` and `inspect` are windows someone is sitting at, and `init` and `add-to-pool` are done in seconds.
 
-While a Training run trains, tests and exports, `train` holds an exclusive `flock` on `jdas_train.lock` in the run folder. The file holds the pid, the start time and the command line; the lock is passed down to the Ultralytics process, so it lasts until both have exited. `train` deletes the file when it ends, also when it fails with an error. Since the operating system drops a lock when its process dies, however it dies, the Dashboard can tell every state from the folder:
+While a Training run trains, tests and exports, `train` holds an exclusive `flock` on `jdas_train.lock` in the run folder. The file holds the pid, the start time and the command line; the lock is passed down to the Ultralytics process, so it lasts until both have exited. `train` deletes the file when it ends, also when it fails with an error. A new lock file is made under a temporary name, locked and filled in, and only then linked into place, so nobody ever sees one that is not locked yet. Since the operating system drops a lock when its process dies, however it dies, the Dashboard can tell every state from the folder:
 
 | In the run folder | State |
 |---|---|
 | `jdas_train.lock`, locked | running |
-| `jdas_train.json` with metrics | finished |
-| `jdas_train.json` with `interrupted: true` | stopped |
+| `jdas_train.json` with test scores (`metrics.overall`) | finished (also when `stopped_during: "export"`: tested, not exported) |
+| `jdas_train.json` with `interrupted: true` (stopped while training) or `stopped_during: "test"` | stopped |
+| `jdas_train.json` without test scores, not stopped | failed (testing failed) |
 | neither (failed before the first epoch; `jdas_train.log` says why) | failed |
 | `jdas_train.lock`, not locked | crashed (killed, or the machine went down) |
 
 Only one Training run trains at a time in a Project: `train` refuses while another run in the same runs folder holds its lock.
+
+Anyone may ask who holds a lock at any moment (`holder_of`, which the Dashboard calls on every poll). Asking takes the lock shared for a moment, so a command taking a lock tries for 0.2 s before it gives up; otherwise polling would make commands refuse.
 
 ## Stopping from the Dashboard
 
 The Dashboard always starts `train` with `-y`, in a process group of its own, so no question waits for a terminal, and offers two ways to stop:
 
 - **SIGINT to the process group, stop and test**: what Ctrl+C sends in a terminal. Ultralytics saves its weights, and the best model so far is tested and exported.
-- **SIGTERM to the `train` process alone, stop without testing**: `train` sends SIGINT to its Ultralytics process (`uvx` hands it on), so the weights are still saved, records the run as stopped, and skips testing and exporting. `best.pt` is kept. Sent to the whole group, SIGTERM would reach Ultralytics too, which would then be killed instead of stopping.
+- **SIGTERM to the `train` process alone, stop without testing**: honoured at every step of the run. Before training it ends the run without a model; between steps it is noted and acted on at the next one, so no file is left half written; while testing or exporting it stops that step and records `stopped_during`. While Ultralytics trains, `train` sends SIGINT to its Ultralytics process (`uvx` hands it on), so the weights are still saved, records the run as stopped, and skips testing and exporting. `best.pt` is kept. Sent to the whole group, SIGTERM would reach Ultralytics too, which would then be killed instead of stopping.
 
 Neither deletes anything; deleting a Training run would be a command of its own.
 

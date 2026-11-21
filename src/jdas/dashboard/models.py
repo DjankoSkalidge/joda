@@ -14,6 +14,19 @@ from pydantic import BaseModel, Field
 RunStateName = Literal["running", "finished", "stopped", "failed", "crashed"]
 
 
+class ErrorDetail(BaseModel):
+    """What every error answers with."""
+
+    detail: str
+
+
+class Session(BaseModel):
+    """This server: a page that sees `started` change knows the server was restarted, and its link is old."""
+
+    jdas_version: str
+    started: str = Field(description="when this server started (ISO 8601)")
+
+
 class ImageCounts(BaseModel):
     """The Pool's images by status; together they add up to `total`."""
 
@@ -42,14 +55,18 @@ class TestReserveSummary(BaseModel):
     undecided: int = Field(description="annotated images not decided yet; annotate decides them")
 
 
-class ProjectSummary(BaseModel):
-    name: str
-    path: str
+class PoolSummary(BaseModel):
     labels: list[str] = Field(description="the Label set, in class-ID order")
     images: ImageCounts
     missing: int = Field(description="images recorded in the Metadata file but no longer in the folder")
     label_counts: list[LabelCount]
     test_reserve: TestReserveSummary
+
+
+class ProjectSummary(BaseModel):
+    name: str
+    path: str
+    pool: PoolSummary
 
 
 class Scores(BaseModel):
@@ -71,6 +88,9 @@ class RunSummary(BaseModel):
     family: str | None
     model: str | None
     note: str | None = Field(description="why the run was made (train --note)")
+    stopped_during: Literal["test", "export"] | None = Field(
+        description="stopped after training, before this step was done"
+    )
     split: str | None = Field(description="the Split the scores were measured on: test, or val")
     scores: Scores | None = Field(description="the overall scores; null until tested")
     test_fingerprint: str | None = Field(
@@ -88,13 +108,17 @@ class Epoch(BaseModel):
     recall: float | None
     map50: float | None
     map50_95: float | None
-    values: dict[str, float] = Field(description="every column of the row, as Ultralytics names it")
+    values: dict[str, float | None] = Field(
+        description="every column of the row, as Ultralytics names it; null for nan or inf (a diverged run)"
+    )
 
 
 class RunDetail(RunSummary):
     command: str | None
     training_set: str | None
     ultralytics_version: str | None
-    settings: dict[str, str | int | float | bool | None] | None
+    settings: dict[str, str | int | float | bool | None] | None = Field(
+        description="the training settings; only their plain values"
+    )
     label_scores: list[Scores]
     epochs: list[Epoch] = Field(description="the epochs trained so far, from results.csv")
