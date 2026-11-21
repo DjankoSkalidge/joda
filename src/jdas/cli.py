@@ -26,7 +26,9 @@ from jdas.pool import (
     JdasError,
     Pool,
 )
-from jdas.session import AnnotationSession
+from jdas.project_log import append_event
+from jdas.project_log import now as log_now
+from jdas.session import AnnotationSession, Summary
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.yolo_folder import DATA_YAML
 
@@ -356,7 +358,10 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
         raise JdasError(f"{folder} is not a folder")
     _require_pool(folder)
     with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
+        started = log_now()
+        labels_before = Pool.open(folder).labels if args.labels else None
         pool = Pool.open(folder, labels=args.labels)
+        added = [label for label in pool.labels if labels_before is not None and label not in labels_before]
 
         missing = pool.missing_images()
         if missing:
@@ -373,10 +378,26 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
         queue = pool.queue(redo=args.redo)
         if not queue:
             print("Nothing to annotate: every image is annotated for every Label, or Lost.")
+            _log_annotate(folder, started, command_line, Summary(), added)
             return 0
 
-        ui(AnnotationSession(pool, queue))
+        session = AnnotationSession(pool, queue)
+        try:
+            ui(session)
+        finally:
+            _log_annotate(folder, started, command_line, session.summary, added)
         return 0
+
+
+def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str]) -> None:
+    """One line in the Project log, unless the session changed nothing (ADR 0016)."""
+    if not (summary.annotated or summary.negative or summary.lost or added):
+        return
+    append_event(folder, {
+        "event": "annotate", "started": started, "ended": log_now(), "command": command_line,
+        "annotated": summary.annotated, "negative": summary.negative, "lost": summary.lost,
+        "skipped": summary.skipped, "added_labels": added,
+    })
 
 
 def _inspect(

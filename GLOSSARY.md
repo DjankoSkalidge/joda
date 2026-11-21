@@ -80,6 +80,10 @@ _Avoid_: Labels file, annotation file
 The `manifest.txt` in a Pool, recording the source (a photo, or a video and moment) of each picked image, so a Pool can be added to without picking a source twice.
 _Avoid_: Source list, index
 
+**Project log**:
+The `jdas_log.jsonl` in a Project's root: one line per annotate session or add-to-pool run, saying when it ran and what it did (images annotated, pictures added). Written by those commands; read by the Dashboard. See ADR 0016.
+_Avoid_: History, activity log, audit log
+
 ### Structuring
 
 **Training set**:

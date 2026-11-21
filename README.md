@@ -309,7 +309,11 @@ jdas serve ~/projects/cats --port 8400 --no-browser
 
 Shows a Project in the browser: its Pool (images by status, Boxes per Label, the Test reserve)
 and its Training runs (running, finished, stopped, failed or crashed, with their scores and
-epochs so far). It stores nothing of its own in the Project (ADR 0012).
+epochs so far), and the Project log. It stores nothing of its own in the Project (ADR 0012).
+
+`annotate` and `add-to-pool` append a line to the Project log, `jdas_log.jsonl` in the Project's
+folder, when they end: how many images a session annotated, Lost or Skipped, which Labels it added,
+and how many pictures add-to-pool added from where (ADR 0016). Pools outside a Project have none.
 
 Its API can also start commands: `add-to-pool`, `annotate` (also to add a Label), `train` and
 `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be

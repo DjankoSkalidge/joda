@@ -18,6 +18,7 @@ from jdas.dashboard.models import (
     ImageCounts,
     LabelCount,
     LockHolder,
+    LogEvent,
     PoolSummary,
     ProjectSummary,
     RunDetail,
@@ -29,6 +30,7 @@ from jdas.inspection import ManualStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.project_log import read_events
 from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
 
 RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch
@@ -222,3 +224,33 @@ def _dict(value: object) -> dict:
 
 def _str(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def log_events(project: Path) -> list[LogEvent]:
+    """The Project log, oldest first; a line with a field of the wrong kind gets that field empty (ADR 0016)."""
+    events = []
+    for raw in read_events(project):
+        if raw.get("event") not in ("annotate", "add-to-pool"):
+            continue
+        labels = raw.get("added_labels")
+        events.append(LogEvent(
+            event=raw["event"],
+            started=_str(raw.get("started")),
+            ended=_str(raw.get("ended")),
+            command=_str(raw.get("command")),
+            annotated=_int(raw.get("annotated")),
+            negative=_int(raw.get("negative")),
+            lost=_int(raw.get("lost")),
+            skipped=_int(raw.get("skipped")),
+            added_labels=[x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [],
+            source=_str(raw.get("source")),
+            wanted=_int(raw.get("wanted")),
+            written=_int(raw.get("written")),
+            seed=_int(raw.get("seed")),
+            error=_str(raw.get("error")),
+        ))
+    return events
+
+
+def _int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None

@@ -46,6 +46,7 @@ from jdas.dashboard.models import (
     FamilyConfig,
     InspectConfig,
     InspectRequest,
+    LogEvent,
     PickedFolder,
     PickFolderRequest,
     ProjectSummary,
@@ -58,7 +59,15 @@ from jdas.dashboard.models import (
     TrainRequest,
     Windows,
 )
-from jdas.dashboard.reading import pool_holder, pool_version, project_summary, run_detail, run_folders, run_summary
+from jdas.dashboard.reading import (
+    log_events,
+    pool_holder,
+    pool_version,
+    project_summary,
+    run_detail,
+    run_folders,
+    run_summary,
+)
 from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, JdasError, Pool
@@ -177,6 +186,11 @@ def create_app(
             if run.name == name:
                 return run
         raise HTTPException(404, f"no Training run {name!r}")
+
+    @app.get("/api/log", name="getLog", dependencies=[Depends(signed_in)])
+    def get_log() -> list[LogEvent]:
+        """The Project log: every annotate session and add-to-pool run, oldest first (ADR 0016)."""
+        return log_events(project)
 
     @app.get("/api/config", name="getConfig", dependencies=[Depends(signed_in)])
     def get_config() -> Config:

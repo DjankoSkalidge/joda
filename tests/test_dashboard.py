@@ -241,11 +241,11 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     assert set(schema["paths"]) == {
         "/api/session", "/api/project", "/api/runs", "/api/runs/{name}", "/api/config", "/api/commands",
         "/api/commands/{id}", "/api/commands/add-to-pool", "/api/commands/annotate", "/api/commands/train",
-        "/api/commands/inspect", "/api/runs/{name}/stop", "/api/pick-folder",
+        "/api/commands/inspect", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log",
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
-                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "stopRun", "pickFolder"}
+                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "stopRun", "pickFolder", "getLog"}
     assert "ErrorDetail" in schema["components"]["schemas"]
 
 

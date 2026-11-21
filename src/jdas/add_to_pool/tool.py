@@ -33,6 +33,8 @@ from jdas.media import (
     source_media_by_folder,
 )
 from jdas.pool import METADATA_FILENAME, JdasError, Pool
+from jdas.project_log import append_event
+from jdas.project_log import now as log_now
 
 log = logging.getLogger(__name__)
 
@@ -111,10 +113,19 @@ def add_to_pool(
             "seed": str(seed),
             "options": " ".join(options),
         })
+        error = None
         try:
             picker.run(groups, count, share_type)
+        except BaseException as e:
+            error = str(e) or type(e).__name__
+            raise
         finally:
             picker.manifest.close(picker.written, count)
+            append_event(pool, {  # the Project log (ADR 0016)
+                "event": "add-to-pool", "started": now.isoformat(timespec="seconds"), "ended": log_now(),
+                "command": command or None, "source": str(source), "wanted": count,
+                "written": picker.written, "seed": seed, **({"error": error} if error else {}),
+            })
 
         if picker.written < count:
             log.warning("only %d of %d pictures written to %s: the source has no more usable media",

@@ -141,6 +141,28 @@ class RunDetail(RunSummary):
     epochs: list[Epoch] = Field(description="the epochs trained so far, from results.csv")
 
 
+# --- the Project log (ADR 0016) ----------------------------------------------------------
+
+
+class LogEvent(BaseModel):
+    """One line of the Project log: an annotate session, or an add-to-pool run."""
+
+    event: Literal["annotate", "add-to-pool"]
+    started: str | None = Field(description="ISO 8601")
+    ended: str | None = Field(description="ISO 8601")
+    command: str | None
+    annotated: int | None = Field(description="annotate: images saved with Boxes")
+    negative: int | None = Field(description="annotate: images saved as Negative samples")
+    lost: int | None = Field(description="annotate: images Lost")
+    skipped: int | None = Field(description="annotate: images Skipped")
+    added_labels: list[str] = Field(description="annotate: Labels added to the Label set")
+    source: str | None = Field(description="add-to-pool: the folder picked from")
+    wanted: int | None = Field(description="add-to-pool: how many pictures were asked for")
+    written: int | None = Field(description="add-to-pool: how many were added")
+    seed: int | None = Field(description="add-to-pool: the seed, to repeat the picks")
+    error: str | None = Field(description="add-to-pool: why it stopped early, when it did")
+
+
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
 CommandName = Literal["add-to-pool", "annotate", "train", "inspect"]

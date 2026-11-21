@@ -740,6 +740,188 @@
         "title": "LockHolder",
         "type": "object"
       },
+      "LogEvent": {
+        "description": "One line of the Project log: an annotate session, or an add-to-pool run.",
+        "properties": {
+          "added_labels": {
+            "description": "annotate: Labels added to the Label set",
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Labels",
+            "type": "array"
+          },
+          "annotated": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: images saved with Boxes",
+            "title": "Annotated"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601",
+            "title": "Ended"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add-to-pool: why it stopped early, when it did",
+            "title": "Error"
+          },
+          "event": {
+            "enum": [
+              "annotate",
+              "add-to-pool"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "lost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: images Lost",
+            "title": "Lost"
+          },
+          "negative": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: images saved as Negative samples",
+            "title": "Negative"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add-to-pool: the seed, to repeat the picks",
+            "title": "Seed"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: images Skipped",
+            "title": "Skipped"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add-to-pool: the folder picked from",
+            "title": "Source"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601",
+            "title": "Started"
+          },
+          "wanted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add-to-pool: how many pictures were asked for",
+            "title": "Wanted"
+          },
+          "written": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add-to-pool: how many were added",
+            "title": "Written"
+          }
+        },
+        "required": [
+          "event",
+          "started",
+          "ended",
+          "command",
+          "annotated",
+          "negative",
+          "lost",
+          "skipped",
+          "added_labels",
+          "source",
+          "wanted",
+          "written",
+          "seed",
+          "error"
+        ],
+        "title": "LogEvent",
+        "type": "object"
+      },
       "MediaTypes": {
         "description": "Which kinds of Source Media to pick from.",
         "enum": [
@@ -2260,6 +2442,59 @@
           }
         },
         "summary": "Getconfig"
+      }
+    },
+    "/api/log": {
+      "get": {
+        "description": "The Project log: every annotate session and add-to-pool run, oldest first (ADR 0016).",
+        "operationId": "getLog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogEvent"
+                  },
+                  "title": "Response Getlog",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getlog"
       }
     },
     "/api/pick-folder": {
