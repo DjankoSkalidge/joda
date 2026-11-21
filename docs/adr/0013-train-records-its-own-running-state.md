@@ -1,0 +1,43 @@
+# A Training run records its own running state, in a lock file next to its record
+
+The Dashboard (ADR 0012) starts `jdas train` and follows it, but stores nothing of its own, and a run started in a terminal must show up there too. So `train` records its own state in the run's folder, and the Dashboard only reads it. Only `train` does this: it is the one command that runs for long, while `annotate` and `inspect` are windows someone is sitting at, and `init` and `add-to-pool` are done in seconds.
+
+While a Training run trains, tests and exports, `train` holds an exclusive `flock` on `jdas_train.lock` in the run folder. The file holds the pid, the start time and the command line; the lock is passed down to the Ultralytics process, so it lasts until both have exited. `train` deletes the file when it ends, also when it fails with an error. Since the operating system drops a lock when its process dies, however it dies, the Dashboard can tell every state from the folder:
+
+| In the run folder | State |
+|---|---|
+| `jdas_train.lock`, locked | running |
+| `jdas_train.json` with metrics | finished |
+| `jdas_train.json` with `interrupted: true` | stopped |
+| neither (failed before the first epoch; `jdas_train.log` says why) | failed |
+| `jdas_train.lock`, not locked | crashed (killed, or the machine went down) |
+
+Only one Training run trains at a time in a Project: `train` refuses while another run in the same runs folder holds its lock.
+
+## Stopping from the Dashboard
+
+The Dashboard always starts `train` with `-y`, so no question waits for a terminal, and offers two ways to stop, by signal to the run's process group:
+
+- **SIGINT, stop and test**: the same path as Ctrl+C in a terminal. Ultralytics saves its weights, and the best model so far is tested and exported.
+- **SIGTERM, stop without testing**: `train` passes SIGINT on to Ultralytics so the weights are still saved, records the run as stopped, and skips testing and exporting. `best.pt` is kept.
+
+Neither deletes anything; deleting a Training run would be a command of its own.
+
+## The log
+
+When its output is not a terminal, `train` writes it, Ultralytics' output included, to `jdas_train.log` in the run folder. In a terminal it is left alone, because Ultralytics draws its progress bars only on a terminal. The log stays with the run, like `results.csv`. Training progress is read from `results.csv`, which Ultralytics writes either way. Errors from before the run folder exists, such as a `--name` that is taken, reach the Dashboard as the process's exit code and stderr.
+
+## Considered Options
+
+- **The Dashboard keeps a table of the jobs it started**: simple, but lost when the server restarts, blind to runs started in a terminal, and it would make the Dashboard store something.
+- **A `state` field in `jdas_train.json`**: one file fewer, but a run killed mid-training would say `running` forever, and every reader of the record would have to allow for a half-written run.
+- **Check whether a stored pid is still alive**: works on any OS, but pids are reused, so a crashed run can look alive.
+- **One Training run per machine** (the GPU is shared): needs a lock outside every Project; two runs fighting over one GPU is noticed soon enough.
+- **"Stop and discard" deletes the run folder**: the Dashboard would be deleting Project files, which ADR 0012 rules out, and the weights would be gone for good.
+
+## Consequences
+
+- jdas needs `fcntl`, so it runs on Linux and macOS, not Windows.
+- Projects must be on a local disk (or modern NFS): on SMB/CIFS shares `flock` can quietly lock nothing.
+- `jdas_train.json` is still written only once training has produced `best.pt`; a run in progress has a lock file and no record.
+- The `jdas_` prefix tells jdas's files in a run folder apart from Ultralytics' own (`results.csv`, `args.yaml`, `weights/`).
