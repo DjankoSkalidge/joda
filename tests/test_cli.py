@@ -152,3 +152,31 @@ def test_init_refuses_with_a_message_instead_of_a_traceback(tmp_path, capsys):
 
     assert main(["init", str(tmp_path), "--labels", "cat"]) == 1
     assert "holds no pool/" in capsys.readouterr().err
+
+
+def test_annotate_refuses_a_pool_another_command_has_open(tmp_path, capsys):
+    from jdas.lock import hold_pool
+
+    main(["init", str(tmp_path / "cats"), "--labels", "cat"])
+    make_image(tmp_path / "cats" / "pool", "a.jpg")
+
+    with hold_pool(tmp_path / "cats" / "pool", "jdas add-to-pool photos cats"):
+        code, session = run(["annotate", str(tmp_path / "cats")])
+
+    assert code == 1
+    assert session is None
+    assert "is open in jdas add-to-pool photos cats (pid " in capsys.readouterr().err
+
+
+def test_annotate_holds_the_pool_while_its_window_is_open_and_lets_go_after(tmp_path):
+    from jdas.lock import POOL_LOCK_FILENAME, holder_of
+
+    main(["init", str(tmp_path / "cats"), "--labels", "cat"])
+    make_image(tmp_path / "cats" / "pool", "a.jpg")
+    lock = tmp_path / "cats" / "pool" / POOL_LOCK_FILENAME
+    seen = []
+
+    main(["annotate", str(tmp_path / "cats")], ui=lambda session: seen.append(holder_of(lock)))
+
+    assert seen[0].command == f"jdas annotate {tmp_path / 'cats'}"
+    assert not lock.exists()

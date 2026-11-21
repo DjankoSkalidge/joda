@@ -133,3 +133,15 @@ def test_a_project_folder_stands_for_its_pool(tmp_path):
     assert resolve_pool(tmp_path / "cats") == tmp_path / "cats" / "pool"
     assert resolve_pool(tmp_path / "cats" / "pool") == tmp_path / "cats" / "pool"
     assert resolve_pool(tmp_path / "elsewhere") == tmp_path / "elsewhere"
+
+
+def test_adopting_refuses_a_pool_another_command_has_open(tmp_path):
+    from jdas.lock import hold_pool
+
+    folder = old_layout(tmp_path)
+
+    with hold_pool(folder / "pool", "jdas annotate pool"):
+        with pytest.raises(JdasError, match="is open in jdas annotate pool"):
+            init_project(folder, None)
+
+    assert not (folder / "jdas_project.json").exists()

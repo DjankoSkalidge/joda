@@ -274,14 +274,14 @@ def main(
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
     try:
         if args.command == "init":
-            return _init(args)
+            return _init(args, command_line)
         if args.command == "add-to-pool":
             return _add_to_pool(args, command_line)
         if args.command == "inspect":
             return _inspect(args, inspect_ui, load_model, command_line)
         if args.command == "train":
             return _train(args, command_line, trainer, ask)
-        return _annotate(args, ui)
+        return _annotate(args, ui, command_line)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
         return 1
@@ -296,10 +296,11 @@ def _require_pool(folder: Path) -> None:
         )
 
 
-def _init(args: argparse.Namespace) -> int:
+def _init(args: argparse.Namespace, command_line: str) -> int:
     from jdas.project import init_project
 
-    report = init_project(args.project, args.labels, args.reserve, args.reserve_negatives)
+    report = init_project(args.project, args.labels, args.reserve, args.reserve_negatives,
+                          command=command_line)
     pool = report.pool
     print(f"{'Adopted the Pool in' if report.adopted else 'Started a Project in'} {report.folder}")
     print(f"  Labels: {', '.join(pool.labels)}")
@@ -309,34 +310,36 @@ def _init(args: argparse.Namespace) -> int:
     return 0
 
 
-def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None]) -> int:
+def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None], command_line: str) -> int:
+    from jdas.lock import hold_pool
     from jdas.project import resolve_pool
 
     folder = resolve_pool(args.folder)
     if not folder.is_dir():
         raise JdasError(f"{folder} is not a folder")
     _require_pool(folder)
-    pool = Pool.open(folder, labels=args.labels)
+    with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
+        pool = Pool.open(folder, labels=args.labels)
 
-    missing = pool.missing_images()
-    if missing:
-        print(
-            f"jdas: warning: {len(missing)} recorded image(s) are no longer in the folder "
-            f"(their entries are kept): {', '.join(missing)}",
-            file=sys.stderr,
-        )
+        missing = pool.missing_images()
+        if missing:
+            print(
+                f"jdas: warning: {len(missing)} recorded image(s) are no longer in the folder "
+                f"(their entries are kept): {', '.join(missing)}",
+                file=sys.stderr,
+            )
 
-    decided, reserved = pool.decide_undecided()
-    if decided:
-        print(f"Decided {decided} annotated images for the Test reserve, {reserved} of them reserved for Test")
+        decided, reserved = pool.decide_undecided()
+        if decided:
+            print(f"Decided {decided} annotated images for the Test reserve, {reserved} of them reserved for Test")
 
-    queue = pool.queue(redo=args.redo)
-    if not queue:
-        print("Nothing to annotate: every image is annotated for every Label, or Lost.")
+        queue = pool.queue(redo=args.redo)
+        if not queue:
+            print("Nothing to annotate: every image is annotated for every Label, or Lost.")
+            return 0
+
+        ui(AnnotationSession(pool, queue))
         return 0
-
-    ui(AnnotationSession(pool, queue))
-    return 0
 
 
 def _inspect(

@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 
 from jdas.add_to_pool import checks
 from jdas.add_to_pool.shares import ShareType, allocate, weight
+from jdas.lock import hold_pool
 from jdas.manifest import (
     MANIFEST_FILENAME,
     ManifestWriter,
@@ -81,45 +82,46 @@ def add_to_pool(
     pool = pool.resolve()
     _check_pool(pool)
 
-    groups = _gather(source, pool, types, ignore, ignore_folders, share_type)
-    if not groups:
-        wanted = {MediaTypes.IMAGES: "images", MediaTypes.VIDEOS: "videos"}
-        raise JdasError(f"no {wanted.get(types, 'images or videos')} found in {source}")
-    if Pool.open(pool).images() and not has_manifest(pool):
-        log.warning("%s has no %s; starting one, so the images already there have no "
-                    "recorded source", pool, MANIFEST_FILENAME)
+    with hold_pool(pool, command or None):  # one command changes a Pool at a time (ADR 0014)
+        groups = _gather(source, pool, types, ignore, ignore_folders, share_type)
+        if not groups:
+            wanted = {MediaTypes.IMAGES: "images", MediaTypes.VIDEOS: "videos"}
+            raise JdasError(f"no {wanted.get(types, 'images or videos')} found in {source}")
+        if Pool.open(pool).images() and not has_manifest(pool):
+            log.warning("%s has no %s; starting one, so the images already there have no "
+                        "recorded source", pool, MANIFEST_FILENAME)
 
-    seed = secrets.randbelow(2**31) if seed is None else seed
-    picker = _Picker(
-        rng=random.Random(seed),
-        pool=pool,
-        min_size=min_size,
-        filter_blur=filter_blur,
-        earlier=earlier_picks(pool),
-    )
-    options = [f"--count {count}", f"--types {types.value}", f"--share-type {share_type.value}",
-               f"--min-size {min_size}",
-               f"--filter-blur {filter_blur:g}" if filter_blur is not None else "--filter-blur off",
-               *(f"--ignore {name}" for name in sorted(ignore)),
-               *(f"--ignore-folder {pattern}" for pattern in sorted(ignore_folders))]
-    picker.manifest = ManifestWriter(pool, {
-        "date": now.isoformat(timespec="seconds"),
-        "command": command or "(not recorded)",
-        "source": str(source),
-        "seed": str(seed),
-        "options": " ".join(options),
-    })
-    try:
-        picker.run(groups, count, share_type)
-    finally:
-        picker.manifest.close(picker.written, count)
+        seed = secrets.randbelow(2**31) if seed is None else seed
+        picker = _Picker(
+            rng=random.Random(seed),
+            pool=pool,
+            min_size=min_size,
+            filter_blur=filter_blur,
+            earlier=earlier_picks(pool),
+        )
+        options = [f"--count {count}", f"--types {types.value}", f"--share-type {share_type.value}",
+                   f"--min-size {min_size}",
+                   f"--filter-blur {filter_blur:g}" if filter_blur is not None else "--filter-blur off",
+                   *(f"--ignore {name}" for name in sorted(ignore)),
+                   *(f"--ignore-folder {pattern}" for pattern in sorted(ignore_folders))]
+        picker.manifest = ManifestWriter(pool, {
+            "date": now.isoformat(timespec="seconds"),
+            "command": command or "(not recorded)",
+            "source": str(source),
+            "seed": str(seed),
+            "options": " ".join(options),
+        })
+        try:
+            picker.run(groups, count, share_type)
+        finally:
+            picker.manifest.close(picker.written, count)
 
-    if picker.written < count:
-        log.warning("only %d of %d pictures written to %s: the source has no more usable media",
-                    picker.written, count, pool)
-    else:
-        log.info("written: %d pictures to %s (seed %d)", picker.written, pool, seed)
-    return Result(pool, picker.written, seed)
+        if picker.written < count:
+            log.warning("only %d of %d pictures written to %s: the source has no more usable media",
+                        picker.written, count, pool)
+        else:
+            log.info("written: %d pictures to %s (seed %d)", picker.written, pool, seed)
+        return Result(pool, picker.written, seed)
 
 
 def _check_pool(pool: Path) -> None:

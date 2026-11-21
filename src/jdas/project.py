@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from jdas.lock import hold_pool
 from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
     DEFAULT_RESERVE_NEGATIVE_RATIO,
@@ -48,6 +49,7 @@ def init_project(
     labels: list[str] | None,
     fraction: float | None = None,
     negative_ratio: float | None = None,
+    command: str | None = None,
 ) -> InitReport:
     """Make `folder` a Project with a new Pool, or adopt the pool/ already in it.
 
@@ -69,17 +71,19 @@ def init_project(
         DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio,
     )
 
-    if adopting and (pool_dir / METADATA_FILENAME).is_file():
-        pool = _adopt_pool(pool_dir, labels, fraction, negative_ratio)
-    else:
-        if not labels:
-            raise JdasError("a new Pool needs its Label set: pass --labels, e.g. --labels cat,dog")
-        reserve = TestReserve(
-            fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
-            negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio,
-        )
-        pool_dir.mkdir(parents=True, exist_ok=True)
-        pool = Pool.create(pool_dir, labels, {}, reserve=reserve)
+    has_metadata = adopting and (pool_dir / METADATA_FILENAME).is_file()
+    if not has_metadata and not labels:
+        raise JdasError("a new Pool needs its Label set: pass --labels, e.g. --labels cat,dog")
+    pool_dir.mkdir(parents=True, exist_ok=True)
+    with hold_pool(pool_dir, command):  # one command changes a Pool at a time (ADR 0014)
+        if has_metadata:
+            pool = _adopt_pool(pool_dir, labels, fraction, negative_ratio)
+        else:
+            reserve = TestReserve(
+                fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
+                negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio,
+            )
+            pool = Pool.create(pool_dir, labels, {}, reserve=reserve)
     (folder / RUNS_DIR).mkdir(exist_ok=True)
     # Written last: a Project record means everything above is in place.
     record = {"version": PROJECT_VERSION, "created": datetime.now().isoformat(timespec="seconds")}

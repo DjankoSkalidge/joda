@@ -425,3 +425,16 @@ def test_cli_adds_to_the_pool_of_a_project(tmp_path):
     assert code == 0
     assert sorted(p.name for p in (tmp_path / "cats" / "pool").glob("*.jpg")) == ["0001.jpg", "0002.jpg"]
     assert not list((tmp_path / "cats").glob("*.jpg"))
+
+
+def test_refuses_a_pool_another_command_has_open_and_writes_nothing(tmp_path):
+    from jdas.lock import hold_pool
+
+    images(tmp_path / "src" / "a", 5)
+    pool = make_pool(tmp_path / "out")
+
+    with hold_pool(pool, "jdas annotate out"):
+        with pytest.raises(JdasError, match="is open in jdas annotate out"):
+            tool.add_to_pool(tmp_path / "src", pool, count=3)
+
+    assert sorted(p.name for p in pool.iterdir()) == [METADATA_FILENAME]
