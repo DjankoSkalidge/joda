@@ -1,29 +1,165 @@
-// A first screen, until the designs arrive: the Pool and the Training runs, polled.
-import { api, problemOf, type Problem, type ProjectSummary, type RunSummary } from "./api/client";
-import { usePoll, type Polled } from "./usePoll";
+// The Dashboard: three circles (Pool → Annotations → Models) with the steps between them, project
+// details and log below, and an overlay per circle (dashboard_design/design.md).
+import { useCallback, useState } from "react";
+import { api, problemOf, started, type Command, type Config, type LogEvent, type Problem, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { AnnotationsPanel } from "./components/AnnotationsPanel";
+import { BottomPanels } from "./components/BottomPanels";
+import { CommandStatus } from "./components/CommandStatus";
+import { LabelCloud } from "./components/LabelCloud";
+import { ModelsPanel } from "./components/ModelsPanel";
+import { Overlay, type Side } from "./components/Overlay";
+import { PoolPanel } from "./components/PoolPanel";
+import { Stage, type Circle } from "./components/Stage";
+import { TrainDialog } from "./components/TrainDialog";
+import { usePoll } from "./usePoll";
 
-async function loadProject(): Promise<Polled<ProjectSummary>> {
+async function loadProject() {
   const { data, error, response } = await api.GET("/api/project");
   return data ? { data } : { problem: problemOf(response, error) };
 }
-
-async function loadRuns(): Promise<Polled<RunSummary[]>> {
+async function loadRuns() {
   const { data, error, response } = await api.GET("/api/runs");
   return data ? { data } : { problem: problemOf(response, error) };
 }
+async function loadCommands() {
+  const { data, error, response } = await api.GET("/api/commands");
+  return data ? { data } : { problem: problemOf(response, error) };
+}
+async function loadLog() {
+  const { data, error, response } = await api.GET("/api/log");
+  return data ? { data } : { problem: problemOf(response, error) };
+}
+async function loadConfig() {
+  const { data, error, response } = await api.GET("/api/config");
+  return data ? { data } : { problem: problemOf(response, error) };
+}
+async function loadSession() {
+  const { data, error, response } = await api.GET("/api/session");
+  return data ? { data } : { problem: problemOf(response, error) };
+}
+
+const SIDES: Record<Circle, Side> = { pool: "left", annotations: "bottom", models: "right" };
+const TITLES: Record<Circle, string> = { pool: "Pool", annotations: "Annotations", models: "Models" };
 
 export function App() {
-  const project = usePoll(loadProject, 5);
-  const runs = usePoll(loadRuns, 5);
-  const problem = project.problem ?? runs.problem;
+  const project = usePoll<ProjectSummary>(loadProject, 4);
+  const runs = usePoll<RunSummary[]>(loadRuns, 4);
+  const commands = usePoll<Command[]>(loadCommands, 3);
+  const projectLog = usePoll<LogEvent[]>(loadLog, 5);
+  const config = usePoll<Config>(loadConfig, 300);
+  const session = usePoll<Session>(loadSession, 30);
+  const problem = project.problem ?? runs.problem ?? config.problem;
+
+  const [open, setOpen] = useState<Circle | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [training, setTraining] = useState(false);
+  const [annotateId, setAnnotateId] = useState<string | null>(null);
+  const [annotateProblem, setAnnotateProblem] = useState<string | null>(null);
+
+  const { refresh: refreshProject } = project;
+  const { refresh: refreshRuns } = runs;
+  const { refresh: refreshCommands } = commands;
+  const { refresh: refreshLog } = projectLog;
+  const refresh = useCallback(() => {
+    refreshProject();
+    refreshRuns();
+    refreshCommands();
+    refreshLog();
+  }, [refreshProject, refreshRuns, refreshCommands, refreshLog]);
+
+  const close = useCallback(() => setOpen(null), []);
+  const openCircle = (circle: Circle) => {
+    setExpanded(false);
+    setOpen(circle);
+  };
+
+  const pool = project.data?.pool;
+  const windowsReason = config.data?.windows.reason ?? null;
+  const running = (runs.data ?? []).find((run) => run.state === "running");
+  const annotating = (commands.data ?? []).find((c) => c.command === "annotate" && c.exit_code === null);
+  const poolBusy = pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another jdas command"}` : null;
+
+  const annotate = async () => {
+    setAnnotateProblem(null);
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [] } }));
+    if (!result.ok) return setAnnotateProblem(result.detail);
+    setAnnotateId(result.data.id);
+    refresh();
+  };
 
   return (
-    <main>
-      <h1>{project.data ? project.data.name : "jdas Dashboard"}</h1>
-      {problem && <ProblemNote problem={problem} />}
-      {project.data && <PoolCounts project={project.data} />}
-      {runs.data && <Runs runs={runs.data} />}
-    </main>
+    <>
+      <div className={`page ${open || training ? "is-behind" : ""}`}>
+        <header className="top">
+          <h1>{project.data ? project.data.name : "jdas"}</h1>
+          <LabelCloud pool={pool} />
+        </header>
+
+        {problem && <ProblemNote problem={problem} />}
+        {annotateProblem && <p className="problem" role="alert">{annotateProblem}</p>}
+
+        <Stage
+          pool={pool}
+          runs={runs.data}
+          onOpen={openCircle}
+          addToPool={{ label: "Add to Pool", onClick: () => openCircle("pool"), busy: null, disabled: null }}
+          annotate={{
+            label: "Annotate",
+            onClick: annotate,
+            busy: annotating ? "Annotating…" : null,
+            disabled: annotating ? "Annotate is open" : (windowsReason ?? poolBusy),
+          }}
+          train={{
+            label: "Train",
+            onClick: () => setTraining(true),
+            busy: running ? `Training ${running.name}…` : null,
+            disabled: running ? `${running.name} is training; open Models to follow or stop it` : null,
+          }}
+        />
+        <div className="stage-status">
+          <CommandStatus id={annotateId} running="Annotate is open on this computer…" done="Annotate closed." onEnd={refresh} />
+        </div>
+
+        <BottomPanels
+          project={project.data}
+          runs={runs.data}
+          commands={commands.data}
+          events={projectLog.data}
+          session={session.data}
+        />
+      </div>
+
+      {(["pool", "annotations", "models"] as const).map((circle) => (
+        <Overlay
+          key={circle}
+          side={SIDES[circle]}
+          open={open === circle}
+          expanded={expanded}
+          title={TITLES[circle]}
+          onClose={close}
+          onExpand={setExpanded}
+        >
+          {circle === "pool" && <PoolPanel pool={pool} config={config.data} onStarted={refresh} />}
+          {circle === "annotations" && (
+            <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onStarted={refresh} />
+          )}
+          {circle === "models" && (
+            <ModelsPanel runs={runs.data} config={config.data} onTrain={() => setTraining(true)} onStarted={refresh} />
+          )}
+        </Overlay>
+      ))}
+
+      <TrainDialog
+        open={training}
+        config={config.data}
+        onClose={() => setTraining(false)}
+        onStarted={() => {
+          setTraining(false);
+          refresh();
+          openCircle("models");
+        }}
+      />
+    </>
   );
 }
 
@@ -34,70 +170,5 @@ function ProblemNote({ problem }: { problem: Problem }) {
         ? "Not signed in: open the link that 'jdas serve' printed (each start of jdas serve prints a new one)."
         : problem.detail}
     </p>
-  );
-}
-
-function PoolCounts({ project }: { project: ProjectSummary }) {
-  const { images, test_reserve: reserve } = project.pool;
-  const counts: [string, number][] = [
-    ["Images", images.total],
-    ["Annotated", images.annotated],
-    ["Negative samples", images.negative],
-    ["Incomplete", images.incomplete],
-    ["Unannotated", images.unannotated],
-    ["Lost", images.lost],
-    ["Reserved for Test", reserve.reserved],
-  ];
-  return (
-    <section>
-      <h2>Pool</h2>
-      <dl className="counts">
-        {counts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
-function Runs({ runs }: { runs: RunSummary[] }) {
-  return (
-    <section>
-      <h2>Training runs</h2>
-      {runs.length === 0 ? (
-        <p>No Training runs yet.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Run</th>
-              <th>State</th>
-              <th>Started</th>
-              <th>Note</th>
-              <th className="number">mAP50</th>
-              <th className="number">mAP50-95</th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((run) => (
-              <tr key={run.name}>
-                <td>{run.name}</td>
-                <td>
-                  <span className={`state state-${run.state}`}>{run.state}</span>
-                  {run.error && <div className="error">{run.error}</div>}
-                </td>
-                <td>{run.date ? new Date(run.date).toLocaleString() : ""}</td>
-                <td>{run.note}</td>
-                <td className="number">{run.scores?.map50.toFixed(3)}</td>
-                <td className="number">{run.scores?.map50_95.toFixed(3)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
   );
 }
