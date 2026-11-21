@@ -489,3 +489,21 @@ button.ghost:hover { color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The Nudge: the Train button filled and glowing, with why under it. */
+.lead-what { display: flex; flex-direction: column; align-items: flex-start; gap: 0.55rem; }
+.lead-button.is-inviting {
+  background: currentColor;
+  box-shadow: 0 0 22px color-mix(in srgb, currentColor 55%, transparent);
+  animation: invite 2.4s ease-in-out infinite;
+}
+.lead-button.is-inviting, .lead-button.is-inviting:hover:not(:disabled) { color: var(--models); }
+.lead-button.is-inviting:hover:not(:disabled) { background: color-mix(in srgb, currentColor 85%, #fff); }
+/* the text is dark on the filled button; currentColor stays the tone for the fill and glow */
+.lead-button.is-inviting { -webkit-text-fill-color: #000; }
+.lead-note { max-width: 15rem; font-size: 0.8rem; color: var(--fg); transform: rotate(-6deg); transform-origin: left top; padding-left: 0.3rem; }
+@keyframes invite {
+  0%, 100% { box-shadow: 0 0 14px color-mix(in srgb, currentColor 40%, transparent); }
+  50% { box-shadow: 0 0 30px color-mix(in srgb, currentColor 75%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .lead-button.is-inviting { animation: none; } }

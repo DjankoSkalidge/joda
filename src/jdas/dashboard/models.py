@@ -84,6 +84,33 @@ class ProjectSummary(BaseModel):
     pool: PoolSummary
 
 
+FIRST_MODEL_STEPS = (50, 100, 150)  # images per Label at which to train a first model, and say so again
+
+
+class Nudge(BaseModel):
+    """Why to start a Training run (GLOSSARY).
+
+    `new_data`: Annotations were saved after the newest run with a model began.
+    `first_model`: there is no model yet, and every Label is in at least `images_per_label` images.
+    """
+
+    kind: Literal["new_data", "first_model"]
+    run: str | None = Field(
+        description="new_data: the newest Training run with a model, that the saved Annotations are newer than"
+    )
+    annotated: int = Field(description="new_data: images saved with Boxes since, by annotate sessions in the Project log")
+    negative: int = Field(description="new_data: images saved as Negative samples since")
+    sessions: int = Field(description="new_data: the annotate sessions they were saved in")
+    test_reserve_changed: bool | None = Field(
+        description="new_data: the test Split is no longer what the run was scored on, so a new run's scores "
+        "are not directly comparable with its scores (ADR 0008); null when the Pool cannot be read"
+    )
+    images_per_label: int | None = Field(
+        description=f"first_model: the highest of {', '.join(map(str, FIRST_MODEL_STEPS))} that every Label's "
+        "images (with at least one Box of it) reach"
+    )
+
+
 class Scores(BaseModel):
     """Test (or val) scores for one Label, or for all of them together (label `all`)."""
 

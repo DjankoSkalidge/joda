@@ -137,3 +137,7 @@ _Avoid_: Flagged, starred, selected
 **Dashboard**:
 A page in the browser, served by `jdas serve` on the local machine, that shows the state of a Project (Pool counts, Training runs and their scores, training progress) and has buttons that start the jdas commands. It only reads the Project's files and starts commands; the work itself happens in the annotate and inspect windows. See ADR 0012 and 0015.
 _Avoid_: GUI (for the Dashboard alone), web app, control panel, portal
+
+**Nudge**:
+The Dashboard's invitation to start a Training run: because Annotations were saved after the newest Training run with a model began, or, before there is any model, because every Label is in at least 50, 100 or 150 annotated images. It goes away once a new Training run starts.
+_Avoid_: Alert, notification, reminder, stale-model warning

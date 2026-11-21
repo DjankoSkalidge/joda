@@ -17,6 +17,7 @@ from jdas.dashboard.serve import listen, serve  # noqa: E402
 from jdas.lock import hold  # noqa: E402
 from jdas.pool import Box, JdasError, Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
+from jdas.structure import current_test_fingerprint  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
@@ -207,6 +208,114 @@ def test_a_damaged_record_shows_the_run_as_failed(tmp_path):
     assert runs[0]["state"] == "failed"
 
 
+# --- the Nudge -------------------------------------------------------------------------------
+
+
+def with_model(folder, name, **changes):
+    run_dir = run_folder(folder, name, record(**changes))
+    (run_dir / "weights").mkdir()
+    (run_dir / "weights" / "best.pt").write_bytes(b"weights")
+    return run_dir
+
+
+def log(folder, *events):
+    with open(folder / "jdas_log.jsonl", "a") as f:
+        for ended, annotated, negative, lost in events:
+            f.write(json.dumps({"event": "annotate", "started": ended, "ended": ended, "command": "jdas annotate",
+                                "annotated": annotated, "negative": negative, "lost": lost, "skipped": 0,
+                                "added_labels": []}) + "\n")
+
+
+def now_fingerprint(folder):
+    return current_test_fingerprint(Pool.open(folder / "pool"), None)
+
+
+def test_annotations_saved_after_the_newest_run_with_a_model_began_nudge(tmp_path):
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00", test_fingerprint=now_fingerprint(folder))
+    log(folder, ("2026-11-20T09:00:00", 50, 5, 0),  # in that run's Training set
+        ("2026-11-21T09:00:00", 30, 2, 1), ("2026-11-21T15:00:00", 7, 0, 0))
+
+    assert client(folder).get("/api/nudge").json() == {
+        "kind": "new_data", "run": "001-yolo26m", "annotated": 37, "negative": 2, "sessions": 2,
+        "test_reserve_changed": False, "images_per_label": None,
+    }
+
+
+def test_a_changed_test_split_says_the_scores_will_not_be_comparable(tmp_path):
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00", test_fingerprint="0123456789abcdef")
+    log(folder, ("2026-11-21T09:00:00", 3, 0, 0))
+
+    assert client(folder).get("/api/nudge").json()["test_reserve_changed"] is True
+
+
+def test_a_failed_newer_run_does_not_silence_the_nudge(tmp_path):
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+    run_folder(folder, "002-yolo26m", record(date="2026-11-22T10:00:00", metrics=None))  # no model
+    log(folder, ("2026-11-21T09:00:00", 3, 0, 0))
+
+    assert client(folder).get("/api/nudge").json()["run"] == "001-yolo26m"
+
+
+@pytest.mark.parametrize("events", [
+    [],
+    [("2026-11-20T09:00:00", 30, 2, 0)],  # before the run began
+    [("2026-11-21T09:00:00", 0, 0, 4)],  # only Lost images
+])
+def test_no_new_annotations_no_nudge(tmp_path, events):
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+    log(folder, *events)
+
+    assert client(folder).get("/api/nudge").json() is None
+
+
+def test_no_nudge_while_a_run_is_running(tmp_path):
+    folder = project(tmp_path)
+    log(folder, ("2026-11-21T09:00:00", 30, 2, 0))
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+    running = run_folder(folder, "002-yolo26m")
+    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+        assert client(folder).get("/api/nudge").json() is None
+
+
+def label_pool(tmp_path, cats, dogs):
+    """A Project without runs, with `cats` images holding a cat and `dogs` holding a dog, some holding both."""
+    folder = tmp_path / "pets"
+    init_project(folder, ["cat", "dog"])
+    pool = Pool.open(folder / "pool", rng=random.Random(0))
+    for i in range(max(cats, dogs)):
+        name = f"{i:03d}.jpg"
+        make_image(folder / "pool", name)
+        boxes = [Box("cat", .3, .3, .1, .1)] * (i < cats) + [Box("dog", .6, .6, .1, .1)] * (i < dogs)
+        pool.save_annotation(name, boxes)
+    return folder
+
+
+@pytest.mark.parametrize(("cats", "dogs", "step"), [
+    (49, 200, None), (50, 50, 50), (120, 99, 50), (100, 130, 100), (150, 151, 150), (400, 300, 150),
+])
+def test_without_a_model_the_label_with_fewest_images_decides_the_first_model_step(tmp_path, cats, dogs, step):
+    folder = label_pool(tmp_path, cats, dogs)
+    run_folder(folder, "001-yolo26m", record(metrics=None))  # failed: still no model
+
+    nudged = client(folder).get("/api/nudge").json()
+
+    if step is None:
+        assert nudged is None
+    else:
+        assert nudged["kind"] == "first_model" and nudged["images_per_label"] == step and nudged["run"] is None
+
+
+def test_once_there_is_a_model_only_new_annotations_nudge(tmp_path):
+    folder = label_pool(tmp_path, 60, 60)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+
+    assert client(folder).get("/api/nudge").json() is None
+
+
 # --- the page ------------------------------------------------------------------------------
 
 
@@ -241,11 +350,11 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     assert set(schema["paths"]) == {
         "/api/session", "/api/project", "/api/runs", "/api/runs/{name}", "/api/config", "/api/commands",
         "/api/commands/{id}", "/api/commands/add-to-pool", "/api/commands/annotate", "/api/commands/train",
-        "/api/commands/inspect", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log",
+        "/api/commands/inspect", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log", "/api/nudge",
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
-                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "stopRun", "pickFolder", "getLog"}
+                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "stopRun", "pickFolder", "getLog", "getNudge"}
     assert "ErrorDetail" in schema["components"]["schemas"]
 
 

@@ -294,6 +294,17 @@ def _label_file(plan: Plan, name: str) -> str:
     )
 
 
+def current_test_fingerprint(pool: Pool, labels: list[str] | None = None) -> str | None:
+    """The fingerprint a Training set built from `pool` now would have, for `labels` (all when None).
+
+    The test Split is the usable part of the Test reserve, whatever the other
+    options are, so it needs no Plan of the other Splits.
+    """
+    chosen = _chosen_labels(pool, [label for label in labels if label in pool.labels] if labels else None)
+    test = [n for n in _usable_images(pool, chosen, []) if pool.is_reserved(n)]
+    return _test_fingerprint(Plan(pool, {"train": [], "val": [], "test": test}, 0, {}, labels=chosen))
+
+
 def _test_fingerprint(plan: Plan) -> str | None:
     """A short hash of the test Split: its images, their Boxes and the Label set.
 

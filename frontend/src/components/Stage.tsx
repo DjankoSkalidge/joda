@@ -3,7 +3,14 @@ import { annotatedShare, formatPercent } from "../numbers";
 
 export type Circle = "pool" | "annotations" | "models";
 
-type Lead = { label: string; onClick: () => void; disabled?: string | null; busy?: string | null };
+type Lead = {
+  label: string;
+  onClick: () => void;
+  disabled?: string | null;
+  busy?: string | null;
+  /** The Nudge, or another reason to press the button now: shown under it, and the button stands out. */
+  invite?: { note: string; title: string } | null;
+};
 
 /**
  * The three circles, Pool → Annotations → Models, each with the button that starts the step
@@ -74,19 +81,23 @@ export function Stage(props: {
 function Step(props: { lead: Lead; tone: Circle; children: React.ReactNode }) {
   const { lead, tone, children } = props;
   const reason = lead.disabled ?? null;
+  const invite = !lead.busy && reason === null ? (lead.invite ?? null) : null;
   return (
     <div className={`step step-${tone}`}>
       <div className="lead">
-        <button
-          type="button"
-          className={`lead-button ${lead.busy ? "is-busy" : ""}`}
-          onClick={lead.onClick}
-          disabled={reason !== null}
-          title={reason ?? undefined}
-        >
-          {lead.busy && <span className="pulse" aria-hidden="true" />}
-          {lead.busy ?? lead.label}
-        </button>
+        <div className="lead-what">
+          <button
+            type="button"
+            className={`lead-button ${lead.busy ? "is-busy" : ""} ${invite ? "is-inviting" : ""}`}
+            onClick={lead.onClick}
+            disabled={reason !== null}
+            title={reason ?? invite?.title ?? undefined}
+          >
+            {lead.busy && <span className="pulse" aria-hidden="true" />}
+            {lead.busy ?? lead.label}
+          </button>
+          {invite && <span className="lead-note">{invite.note}</span>}
+        </div>
         <svg className="lead-arrow" viewBox="0 0 120 70" aria-hidden="true">
           <path d="M6 8 C 50 6, 92 22, 108 58" />
           <path d="M96 52 L108 60 L111 45" />

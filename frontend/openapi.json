@@ -932,6 +932,81 @@
         "title": "MediaTypes",
         "type": "string"
       },
+      "Nudge": {
+        "description": "Why to start a Training run (GLOSSARY).\n\n`new_data`: Annotations were saved after the newest run with a model began.\n`first_model`: there is no model yet, and every Label is in at least `images_per_label` images.",
+        "properties": {
+          "annotated": {
+            "description": "new_data: images saved with Boxes since, by annotate sessions in the Project log",
+            "title": "Annotated",
+            "type": "integer"
+          },
+          "images_per_label": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "first_model: the highest of 50, 100, 150 that every Label's images (with at least one Box of it) reach",
+            "title": "Images Per Label"
+          },
+          "kind": {
+            "enum": [
+              "new_data",
+              "first_model"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "negative": {
+            "description": "new_data: images saved as Negative samples since",
+            "title": "Negative",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "new_data: the newest Training run with a model, that the saved Annotations are newer than",
+            "title": "Run"
+          },
+          "sessions": {
+            "description": "new_data: the annotate sessions they were saved in",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "test_reserve_changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "new_data: the test Split is no longer what the run was scored on, so a new run's scores are not directly comparable with its scores (ADR 0008); null when the Pool cannot be read",
+            "title": "Test Reserve Changed"
+          }
+        },
+        "required": [
+          "kind",
+          "run",
+          "annotated",
+          "negative",
+          "sessions",
+          "test_reserve_changed",
+          "images_per_label"
+        ],
+        "title": "Nudge",
+        "type": "object"
+      },
       "PickFolderRequest": {
         "properties": {
           "start": {
@@ -2542,6 +2617,63 @@
           }
         },
         "summary": "Getlog"
+      }
+    },
+    "/api/nudge": {
+      "get": {
+        "description": "Why to start a Training run, when Annotations were saved after the newest run with a model began.",
+        "operationId": "getNudge",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Nudge"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Getnudge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getnudge"
       }
     },
     "/api/pick-folder": {

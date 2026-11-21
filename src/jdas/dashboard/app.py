@@ -47,8 +47,10 @@ from jdas.dashboard.models import (
     InspectConfig,
     InspectRequest,
     LogEvent,
+    Nudge,
     PickedFolder,
     PickFolderRequest,
+    PoolSummary,
     ProjectSummary,
     RunDetail,
     RunSummary,
@@ -61,6 +63,7 @@ from jdas.dashboard.models import (
 )
 from jdas.dashboard.reading import (
     log_events,
+    nudge,
     pool_holder,
     pool_version,
     project_summary,
@@ -72,7 +75,7 @@ from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STA
 from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, JdasError, Pool
 from jdas.project import POOL_DIR
-from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL
+from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.train import FAMILIES, SETTINGS
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -113,6 +116,7 @@ def create_app(
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
     pool_cache = _Cache()
+    fingerprint_cache = _Cache()
 
     def signed_in(request: Request) -> None:
         if not secrets.compare_digest(request.cookies.get(cookie, ""), token):
@@ -191,6 +195,19 @@ def create_app(
     def get_log() -> list[LogEvent]:
         """The Project log: every annotate session and add-to-pool run, oldest first (ADR 0016)."""
         return log_events(project)
+
+    @app.get("/api/nudge", name="getNudge", dependencies=[Depends(signed_in)])
+    def get_nudge() -> Nudge | None:
+        """Why to start a Training run, when Annotations were saved after the newest run with a model began."""
+
+        def fingerprint(labels: list[str] | None) -> str | None:
+            key = f"{pool_version(project)}-{labels!r}"
+            return fingerprint_cache.get(key, lambda: current_test_fingerprint(Pool.open(project / POOL_DIR), labels))
+
+        def pool() -> PoolSummary:
+            return pool_cache.get(pool_version(project), lambda: project_summary(project)).pool
+
+        return nudge(project, fingerprint, pool)
 
     @app.get("/api/config", name="getConfig", dependencies=[Depends(signed_in)])
     def get_config() -> Config:

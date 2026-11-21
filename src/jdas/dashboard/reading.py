@@ -11,14 +11,17 @@ import csv
 import io
 import math
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from jdas.dashboard.models import (
+    FIRST_MODEL_STEPS,
     Epoch,
     ImageCounts,
     LabelCount,
     LockHolder,
     LogEvent,
+    Nudge,
     PoolSummary,
     ProjectSummary,
     RunDetail,
@@ -28,7 +31,7 @@ from jdas.dashboard.models import (
 )
 from jdas.inspection import ManualStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
-from jdas.pool import METADATA_FILENAME, Pool
+from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
 from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
@@ -251,6 +254,57 @@ def log_events(project: Path) -> list[LogEvent]:
             error=_str(raw.get("error")),
         ))
     return events
+
+
+def nudge(
+    project: Path,
+    test_fingerprint: Callable[[list[str] | None], str | None],
+    pool: Callable[[], PoolSummary],
+) -> Nudge | None:
+    """The Nudge, or None when there is no reason to train now.
+
+    With a model: Annotations saved after the newest Training run with a model
+    began, counted from the annotate sessions in the Project log that ended after
+    it started, so an image saved again counts again. Without one: every Label in
+    at least the first of FIRST_MODEL_STEPS images. While a run is running there
+    is no Nudge: the Train button is busy anyway. `test_fingerprint(labels)` is
+    the test Split's fingerprint now, for those Labels (all when None); `pool` is
+    the Pool's summary.
+    """
+    runs = run_folders(project)
+    if any(run_state(run, read_record(run)) is RunState.RUNNING for run in runs):
+        return None
+    for run in reversed(runs):  # newest first
+        if (run / "weights" / "best.pt").is_file():
+            return _new_data(project, run, read_record(run) or {}, test_fingerprint)
+    return _first_model(pool())
+
+
+def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> Nudge | None:
+    began = _str(record.get("date"))
+    if began is None:
+        return None
+    since = [e for e in log_events(project) if e.event == "annotate" and e.ended is not None and e.ended > began]
+    annotated = sum(e.annotated or 0 for e in since)
+    negative = sum(e.negative or 0 for e in since)
+    if not annotated + negative:
+        return None  # only Lost or Skipped images, or Labels added: no new data
+    try:
+        changed = test_fingerprint(_labels(record.get("labels"))) != _str(record.get("test_fingerprint"))
+    except (JdasError, OSError):
+        changed = None
+    return Nudge(kind="new_data", run=run.name, annotated=annotated, negative=negative,
+                 sessions=sum(1 for e in since if e.annotated or e.negative), test_reserve_changed=changed,
+                 images_per_label=None)
+
+
+def _first_model(pool: PoolSummary) -> Nudge | None:
+    fewest = min((count.images for count in pool.label_counts), default=0)
+    reached = [step for step in FIRST_MODEL_STEPS if fewest >= step]
+    if not reached:
+        return None
+    return Nudge(kind="first_model", run=None, annotated=0, negative=0, sessions=0, test_reserve_changed=None,
+                 images_per_label=reached[-1])
 
 
 def _labels(value: object) -> list[str] | None:

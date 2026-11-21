@@ -4,7 +4,7 @@ import pytest
 from conftest import make_image
 
 from jdas.pool import Box, JdasError, Pool, TestReserve
-from jdas.structure import plan_training_set, write_yolo
+from jdas.structure import current_test_fingerprint, plan_training_set, write_yolo
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
@@ -391,3 +391,16 @@ def test_the_test_fingerprint_differs_from_a_run_on_the_whole_label_set(tmp_path
 def test_only_labels_must_be_labels_of_the_pool(tmp_path, only, message):
     with pytest.raises(JdasError, match=message):
         plan_training_set(mixed_pool(tmp_path), seed=1, only_labels=only)
+
+
+@pytest.mark.parametrize("only", [None, ["cat"]])
+def test_the_current_test_fingerprint_is_the_one_a_training_set_records(tmp_path, only):
+    pool = pool_with(tmp_path / "pool", positives=30, negatives=5)
+    plan = plan_training_set(pool, count=10, negatives=0.0, only_labels=only)
+    write_yolo(plan, tmp_path / "set")
+    recorded = json.loads((tmp_path / "set" / "jdas_structure.json").read_text())["test_fingerprint"]
+
+    assert recorded is not None
+    assert current_test_fingerprint(pool, only) == recorded
+    pool.save_annotation("p009.jpg", [CAT, CAT])  # a reserved image's Boxes change
+    assert current_test_fingerprint(pool, only) != recorded

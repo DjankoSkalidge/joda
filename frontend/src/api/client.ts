@@ -19,6 +19,7 @@ export type Command = Schemas["Command"];
 export type CommandDetail = Schemas["CommandDetail"];
 export type Session = Schemas["Session"];
 export type LogEvent = Schemas["LogEvent"];
+export type Nudge = Schemas["Nudge"];
 export type AddToPoolRequest = Schemas["AddToPoolRequest"];
 export type TrainRequest = Schemas["TrainRequest"];
 export type InspectRequest = Schemas["InspectRequest"];
