@@ -17,6 +17,8 @@ The workflow: **init** a Project → **add-to-pool** → **annotate** → **trai
 `add-to-pool` needs `ffmpeg` to read video frames; without it, videos are skipped.
 `inspect` needs ONNX Runtime, an optional extra: install with `./install.sh --extra inspect`, and
 pass `--extra inspect` again on every later run, or `uv sync` removes it (ADR 0006).
+`serve` needs FastAPI and uvicorn, the `dashboard` extra: `./install.sh --extra dashboard`
+(both at once: `./install.sh --extra inspect --extra dashboard`).
 
 ## Start a Project
 
@@ -295,6 +297,24 @@ is stored for this: the printed command is all a later session needs.
 
 The model runs on each image the first time it is shown (about 0.1–0.3 s on a CPU) and the
 result is kept in memory, so going back and moving the threshold are instant.
+
+## Dashboard
+
+```bash
+jdas serve ~/projects/cats             # opens http://127.0.0.1:8359/?token=... in the browser
+jdas serve ~/projects/cats --port 8400 --no-browser
+```
+
+Shows a Project in the browser: its Pool (images by status, Boxes per Label, the Test reserve)
+and its Training runs (running, finished, stopped, failed or crashed, with their scores and
+epochs so far). It only reads the Project's files and stores nothing of its own (ADR 0012).
+The page itself is not built yet; until then `/` links to the JSON API and to `/docs`, where
+every endpoint can be tried.
+
+It listens on `127.0.0.1` only. The link it prints holds a token that is new every time; the
+first visit swaps it for a cookie, and requests without it, or for another host name, are
+refused, so other websites open in the browser cannot read the Project. A taken port is an
+error, not a reason to pick another.
 
 ## Develop
 

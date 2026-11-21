@@ -17,6 +17,11 @@ dependencies = [
 inspect = [
     "onnxruntime>=1.20",
 ]
+# jdas serve: the Dashboard's API (ADR 0012).
+dashboard = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+]
 
 [project.scripts]
 jdas = "jdas.cli:main"
@@ -27,7 +32,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "fastapi>=0.115",
+    "httpx>=0.28",
     "onnx>=1.17",  # builds a tiny model for the detector tests
     "onnxruntime>=1.20",
     "pytest>=9.2.0",
+    "uvicorn>=0.32",
 ]

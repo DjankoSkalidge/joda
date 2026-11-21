@@ -7,3 +7,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# The Dashboard page, built by Vite from frontend/ (ADR 0012); shipped in the wheel, not in git.
+src/jdas/dashboard/static/

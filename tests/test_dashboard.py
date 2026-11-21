@@ -1,0 +1,277 @@
+"""The Dashboard's API (ADR 0012): what it reads from a Project, and who it answers."""
+
+import json
+import random
+import socket
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from conftest import make_image  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from jdas.cli import main  # noqa: E402
+from jdas.dashboard.app import create_app  # noqa: E402
+from jdas.dashboard.serve import listen, serve  # noqa: E402
+from jdas.lock import hold  # noqa: E402
+from jdas.pool import Box, JdasError, Pool  # noqa: E402
+from jdas.project import init_project  # noqa: E402
+
+TOKEN = "s3cret"
+PORT = 8359
+SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
+
+
+def project(tmp_path):
+    folder = tmp_path / "cats"
+    init_project(folder, ["cat", "dog"])
+    pool_dir = folder / "pool"
+    for name in ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]:
+        make_image(pool_dir, name)
+    # nearly every image with Boxes is reserved, and the seed makes it so for a.jpg
+    pool = Pool.open(pool_dir, rng=random.Random(0))
+    pool.set_reserve_settings(0.99, 0.0)
+    pool.save_annotation("a.jpg", [Box("cat", .5, .5, .2, .2), Box("cat", .2, .2, .1, .1), Box("dog", .7, .7, .1, .1)])
+    pool.save_annotation("b.jpg", [])
+    pool.lose("c.jpg")
+    pool = Pool.open(pool_dir, labels=["cat", "dog", "bird"])  # a.jpg and b.jpg are Incomplete now...
+    pool.save_annotation("b.jpg", [])  # ...until checked again
+    return folder
+
+
+def run_folder(folder, name, record=None, results=None):
+    run_dir = folder / "runs" / name
+    run_dir.mkdir(parents=True)
+    if record is not None:
+        (run_dir / "jdas_train.json").write_text(json.dumps(record))
+    if results is not None:
+        (run_dir / "results.csv").write_text(results)
+    return run_dir
+
+
+def record(**changes):
+    return {
+        "date": "2026-11-21T10:00:00", "command": "jdas train yolo cats -y", "note": "first try",
+        "family": "yolo", "model": "yolo26m.pt", "training_set": "/x/training_set",
+        "test_fingerprint": "0123456789abcdef", "settings": {"epochs": 150, "device": "0"},
+        "interrupted": False, "ultralytics_version": "8.4.215",
+        "metrics": {"split": "test", "overall": {"label": "all", "images": None, "instances": 3, **SCORES},
+                    "labels": [{"label": "dog", "images": 1, "instances": 3, **SCORES}]},
+        "onnx": "/x/best.onnx", **changes,
+    }
+
+
+def client(folder, page=None, signed_in=True):
+    c = TestClient(create_app(folder, TOKEN, PORT, page=page), base_url=f"http://127.0.0.1:{PORT}")
+    if signed_in:
+        c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    return c
+
+
+# --- who it answers ------------------------------------------------------------------------
+
+
+def test_the_token_link_signs_in_with_a_strict_cookie_and_leaves_the_address_bar(tmp_path):
+    c = client(project(tmp_path), signed_in=False)
+
+    response = c.get(f"/?token={TOKEN}", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"jdas_token_{PORT}={TOKEN};")
+    assert "HttpOnly" in cookie and "SameSite=strict" in cookie
+    assert c.get("/api/project").status_code == 200
+
+
+def test_the_api_refuses_requests_without_the_token(tmp_path):
+    c = client(project(tmp_path), signed_in=False)
+
+    assert c.get("/api/project").status_code == 401
+    assert c.get("/api/runs").status_code == 401
+    c.cookies.set(f"jdas_token_{PORT}", "guess")
+    assert c.get("/api/runs").status_code == 401
+    assert c.get("/?token=guess", follow_redirects=False).status_code == 401
+
+
+@pytest.mark.parametrize("host", ["evil.example", "127.0.0.1.evil.example", "192.168.1.5:8359"])
+def test_other_host_names_are_refused_against_dns_rebinding(tmp_path, host):
+    c = client(project(tmp_path))
+
+    assert c.get("/api/project", headers={"Host": host}).status_code == 400
+
+
+def test_localhost_is_a_local_host_too(tmp_path):
+    c = client(project(tmp_path))
+
+    assert c.get("/api/project", headers={"Host": f"localhost:{PORT}"}).status_code == 200
+
+
+# --- the Pool ------------------------------------------------------------------------------
+
+
+def test_the_project_summary_counts_the_pool(tmp_path):
+    summary = client(project(tmp_path)).get("/api/project").json()
+
+    assert summary["name"] == "cats"
+    assert summary["labels"] == ["cat", "dog", "bird"]
+    assert summary["images"] == {"total": 5, "annotated": 0, "negative": 1, "incomplete": 1,
+                                 "unannotated": 2, "lost": 1}
+    assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1},
+                                       {"label": "dog", "boxes": 1, "images": 1},
+                                       {"label": "bird", "boxes": 0, "images": 0}]
+    assert summary["test_reserve"]["reserved_with_boxes"] == 1
+    assert summary["test_reserve"]["undecided"] == 0
+    assert summary["missing"] == 0
+
+
+def test_a_damaged_metadata_file_is_an_error_with_its_reason(tmp_path):
+    folder = project(tmp_path)
+    (folder / "pool" / "jdas_metadata.json").write_text("{")
+
+    response = client(folder).get("/api/project")
+
+    assert response.status_code == 500
+    assert "jdas_metadata.json" in response.json()["detail"]
+
+
+# --- Training runs -------------------------------------------------------------------------
+
+
+def test_runs_are_listed_by_name_with_their_state(tmp_path):
+    folder = project(tmp_path)
+    run_folder(folder, "001-yolo26m", record())
+    run_folder(folder, "002-yolo26m", record(interrupted=True, metrics=None, onnx=None))
+    run_folder(folder, "003-yolo26m")  # failed before the first epoch
+    crashed = run_folder(folder, "004-yolo26m")
+    (crashed / "jdas_train.lock").write_text('{"pid": 1}\n')
+    running = run_folder(folder, "005-yolo26m")
+    (folder / "runs" / "yolo26m.pt").write_bytes(b"pretrained weights Ultralytics downloaded")
+
+    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+        runs = client(folder).get("/api/runs").json()
+
+    assert [(r["name"], r["state"]) for r in runs] == [
+        ("001-yolo26m", "finished"), ("002-yolo26m", "stopped"), ("003-yolo26m", "failed"),
+        ("004-yolo26m", "crashed"), ("005-yolo26m", "running"),
+    ]
+    assert runs[0]["scores"]["map50"] == 0.85 and runs[0]["onnx"] is True
+    assert runs[0]["note"] == "first try"
+    assert runs[1]["scores"] is None
+    assert runs[4]["pid"] is not None and runs[4]["date"]
+
+
+def test_a_run_shows_its_scores_per_label_and_its_epochs_so_far(tmp_path):
+    folder = project(tmp_path)
+    results = (
+        "                  epoch,      train/box_loss,  metrics/precision(B),     metrics/recall(B),"
+        "      metrics/mAP50(B),   metrics/mAP50-95(B)\n"
+        "                      1,              1.2345,                   0.5,                   0.4,"
+        "                   0.3,                   0.2\n"
+        "                      2,              1.1000,                   0.6,                   0.5,"
+        "                   0.4,                   0.3\n"
+        "                      3,              1.0\n"  # being written
+    )
+    run_folder(folder, "001-yolo26m", record(), results)
+
+    run = client(folder).get("/api/runs/001-yolo26m").json()
+
+    assert run["state"] == "finished"
+    assert run["command"] == "jdas train yolo cats -y"
+    assert run["label_scores"][0]["label"] == "dog"
+    assert [e["epoch"] for e in run["epochs"]] == [1, 2, 3]
+    assert run["epochs"][1]["map50"] == 0.4
+    assert run["epochs"][0]["values"]["train/box_loss"] == 1.2345
+    assert run["epochs"][2]["map50"] is None
+
+
+def test_an_unknown_run_or_a_path_outside_runs_is_not_found(tmp_path):
+    folder = project(tmp_path)
+    c = client(folder)
+
+    assert c.get("/api/runs/999-none").status_code == 404
+    assert c.get("/api/runs/..%2Fpool").status_code == 404
+    assert c.get("/api/nothing").status_code == 404
+
+
+def test_a_damaged_record_shows_the_run_as_failed(tmp_path):
+    folder = project(tmp_path)
+    (run_folder(folder, "001-yolo26m") / "jdas_train.json").write_text("not json")
+
+    runs = client(folder).get("/api/runs").json()
+
+    assert runs[0]["state"] == "failed"
+
+
+# --- the page ------------------------------------------------------------------------------
+
+
+def test_without_a_built_page_a_placeholder_points_to_the_api(tmp_path):
+    response = client(project(tmp_path), page=tmp_path / "no-page").get("/")
+
+    assert response.status_code == 200
+    assert "/api/project" in response.text and "/docs" in response.text
+
+
+def test_the_built_page_is_served_and_routes_fall_back_to_it(tmp_path):
+    page = tmp_path / "static"
+    (page / "assets").mkdir(parents=True)
+    (page / "index.html").write_text("<!doctype html><title>page</title>")
+    (page / "assets" / "index-abc123.js").write_text("console.log(1)")
+    (tmp_path / "secret.txt").write_text("outside")
+    c = client(project(tmp_path), page=page)
+
+    assert c.get("/").text.endswith("<title>page</title>")
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    asset = c.get("/assets/index-abc123.js")
+    assert asset.text == "console.log(1)" and "immutable" in asset.headers["cache-control"]
+    assert c.get("/runs/001-yolo26m").text.endswith("<title>page</title>")  # the page's own routing
+    assert "outside" not in c.get("/..%2Fsecret.txt").text
+
+
+def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
+    schema = client(project(tmp_path)).get("/openapi.json").json()
+
+    assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch"} <= set(schema["components"]["schemas"])
+    assert set(schema["paths"]) == {"/api/project", "/api/runs", "/api/runs/{name}"}
+
+
+# --- jdas serve ----------------------------------------------------------------------------
+
+
+def test_serve_refuses_a_folder_that_is_not_a_project(tmp_path, capsys):
+    code = main(["serve", str(tmp_path), "--no-browser"])
+
+    assert code == 1
+    assert "is not a Project" in capsys.readouterr().err
+
+
+def test_a_taken_port_is_an_error_not_another_port(tmp_path):
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    taken.listen()
+    try:
+        with pytest.raises(JdasError, match=f"port {taken.getsockname()[1]} is in use"):
+            listen(taken.getsockname()[1])
+    finally:
+        taken.close()
+
+
+def test_the_server_listens_on_127_0_0_1_only(tmp_path):
+    sock = listen(0)
+    try:
+        assert sock.getsockname()[0] == "127.0.0.1"
+    finally:
+        sock.close()
+
+
+def test_serve_without_the_dashboard_extra_says_how_to_install_it(tmp_path, capsys, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "jdas.dashboard.serve", None)  # as if uvicorn were missing
+
+    code = main(["serve", str(project(tmp_path)), "--no-browser"])
+
+    assert code == 1
+    assert "--extra dashboard" in capsys.readouterr().err

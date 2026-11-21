@@ -93,7 +93,24 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_add_to_pool(sub)
     _add_inspect(sub)
     _add_train(sub)
+    _add_serve(sub)
     return parser
+
+
+def _add_serve(sub: argparse._SubParsersAction) -> None:
+    serve = sub.add_parser(
+        "serve",
+        help="show a Project in the browser: its Pool and its Training runs",
+        description=(
+            "Serve the Dashboard for PROJECT on this machine only (127.0.0.1) and open it in the "
+            "browser, until Ctrl+C. The link it prints holds a token that is new each time; other "
+            "websites cannot reach the Dashboard without it. Needs the dashboard extra: "
+            "./install.sh --extra dashboard"
+        ),
+    )
+    serve.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
+    serve.add_argument("--port", type=int, default=8359, help="the port to listen on (default: 8359)")
+    serve.add_argument("--no-browser", action="store_true", help="only print the link; do not open a browser")
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
@@ -281,6 +298,8 @@ def main(
             return _inspect(args, inspect_ui, load_model, command_line)
         if args.command == "train":
             return _train(args, command_line, trainer, ask)
+        if args.command == "serve":
+            return _serve(args)
         return _annotate(args, ui, command_line)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
@@ -453,6 +472,18 @@ def _train(
         log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
     )
     return 130 if outcome.interrupted else 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    try:
+        from jdas.dashboard.serve import serve
+    except ImportError as e:
+        raise JdasError(
+            f"jdas serve needs FastAPI and uvicorn ({e.name} is missing); install them with "
+            "'./install.sh --extra dashboard' (or 'uv sync --extra dashboard', or pip install 'jdas[dashboard]')"
+        ) from e
+    serve(args.project, args.port, open_browser=not args.no_browser)
+    return 0
 
 
 def _plan_for_training(args: argparse.Namespace) -> Plan | None:

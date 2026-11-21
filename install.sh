@@ -30,6 +30,11 @@ if ! "$project/.venv/bin/python" -c "import onnxruntime" 2>/dev/null; then
     echo "note: 'jdas inspect' needs ONNX Runtime; install it with: $0 --extra inspect" >&2
 fi
 
+# 'jdas serve' runs the Dashboard on FastAPI and uvicorn, an optional extra (ADR 0012).
+if ! "$project/.venv/bin/python" -c "import fastapi, uvicorn" 2>/dev/null; then
+    echo "note: 'jdas serve' needs FastAPI and uvicorn; install them with: $0 --extra dashboard" >&2
+fi
+
 # The annotation UI needs Tkinter. uv-managed Pythons ship it; a system Python
 # on Debian/Ubuntu often does not.
 if ! "$project/.venv/bin/python" -c "import tkinter" 2>/dev/null; then

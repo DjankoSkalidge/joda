@@ -14,6 +14,7 @@ folder, which tells anyone looking (the Dashboard) that it is running (ADR 0013)
 
 from __future__ import annotations
 
+import enum
 import json
 import re
 import shutil
@@ -336,6 +337,40 @@ def running_in(runs: Path, but: Path | None = None) -> Holder | None:
         if run != but and run.is_dir() and (holder := holder_of(run / LOCK_FILENAME)):
             return holder
     return None
+
+
+class RunState(enum.Enum):
+    """What a Training run's folder says about it (ADR 0013)."""
+
+    RUNNING = "running"
+    FINISHED = "finished"  # trained and tested
+    STOPPED = "stopped"  # stopped during training; the weights so far are kept
+    FAILED = "failed"  # ended with an error, before a model or before its test scores
+    CRASHED = "crashed"  # killed, or the machine went down, while it ran
+
+
+def run_state(run_dir: Path) -> RunState:
+    """The state of the Training run in `run_dir`, read from its lock and its record."""
+    lock = run_dir / LOCK_FILENAME
+    if holder_of(lock):
+        return RunState.RUNNING
+    if lock.exists():
+        return RunState.CRASHED  # nobody holds it, and nobody cleaned it up
+    record = read_record(run_dir)
+    if record is None:
+        return RunState.FAILED
+    if record.get("interrupted"):
+        return RunState.STOPPED
+    return RunState.FINISHED if record.get("metrics") else RunState.FAILED
+
+
+def read_record(run_dir: Path) -> dict | None:
+    """The run's `jdas_train.json`, or None when there is none or it cannot be read."""
+    try:
+        record = json.loads((run_dir / RECORD_FILENAME).read_text())
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
 
 
 def _busy(runs: Path, holder: Holder) -> JdasError:
