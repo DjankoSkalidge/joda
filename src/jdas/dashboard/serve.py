@@ -7,6 +7,7 @@ import socket
 import sys
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import uvicorn
 
@@ -17,20 +18,34 @@ from jdas.project import PROJECT_FILENAME
 DEFAULT_PORT = 8359
 
 
-def serve(project: Path, port: int = DEFAULT_PORT, open_browser: bool = True) -> None:
-    """Serve the Dashboard on 127.0.0.1 until Ctrl+C."""
+def serve(project: Path, port: int = DEFAULT_PORT, open_browser: bool = True, dev_page: str | None = None) -> None:
+    """Serve the Dashboard on 127.0.0.1 until Ctrl+C.
+
+    `dev_page` is a Vite dev server's address (e.g. http://127.0.0.1:5173), which
+    passes /api and /signin on to this server: the link then opens the page there.
+    """
     project = project.expanduser().resolve()
     if not (project / PROJECT_FILENAME).is_file():
         raise JdasError(f"{project} is not a Project (it has no {PROJECT_FILENAME}); start one with 'jdas init'")
+    page = check_dev_page(dev_page) if dev_page else None
     sock = listen(port)
+    port = sock.getsockname()[1]  # the port chosen, for --port 0
     token = secrets.token_urlsafe(32)
-    url = f"http://127.0.0.1:{port}/?token={token}"
+    url = f"{page or f'http://127.0.0.1:{port}'}/signin?token={token}"
     print(f"Dashboard for {project}:\n  {url}\nCtrl+C to stop.", file=sys.stderr)
     if open_browser:
         webbrowser.open(url)  # the socket already listens, so the browser's request waits for the server
     app = create_app(project, token, port)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     server.run(sockets=[sock])
+
+
+def check_dev_page(url: str) -> str:
+    """A dev server address on this machine, without a trailing slash."""
+    parts = urlsplit(url)
+    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost") or parts.path not in ("", "/"):
+        raise JdasError(f"--dev-page {url} must be a dev server on this machine, e.g. http://127.0.0.1:5173")
+    return url.rstrip("/")
 
 
 def listen(port: int) -> socket.socket:

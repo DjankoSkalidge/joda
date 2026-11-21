@@ -3,7 +3,7 @@
 Any website open in the browser can send requests to localhost, so the app only
 answers a request that comes with the session's token, and checks the Host
 header against DNS rebinding. The token arrives once, in the URL `jdas serve`
-opens (`/?token=...`), and is swapped for a SameSite=Strict cookie, which the
+opens (`/signin?token=...`), and is swapped for a SameSite=Strict cookie, which the
 browser never sends along with another site's requests.
 """
 
@@ -17,7 +17,7 @@ from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -103,15 +103,17 @@ def create_app(project: Path, token: str, port: int, page: Path | None = None) -
     def no_such_api(rest: str) -> None:
         raise HTTPException(404, "no such API")
 
+    @app.get("/signin", include_in_schema=False)
+    def signin(token_given: str = Query("", alias="token")) -> Response:
+        # A path of its own, so a Vite dev server can pass it on like /api (jdas serve --dev-page).
+        if not secrets.compare_digest(token_given, token):
+            raise HTTPException(401, "this link is from an earlier 'jdas serve'; open the one it printed now")
+        response = RedirectResponse("/", status_code=303)  # relative: back to whoever served the link
+        response.set_cookie(cookie, token, httponly=True, samesite="strict")
+        return response
+
     @app.get("/", include_in_schema=False)
-    def index(request: Request) -> Response:
-        given = request.query_params.get("token")
-        if given is not None:
-            if not secrets.compare_digest(given, token):
-                raise HTTPException(401, "this link is from an earlier 'jdas serve'; open the one it printed now")
-            response = RedirectResponse("/", status_code=303)  # the token leaves the address bar
-            response.set_cookie(cookie, token, httponly=True, samesite="strict")
-            return response
+    def index() -> Response:
         return _page_file(page, "index.html") or HTMLResponse(_PLACEHOLDER.format(project=project.name))
 
     @app.get("/{path:path}", include_in_schema=False)

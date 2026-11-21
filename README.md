@@ -303,7 +303,7 @@ result is kept in memory, so going back and moving the threshold are instant.
 ## Dashboard
 
 ```bash
-jdas serve ~/projects/cats             # opens http://127.0.0.1:8359/?token=... in the browser
+jdas serve ~/projects/cats             # opens http://127.0.0.1:8359/signin?token=... in the browser
 jdas serve ~/projects/cats --port 8400 --no-browser
 ```
 
@@ -323,6 +323,19 @@ error, not a reason to pick another.
 ```bash
 uv run pytest
 ```
+
+The Dashboard's page is a React + TypeScript app in `frontend/` (needs Node.js 20.19 or newer).
+To work on it, run the Vite dev server and `jdas serve` side by side, and open the link
+`jdas serve` prints: the dev server passes the API on to it, and reloads the page on every save.
+
+```bash
+cd frontend && npm install && npm run dev        # http://127.0.0.1:5173, the page
+jdas serve ~/projects/cats --dev-page http://127.0.0.1:5173
+```
+
+`npm run typecheck` checks the page against the API. Its types are generated from
+`frontend/openapi.json` before every dev, build and typecheck run. `./build_release.sh` builds
+the page into `src/jdas/dashboard/static/` and then the wheel, and refuses a wheel without it.
 
 After changing the Dashboard's API models, regenerate the schema the front end's types come
 from; a test fails until you do:

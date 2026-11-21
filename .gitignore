@@ -10,3 +10,6 @@ build/
 
 # The Dashboard page, built by Vite from frontend/ (ADR 0012); shipped in the wheel, not in git.
 src/jdas/dashboard/static/
+frontend/node_modules/
+# Generated from frontend/openapi.json by `npm run types` before every dev, build and typecheck.
+frontend/src/api/schema.ts

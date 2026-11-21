@@ -75,7 +75,7 @@ def client(folder, page=None, signed_in=True):
 def test_the_token_link_signs_in_with_a_strict_cookie_and_leaves_the_address_bar(tmp_path):
     c = client(project(tmp_path), signed_in=False)
 
-    response = c.get(f"/?token={TOKEN}", follow_redirects=False)
+    response = c.get(f"/signin?token={TOKEN}", follow_redirects=False)
 
     assert response.status_code == 303
     assert response.headers["location"] == "/"
@@ -92,7 +92,8 @@ def test_the_api_refuses_requests_without_the_token(tmp_path):
     assert c.get("/api/runs").status_code == 401
     c.cookies.set(f"jdas_token_{PORT}", "guess")
     assert c.get("/api/runs").status_code == 401
-    assert c.get("/?token=guess", follow_redirects=False).status_code == 401
+    assert c.get("/signin?token=guess", follow_redirects=False).status_code == 401
+    assert c.get("/signin", follow_redirects=False).status_code == 401
 
 
 @pytest.mark.parametrize("host", ["evil.example", "127.0.0.1.evil.example", "192.168.1.5:8359"])
@@ -410,3 +411,9 @@ def test_a_running_run_shows_its_record_and_a_failed_one_why(tmp_path):
     assert runs[1]["state"] == "failed"
     assert runs[1]["error"] == "training failed (exit code 1)"
     assert runs[1]["ended"] == "2026-11-21T10:05:00"
+
+
+@pytest.mark.parametrize("url", ["https://127.0.0.1:5173", "http://example.com:5173", "http://127.0.0.1:5173/x"])
+def test_the_dev_page_must_be_a_dev_server_on_this_machine(tmp_path, url):
+    with pytest.raises(JdasError, match="--dev-page"):
+        serve(project(tmp_path), port=0, open_browser=False, dev_page=url)

@@ -111,6 +111,11 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
     serve.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
     serve.add_argument("--port", type=int, default=8359, help="the port to listen on (default: 8359)")
     serve.add_argument("--no-browser", action="store_true", help="only print the link; do not open a browser")
+    serve.add_argument(
+        "--dev-page", metavar="URL",
+        help="while working on the page: open it on the Vite dev server at URL (e.g. http://127.0.0.1:5173), "
+        "which passes the API on to this server",
+    )
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
@@ -485,7 +490,7 @@ def _serve(args: argparse.Namespace) -> int:
             f"jdas serve needs FastAPI and uvicorn ({e.name} is missing); install them with "
             "'./install.sh --extra dashboard' (or 'uv sync --extra dashboard', or pip install 'jdas[dashboard]')"
         ) from e
-    serve(args.project, args.port, open_browser=not args.no_browser)
+    serve(args.project, args.port, open_browser=not args.no_browser, dev_page=args.dev_page)
     return 0
 
 

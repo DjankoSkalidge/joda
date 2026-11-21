@@ -1,0 +1,26 @@
+{
+  "name": "jdas-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The jdas Dashboard's page; built into src/jdas/dashboard/static/ (ADR 0012)",
+  "type": "module",
+  "scripts": {
+    "types": "openapi-typescript openapi.json -o src/api/schema.ts",
+    "dev": "npm run types && vite",
+    "build": "npm run types && tsc -p tsconfig.json && vite build",
+    "typecheck": "npm run types && tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}

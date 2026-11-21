@@ -1,0 +1,89 @@
+:root {
+  --bg: #fafaf9;
+  --fg: #1c1917;
+  --muted: #78716c;
+  --line: #e7e5e4;
+  --running: #2563eb;
+  --finished: #15803d;
+  --stopped: #a16207;
+  --failed: #b91c1c;
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1917;
+    --fg: #f5f5f4;
+    --muted: #a8a29e;
+    --line: #44403c;
+    --running: #60a5fa;
+    --finished: #4ade80;
+    --stopped: #facc15;
+    --failed: #f87171;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 0;
+}
+
+.counts dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.counts dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.state-running { color: var(--running); }
+.state-finished { color: var(--finished); }
+.state-stopped { color: var(--stopped); }
+.state-failed,
+.state-crashed { color: var(--failed); }
+
+.error {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.problem {
+  border: 1px solid var(--failed);
+  padding: 0.5rem 0.75rem;
+}
