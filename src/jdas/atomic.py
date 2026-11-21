@@ -25,14 +25,14 @@ def atomic_replace(path: Path) -> Iterator[Path]:
     try:
         yield tmp
         _fsync(tmp)
-        os.chmod(tmp, _mode_for(path))
+        os.chmod(tmp, file_mode(path))
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 
 
-def _mode_for(path: Path) -> int:
+def file_mode(path: Path) -> int:
     """The permission bits `path` has now, or the umask's default for a new file."""
     try:
         return stat.S_IMODE(path.stat().st_mode)

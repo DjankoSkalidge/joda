@@ -11,12 +11,15 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from jdas.atomic import file_mode
 from jdas.pool import JdasError
 
 
@@ -51,18 +54,16 @@ def hold(path: Path, command: str | None, refusal: str) -> Iterator[int]:
     """Hold an exclusive lock on `path` for the block; yields the locked file descriptor.
 
     Raises LockHeld when another process holds it, with `refusal` as the message,
-    its `{holder}` filled in with who that is. The file is deleted when the block ends. Pass the yielded descriptor to a
-    child process (`pass_fds`) to keep the lock until the child has exited too.
+    its `{holder}` filled in with who that is. The file is deleted when the block
+    ends. Pass the yielded descriptor to a child process (`pass_fds`) to keep the
+    lock until the child has exited too.
     """
-    fd = _acquire(path)
+    record = {"pid": os.getpid(), "started": datetime.now().isoformat(timespec="seconds"), "command": command}
+    fd = _acquire(path, (json.dumps(record) + "\n").encode())
     if fd is None:
         holder = holder_of(path) or Holder(None, None, None)
         raise LockHeld(refusal.format(holder=holder.describe()), holder)
     try:
-        record = {"pid": os.getpid(), "started": datetime.now().isoformat(timespec="seconds"),
-                  "command": command}
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, (json.dumps(record) + "\n").encode(), 0)
         yield fd
     finally:
         # Deleted while still locked, so nobody can lock this file after us and then
@@ -99,27 +100,78 @@ def holder_of(path: Path) -> Holder | None:
         os.close(fd)
 
 
-def _acquire(path: Path) -> int | None:
-    """Open and lock `path`; None when another process holds it."""
+def _acquire(path: Path, contents: bytes) -> int | None:
+    """Lock `path` and write `contents` into it; None when another process holds it."""
     while True:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        fd = _create_locked(path, contents)
+        if fd is not None:
+            return fd
+        # The name is taken: by a holder, or by a file one left behind when it ended.
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(fd)
-            return None
+            fd = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            continue  # deleted just now; make it again
+        try:
+            if not _lock_exclusive(fd):
+                os.close(fd)
+                return None
+            # The holder before us may have deleted the file between our open and our
+            # lock; then we locked a file nobody else will find. Start again.
+            try:
+                same = os.stat(path).st_ino == os.fstat(fd).st_ino
+            except FileNotFoundError:
+                same = False
+            if same:
+                os.ftruncate(fd, 0)
+                os.pwrite(fd, contents, 0)
+                return fd
         except BaseException:
             os.close(fd)
             raise
-        # The holder before us may have deleted the file between our open and our
-        # lock; then we locked a file nobody else will find. Start again.
-        try:
-            same = os.stat(path).st_ino == os.fstat(fd).st_ino
-        except FileNotFoundError:
-            same = False
-        if same:
-            return fd
         os.close(fd)
+
+
+def _create_locked(path: Path, contents: bytes) -> int | None:
+    """Make `path` as a file that is locked and filled in from the moment it appears; None if it exists.
+
+    It is made under a temporary name first and then linked into place, so nobody
+    ever sees a new lock file that is not locked yet (and takes it for one left behind).
+    """
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)  # nobody else knows this file yet
+        os.pwrite(fd, contents, 0)
+        os.fchmod(fd, file_mode(path))  # readable by whoever may read the folder, like other files
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            os.close(fd)
+            return None
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+    finally:
+        os.unlink(tmp)
+
+
+def _lock_exclusive(fd: int) -> bool:
+    """Lock `fd`; False when another process holds it.
+
+    Tried a few times over 0.2 s first: someone only asking who holds the lock
+    (`holder_of`) has it shared for a moment, and must not make us give up.
+    """
+    for attempt in range(_ATTEMPTS):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if attempt < _ATTEMPTS - 1:
+                time.sleep(0.02)
+    return False
+
+
+_ATTEMPTS = 10
 
 
 def _read_holder(fd: int) -> Holder:

@@ -91,3 +91,39 @@ def test_the_pool_lock_lives_in_the_pool(tmp_path):
         with pytest.raises(LockHeld, match=f"the Pool {tmp_path} is open in jdas annotate cats"):
             with hold_pool(tmp_path, "jdas annotate cats"):
                 pass
+
+
+@pytest.mark.parametrize("left_behind", [True, False], ids=["stale-file", "no-file"])
+def test_someone_asking_who_holds_the_lock_does_not_make_a_command_refuse(tmp_path, left_behind):
+    path = tmp_path / "x.lock"
+    if left_behind:
+        path.write_text('{"pid": 1}\n')
+    else:
+        path.write_text("")
+    # holder_of takes the lock shared for a moment; here a child keeps it shared for 0.1 s
+    child = subprocess.Popen(
+        [sys.executable, "-c",
+         "import fcntl, os, sys, time\n"
+         "fd = os.open(sys.argv[1], os.O_RDONLY); fcntl.flock(fd, fcntl.LOCK_SH)\n"
+         "print('probing', flush=True); time.sleep(0.1)",
+         str(path)],
+        stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        assert child.stdout.readline() == "probing\n"
+        with hold(path, "jdas annotate cats", "busy"):
+            assert holder_of(path).command == "jdas annotate cats"
+    finally:
+        child.wait()
+
+
+def test_a_new_lock_file_leaves_no_temporary_file_behind(tmp_path):
+    path = tmp_path / "x.lock"
+
+    with hold(path, None, "first"):
+        with pytest.raises(LockHeld):
+            with hold(path, None, "busy"):
+                pass
+        assert [p.name for p in tmp_path.iterdir()] == ["x.lock"]
+
+    assert list(tmp_path.iterdir()) == []
