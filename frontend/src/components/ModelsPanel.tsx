@@ -135,6 +135,7 @@ function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: stri
       {detail && summary.scores && <ScoreTable overall={summary.scores} labels={detail.label_scores} split={summary.split} />}
 
       <RunActions summary={summary} config={config} onStarted={props.onStarted} />
+      <DeleteRun summary={summary} trainedFromIt={detail?.trained_from_it ?? []} onDeleted={props.onStarted} />
     </div>
   );
 }
@@ -246,6 +247,56 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}
       <CommandStatus id={commandId} running="Inspect is open…" done="Inspection closed." onEnd={props.onStarted} />
       <Marked id={commandId} windowsReason={windowsReason} onStarted={props.onStarted} />
+    </div>
+  );
+}
+
+/** Delete run, then an inline confirmation: the folder is deleted for good (ADR 0020). */
+function DeleteRun(props: { summary: RunSummary; trainedFromIt: string[]; onDeleted: () => void }) {
+  const { summary, trainedFromIt } = props;
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const running = summary.state === "running" ? "Stop it first: a run cannot be deleted while it trains" : null;
+
+  const remove = async () => {
+    setProblem(null);
+    setDeleting(true);
+    const result = await started(api.DELETE("/api/runs/{name}", { params: { path: { name: summary.name } } }));
+    setDeleting(false);
+    if (!result.ok) return setProblem(result.detail);
+    setConfirming(false);
+    props.onDeleted();
+  };
+
+  return (
+    <div className="run-delete">
+      {!confirming || running ? (
+        <button type="button" className="danger" onClick={() => setConfirming(true)} disabled={running !== null} title={running ?? undefined}>
+          Delete run
+        </button>
+      ) : (
+        <div className="confirm" role="alertdialog" aria-label={`Delete ${summary.name}?`}>
+          <p>
+            <strong>Delete {summary.name}?</strong> Its weights, Training set and scores are deleted and cannot be restored.
+          </p>
+          {trainedFromIt.length > 0 && (
+            <p className="hint is-problem">
+              {trainedFromIt.join(", ")} {trainedFromIt.length === 1 ? "was" : "were"} trained from its weights; their
+              records keep the path and hash, but the file will be gone.
+            </p>
+          )}
+          <div className="button-row">
+            <button type="button" className="danger" onClick={remove} disabled={deleting}>
+              {deleting ? "Deleting…" : "Delete for good"}
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} disabled={deleting}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
     </div>
   );
 }

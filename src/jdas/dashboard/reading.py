@@ -147,7 +147,22 @@ def run_detail(run_dir: Path) -> RunDetail:
         settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
         label_scores=[s for s in map(_scores, labels if isinstance(labels, list) else []) if s],
         epochs=read_epochs(run_dir / RESULTS_CSV),
+        trained_from_it=trained_from(run_dir),
     )
+
+
+def trained_from(run_dir: Path) -> list[str]:
+    """The other runs beside `run_dir` whose record says they started from a file inside it."""
+    inside = run_dir.resolve()
+    names = []
+    for other in run_folders(run_dir.parent.parent):
+        if other.name == run_dir.name:
+            continue
+        record = read_record(other) or {}
+        started = [_str(record.get(key)) for key in ("pretrained", "model")]  # runs before ADR 0018: model
+        if any(path and Path(path).resolve().is_relative_to(inside) for path in started):
+            names.append(other.name)
+    return names
 
 
 def read_epochs(path: Path) -> list[Epoch]:

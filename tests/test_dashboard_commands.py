@@ -562,6 +562,80 @@ def test_stop_refuses_a_run_that_is_not_running_or_a_lock_held_by_something_else
     assert post(c, "/api/runs/nothing/stop", {"mode": "test"}).status_code == 404
 
 
+# --- deleting a Training run (ADR 0020) ----------------------------------------------------
+
+
+def delete(c, name, **headers):
+    return c.delete(f"/api/runs/{name}", headers={**CHANGE, **headers})
+
+
+def test_delete_removes_a_finished_runs_folder_and_nothing_else(project, commands, tmp_path):
+    outside = tmp_path / "elsewhere" / "training_set"
+    outside.mkdir(parents=True)
+    run = project / "runs" / "001-yolo26m"
+    (run / "weights").mkdir(parents=True)
+    (run / "weights" / "best.pt").write_bytes(b"weights")
+    (run / "jdas_train.json").write_text(json.dumps({"training_set": str(outside)}))
+    keep = project / "runs" / "002-yolo26m"
+    keep.mkdir()
+    c = client(project, commands)
+
+    response = delete(c, "001-yolo26m")
+
+    assert response.status_code == 204
+    assert sorted(p.name for p in (project / "runs").iterdir()) == ["002-yolo26m"]
+    assert outside.is_dir()
+    assert [r["name"] for r in c.get("/api/runs").json()] == ["002-yolo26m"]
+
+
+def test_delete_takes_a_crashed_run_whose_lock_was_left_behind(project, commands):
+    run = project / "runs" / "001-yolo26m"
+    run.mkdir(parents=True)
+    (run / "jdas_train.lock").write_text('{"pid": 1, "started": null, "command": "jdas train"}\n')
+
+    assert delete(client(project, commands), "001-yolo26m").status_code == 204
+    assert not run.exists()
+
+
+def test_delete_refuses_a_running_run(project, commands, start_train):
+    run, _ = start_train("001-yolo26m")
+
+    refused = delete(client(project, commands), "001-yolo26m")
+
+    assert refused.status_code == 409 and "stop it first" in refused.json()["detail"]
+    assert (run / "ready").exists()
+
+
+def test_delete_of_an_unknown_run_is_404(project, commands):
+    assert delete(client(project, commands), "nothing").status_code == 404
+
+
+@pytest.mark.parametrize("headers", [{"X-Jdas": ""}, {"Origin": "http://127.0.0.1:9999"}])
+def test_only_the_dashboards_own_page_can_delete_a_run(project, commands, headers):
+    run = project / "runs" / "001-yolo26m"
+    run.mkdir(parents=True)
+
+    assert delete(client(project, commands), "001-yolo26m", **headers).status_code == 403
+    assert run.is_dir()
+
+
+def test_a_run_names_the_runs_that_started_from_its_weights(project, commands):
+    base = project / "runs" / "001-yolo26m"
+    (base / "weights").mkdir(parents=True)
+    best = base / "weights" / "best.pt"
+    for name, record in [
+        ("002-best", {"pretrained": str(best), "model": str(best)}),
+        ("003-old", {"model": str(best)}),  # before ADR 0018: only model
+        ("004-fresh", {"pretrained": "/cache/yolo26m.pt", "model": "yolo26m.pt"}),
+    ]:
+        (project / "runs" / name).mkdir()
+        (project / "runs" / name / "jdas_train.json").write_text(json.dumps(record))
+
+    detail = client(project, commands).get("/api/runs/001-yolo26m").json()
+
+    assert detail["trained_from_it"] == ["002-best", "003-old"]
+
+
 @pytest.mark.parametrize("args, expected", [
     (["/usr/bin/python3", "/home/x/.venv/bin/jdas", "train", "yolo", "cats"], True),
     (["/usr/bin/python3", "-m", "jdas", "train", "yolo", "cats"], True),

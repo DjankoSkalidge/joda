@@ -32,6 +32,7 @@ from jdas.dashboard.commands import (
     add_to_pool_args,
     annotate_args,
     check_pool_free,
+    delete_run,
     inspect_args,
     stop_run,
     train_args,
@@ -140,6 +141,10 @@ def create_app(
                 if content_type != "application/octet-stream" or request.headers.get("x-jdas") != "1":
                     return JSONResponse({"detail": "send the file as application/octet-stream with the header "
                                                    "X-Jdas: 1"}, status_code=403)
+            elif request.method == "DELETE":
+                # No body to send; a DELETE needs a preflight from any other page anyway (ADR 0020).
+                if request.headers.get("x-jdas") != "1":
+                    return JSONResponse({"detail": "send the header X-Jdas: 1"}, status_code=403)
             elif not content_type.startswith("application/json") or request.headers.get("x-jdas") != "1":
                 return JSONResponse({"detail": "send JSON with the header X-Jdas: 1"}, status_code=403)
         return await call_next(request)
@@ -322,6 +327,12 @@ def create_app(
     def stop(name: str, request: StopRequest) -> None:
         """Ask a running Training run to stop; it records how it ended itself (ADR 0013)."""
         stop_run(find_run(name), request.mode)
+
+    @app.delete("/api/runs/{name}", name="deleteRun", status_code=204,
+                dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def delete(name: str) -> None:
+        """Delete a Training run's folder for good, unless it is running (ADR 0020)."""
+        delete_run(find_run(name))
 
     @app.post("/api/pick-folder", name="pickFolder", dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def pick_folder(request: PickFolderRequest) -> PickedFolder:

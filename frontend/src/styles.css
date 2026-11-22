@@ -396,6 +396,11 @@ table.numbers .is-total td { font-weight: 600; }
 .run-chip.state-finished, .run-chip.state-stopped, .run-chip.state-failed, .run-chip.state-crashed { color: var(--fg); }
 
 .run-actions { margin-top: 1rem; display: grid; gap: 0.8rem; }
+.run-delete { margin-top: 1rem; padding-top: 0.8rem; border-top: 1px solid var(--line); display: grid; gap: 0.5rem; justify-items: end; }
+.run-delete .confirm { justify-self: stretch; display: grid; gap: 0.6rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--failed) 50%, transparent); border-radius: 6px; }
+.run-delete .confirm p { margin: 0; }
+.run-delete .confirm .button-row { justify-content: flex-end; }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--failed) 14%, transparent); }
 
 /* --- forms, buttons ---------------------------------------------------------------------- */
 

@@ -190,6 +190,10 @@ class RunDetail(RunSummary):
     )
     label_scores: list[Scores]
     epochs: list[Epoch] = Field(description="the epochs trained so far, from results.csv")
+    trained_from_it: list[str] = Field(
+        description="the other Training runs that started from this run's weights; deleting it leaves them "
+        "without the file they started from (ADR 0020)"
+    )
 
 
 # --- the Project log (ADR 0016) ----------------------------------------------------------

@@ -390,7 +390,7 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
-                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "uploadToPool", "stopRun", "pickFolder", "getLog", "getNudge"}
+                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "uploadToPool", "stopRun", "deleteRun", "pickFolder", "getLog", "getNudge"}
     assert "ErrorDetail" in schema["components"]["schemas"]
 
 

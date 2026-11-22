@@ -99,7 +99,7 @@ The images of a Pool that are reserved for Test: they only ever go into the test
 _Avoid_: Held out, test set, eval set, holdout
 
 **Training run**:
-One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`).
+One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`). It can be deleted from the Dashboard once it is not running, folder and all, leaving no trace (ADR 0020).
 _Avoid_: Experiment, job, training (for the result)
 
 **Model family**:

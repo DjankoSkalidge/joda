@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +31,7 @@ from jdas.dashboard.models import (
     InspectRequest,
     TrainRequest,
 )
-from jdas.lock import POOL_LOCK_FILENAME, holder_of
+from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import JdasError
 from jdas.project import POOL_DIR, RUNS_DIR
@@ -379,6 +380,30 @@ def stop_run(run_dir: Path, mode: str) -> None:
             os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         raise Refused(f"Training run {run_dir.name} has just ended") from None
+
+
+# --- deleting a Training run (ADR 0020) ----------------------------------------------------
+
+
+def delete_run(run_dir: Path) -> None:
+    """Delete a Training run's folder for good, unless it is running (ADR 0020).
+
+    The run's own lock is held while the folder is renamed to a hidden name, which
+    no reader lists, so train cannot be running in it and no reader sees half a run;
+    the hidden folder is then deleted. A Training set outside the folder is left alone.
+    """
+    hidden = run_dir.with_name(f".deleting-{run_dir.name}-{uuid.uuid4().hex[:8]}")
+    try:
+        with hold(run_dir / LOCK_FILENAME, "jdas serve: delete",
+                  f"Training run {run_dir.name} is running ({{holder}}); stop it first"):
+            run_dir.rename(hidden)
+    except LockHeld as held:
+        raise Refused(str(held)) from None
+    try:
+        shutil.rmtree(hidden)
+    except OSError as error:
+        raise JdasError(f"Training run {run_dir.name} is gone from the list, but {hidden} could not be "
+                        f"deleted entirely: {error}") from None
 
 
 def command_line_of(pid: int) -> list[str]:

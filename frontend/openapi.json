@@ -1370,6 +1370,14 @@
             "description": "scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
             "title": "Test Fingerprint"
           },
+          "trained_from_it": {
+            "description": "the other Training runs that started from this run's weights; deleting it leaves them without the file they started from (ADR 0020)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Trained From It",
+            "type": "array"
+          },
           "training_set": {
             "anyOf": [
               {
@@ -1414,7 +1422,8 @@
           "ultralytics_version",
           "settings",
           "label_scores",
-          "epochs"
+          "epochs",
+          "trained_from_it"
         ],
         "title": "RunDetail",
         "type": "object"
@@ -2958,6 +2967,97 @@
       }
     },
     "/api/runs/{name}": {
+      "delete": {
+        "description": "Delete a Training run's folder for good, unless it is running (ADR 0020).",
+        "operationId": "deleteRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Deleterun"
+      },
       "get": {
         "description": "One Training run: its record, its scores per Label, and its epochs so far.",
         "operationId": "getRun",

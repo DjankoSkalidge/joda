@@ -26,7 +26,7 @@ The Dashboard always starts `train` with `-y`, in a process group of its own, so
 - **SIGINT to the process group, stop and test**: what Ctrl+C sends in a terminal. Ultralytics saves its weights, and the best model so far is tested and exported.
 - **SIGTERM to the `train` process alone, stop without testing**: honoured at every step of the run. Before training it ends the run without a model; between steps it is noted and acted on at the next one, so no file is left half written; while testing or exporting it stops that step and records `stopped_during`. While Ultralytics trains, `train` sends SIGINT to its Ultralytics process (`uvx` hands it on), so the weights are still saved, records the run as stopped, and skips testing and exporting. `best.pt` is kept. Sent to the whole group, SIGTERM would reach Ultralytics too, which would then be killed instead of stopping.
 
-Neither deletes anything; deleting a Training run would be a command of its own.
+Neither deletes anything; deleting a Training run is a step of its own (ADR 0020).
 
 ## The log
 
@@ -38,7 +38,7 @@ When its output is not a terminal, `train` writes it, Ultralytics' output includ
 - **A `state` field in `jdas_train.json`**: one file fewer, but a run killed mid-training would say `running` forever, and every reader of the record would have to allow for a half-written run.
 - **Check whether a stored pid is still alive**: works on any OS, but pids are reused, so a crashed run can look alive.
 - **One Training run per machine** (the GPU is shared): needs a lock outside every Project; two runs fighting over one GPU is noticed soon enough.
-- **"Stop and discard" deletes the run folder**: the Dashboard would be deleting Project files, which ADR 0012 rules out, and the weights would be gone for good.
+- **"Stop and discard" deletes the run folder**: the Dashboard would be deleting Project files, which ADR 0012 rules out, and the weights would be gone for good. (ADR 0020 later lets the Dashboard delete a run that is not running, as a step of its own: ADR 0012 says the Dashboard stores nothing, not that it never deletes.)
 
 ## Consequences
 
