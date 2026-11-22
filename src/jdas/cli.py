@@ -117,7 +117,10 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
         ),
     )
     serve.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
-    serve.add_argument("--port", type=int, default=8359, help="the port to listen on (default: 8359)")
+    serve.add_argument(
+        "--port", type=int, default=8359,
+        help="the port to listen on; when it is taken, the next free one after it (default: 8359)",
+    )
     serve.add_argument("--no-browser", action="store_true", help="only print the link; do not open a browser")
     serve.add_argument(
         "--api-docs", action="store_true",

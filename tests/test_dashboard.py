@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from jdas.cli import main  # noqa: E402
 from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.serve import listen, serve  # noqa: E402
+from jdas.dashboard.serve import listen, listen_from, serve  # noqa: E402
 from jdas.lock import hold  # noqa: E402
 from jdas.pool import Box, JdasError, Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
@@ -427,13 +427,32 @@ def test_serve_refuses_a_folder_that_is_not_a_project(tmp_path, capsys):
     assert "is not a Project" in capsys.readouterr().err
 
 
-def test_a_taken_port_is_an_error_not_another_port(tmp_path):
+def test_listen_alone_refuses_a_taken_port(tmp_path):
     taken = socket.socket()
     taken.bind(("127.0.0.1", 0))
     taken.listen()
     try:
         with pytest.raises(JdasError, match=f"port {taken.getsockname()[1]} is in use"):
             listen(taken.getsockname()[1])
+    finally:
+        taken.close()
+
+
+def test_serve_moves_on_from_a_taken_port_to_the_next_free_one_with_a_warning():
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    taken.listen()
+    port = taken.getsockname()[1]
+    warnings = []
+    try:
+        sock = listen_from(port, warnings.append)
+        try:
+            assert sock.getsockname()[1] > port
+            assert warnings[0] == (f"jdas serve: warning: port {port} is in use (maybe by another 'jdas serve'); "
+                                   f"trying {port + 1}")
+            assert len(warnings) == sock.getsockname()[1] - port  # one for each port it passed
+        finally:
+            sock.close()
     finally:
         taken.close()
 

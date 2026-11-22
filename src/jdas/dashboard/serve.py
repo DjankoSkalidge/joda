@@ -6,6 +6,7 @@ import secrets
 import socket
 import sys
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,6 +18,11 @@ from jdas.pool import JdasError
 from jdas.project import PROJECT_FILENAME
 
 DEFAULT_PORT = 8359
+MAX_PORT = 65535
+
+
+class PortInUse(JdasError):
+    """Another socket listens on the port."""
 
 
 def serve(
@@ -32,7 +38,8 @@ def serve(
     if not (project / PROJECT_FILENAME).is_file():
         raise JdasError(f"{project} is not a Project (it has no {PROJECT_FILENAME}); start one with 'jdas init'")
     page = check_dev_page(dev_page) if dev_page else None
-    sock = listen(port)
+    # The dev server passes requests on to one port (JDAS_PORT), so with it a taken port stays an error.
+    sock = listen(port) if page else listen_from(port, lambda message: print(message, file=sys.stderr))
     port = sock.getsockname()[1]  # the port chosen, for --port 0
     token = secrets.token_urlsafe(32)
     url = f"{page or f'http://127.0.0.1:{port}'}/signin?token={token}"
@@ -56,6 +63,18 @@ def check_dev_page(url: str) -> str:
     return url.rstrip("/")
 
 
+def listen_from(port: int, warn: Callable[[str], None]) -> socket.socket:
+    """A socket listening on `port`, or else on the first free port after it, with a warning for each taken one."""
+    while True:
+        try:
+            return listen(port)
+        except PortInUse:
+            if port == 0 or port >= MAX_PORT:
+                raise
+            warn(f"jdas serve: warning: port {port} is in use (maybe by another 'jdas serve'); trying {port + 1}")
+            port += 1
+
+
 def listen(port: int) -> socket.socket:
     """A socket listening on 127.0.0.1:`port`, never on other addresses; a taken port is an error."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -66,5 +85,5 @@ def listen(port: int) -> socket.socket:
         sock.listen(128)
     except OSError as e:
         sock.close()
-        raise JdasError(f"port {port} is in use (maybe by another 'jdas serve'); choose another with --port") from e
+        raise PortInUse(f"port {port} is in use (maybe by another 'jdas serve'); choose another with --port") from e
     return sock

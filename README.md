@@ -312,6 +312,10 @@ jdas serve ~/projects/cats             # opens http://127.0.0.1:8359/signin?toke
 jdas serve ~/projects/cats --port 8400 --no-browser
 ```
 
+When the port is taken (by another `jdas serve`, say), it warns and tries the next one, until one
+is free; the link it prints has the port it got. With `--dev-page` a taken port stays an error,
+since the dev server passes requests on to one port only.
+
 Shows a Project in the browser: its Pool (images by status, Boxes per Label, the Test reserve)
 and its Training runs (running, finished, stopped, failed or crashed, with their scores and
 epochs so far), and the Project log. It stores nothing of its own in the Project (ADR 0012).
