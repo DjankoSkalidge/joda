@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from jdas.dashboard.models import (
     TrainRequest,
 )
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
+from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import JdasError
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.train import FAMILIES, LOCK_FILENAME, next_run_name, read_record, resolve_model, running_in
@@ -69,6 +71,7 @@ class _Started:
     process: subprocess.Popen
     stdout: Path
     stderr: Path
+    cleanup: Path | None = None  # a folder removed once the command has ended (an upload)
 
 
 class Commands:
@@ -82,11 +85,15 @@ class Commands:
         self._lock = threading.Lock()
         self._picking = threading.Lock()
         self._numbers = itertools.count(1)
+        self._uploads = itertools.count(1)  # apart from the commands' ids, so those run 1, 2, 3, ...
         self._started: dict[str, _Started] = {}
 
     def start(self, command: CommandName, args: list[str], run: str | None = None,
-              window: bool = False) -> Command:
-        """Start `jdas COMMAND ARGS`; `window` when it opens one, so it needs a display."""
+              window: bool = False, cleanup: Path | None = None) -> Command:
+        """Start `jdas COMMAND ARGS`; `window` when it opens one, so it needs a display.
+
+        `cleanup` is a folder to remove once the command has ended, such as an upload's.
+        """
         if window and self.windows_reason:
             raise Refused(self.windows_reason)
         with self._lock:
@@ -102,7 +109,7 @@ class Commands:
             )
         record = Command(id=id, command=command, args=args, started=_now(), ended=None, exit_code=None,
                          run=run, marked=None)
-        started = _Started(record, process, stdout, stderr)
+        started = _Started(record, process, stdout, stderr, cleanup)
         with self._lock:
             self._started[id] = started
         threading.Thread(target=self._wait, args=(started,), daemon=True, name=f"jdas-command-{id}").start()
@@ -110,6 +117,8 @@ class Commands:
 
     def _wait(self, started: _Started) -> None:
         code = started.process.wait()
+        if started.cleanup is not None:
+            shutil.rmtree(started.cleanup, ignore_errors=True)
         marked = None
         if started.record.command == "inspect" and code == 0:
             marked = [line for line in _read(started.stdout).splitlines() if line.strip()]
@@ -137,6 +146,14 @@ class Commands:
                 if started.record.exit_code is not None:
                     return started.record
             threading.Event().wait(0.01)
+
+    def upload_folder(self) -> Path:
+        """A new, empty folder for one upload, among the server's own files (ADR 0019)."""
+        with self._lock:
+            number = next(self._uploads)
+        folder = Path(self._folder.name) / f"upload-{number}"
+        folder.mkdir()
+        return folder
 
     def pick_folder(self, title: str | None, start: str | None) -> str | None:
         """Open the system's folder dialog; the chosen folder's absolute path, or None when cancelled."""
@@ -222,6 +239,25 @@ def add_to_pool_args(project: Path, request: AddToPoolRequest) -> list[str]:
     args += [f"--ignore={pattern}" for pattern in request.ignore]
     args += [f"--ignore-folder={pattern}" for pattern in request.ignore_folder]
     return [*args, "--", str(source), str(project / POOL_DIR)]
+
+
+UPLOAD_EXTENSIONS = SOURCE_IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
+
+
+def upload_name(filename: str) -> str:
+    """The name an uploaded file is saved under: its own, if it is a plain photo or video name."""
+    name = filename.strip()
+    if (not name or name in (".", "..") or name.startswith(".") or "/" in name or "\\" in name
+            or any(ord(c) < 32 or ord(c) == 127 for c in name)):
+        raise BadRequest(f"not a file name: {filename!r}")
+    if Path(name).suffix.lower() not in UPLOAD_EXTENSIONS:
+        raise BadRequest(f"{name} is not a photo or video jdas can read ({', '.join(sorted(UPLOAD_EXTENSIONS))})")
+    return name
+
+
+def upload_args(project: Path, file: Path) -> list[str]:
+    """add-to-pool of one uploaded file: one picture, with `upload:<name>` in the Manifest (ADR 0019)."""
+    return ["--count=1", f"--recorded-source=upload:{file.name}", "--", str(file), str(project / POOL_DIR)]
 
 
 def annotate_args(project: Path, labels: list[str], request: AnnotateRequest) -> list[str]:

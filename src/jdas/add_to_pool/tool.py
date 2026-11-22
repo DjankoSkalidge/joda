@@ -24,6 +24,7 @@ from jdas.manifest import (
     next_number,
 )
 from jdas.media import (
+    SOURCE_IMAGE_EXTENSIONS,
     VIDEO_EXTENSIONS,
     MediaTypes,
     VideoInfo,
@@ -72,17 +73,28 @@ def add_to_pool(
     ignore: frozenset[str] = frozenset(),
     ignore_folders: frozenset[str] = frozenset(),
     command: str = "",
+    recorded_source: str | None = None,
 ) -> Result:
     """Add up to `count` randomly picked pictures from `source` to the Pool.
 
-    The Pool must exist: it is started with `jdas init` (ADR 0010). Numbering
-    continues after the highest numbered image already there, and no source is
-    picked twice.
+    `source` is a folder of Source Media, or one photo or video. The Pool must
+    exist: it is started with `jdas init` (ADR 0010). Numbering continues after
+    the highest numbered image already there, and no source is picked twice.
+
+    `recorded_source` is written in the Manifest and the Project log in place of
+    a single-file `source`'s path, for a file that will not stay where it is,
+    such as one uploaded in the Dashboard (`upload:IMG_2041.jpg`, ADR 0019).
     """
     now = datetime.now()
     source = source.resolve()
     pool = pool.resolve()
     _check_pool(pool)
+    if recorded_source is not None:
+        if not source.is_file():
+            raise JdasError("a recorded source is only for a single file, not a folder")
+        if not recorded_source.strip() or any(c in recorded_source for c in "\t\n\r"):
+            raise JdasError(f"not a recorded source: {recorded_source!r}")
+    shown_source = recorded_source or str(source)
 
     with hold_pool(pool, command or None):  # one command changes a Pool at a time (ADR 0014)
         groups = _gather(source, pool, types, ignore, ignore_folders, share_type)
@@ -100,6 +112,7 @@ def add_to_pool(
             min_size=min_size,
             filter_blur=filter_blur,
             earlier=earlier_picks(pool),
+            recorded_source=recorded_source,
         )
         options = [f"--count {count}", f"--types {types.value}", f"--share-type {share_type.value}",
                    f"--min-size {min_size}",
@@ -109,7 +122,7 @@ def add_to_pool(
         picker.manifest = ManifestWriter(pool, {
             "date": now.isoformat(timespec="seconds"),
             "command": command or "(not recorded)",
-            "source": str(source),
+            "source": shown_source,
             "seed": str(seed),
             "options": " ".join(options),
         })
@@ -123,7 +136,7 @@ def add_to_pool(
             picker.manifest.close(picker.written, count)
             append_event(pool, {  # the Project log (ADR 0016)
                 "event": "add-to-pool", "started": now.isoformat(timespec="seconds"), "ended": log_now(),
-                "command": command or None, "source": str(source), "wanted": count,
+                "command": command or None, "source": shown_source, "wanted": count,
                 "written": picker.written, "seed": seed, **({"error": error} if error else {}),
             })
 
@@ -159,8 +172,11 @@ def _gather(
     """The Source Media to pick from, keyed by the folder that gets a share (one key for random).
 
     The Pool itself, any other Pool inside `source`, and folders whose name
-    matches a pattern in `ignore_folders` are never picked from.
+    matches a pattern in `ignore_folders` are never picked from. A single file
+    is its folder's one item: named on purpose, it is not held to `ignore`.
     """
+    if source.is_file():
+        return _single_file(source, types)
     by_folder = source_media_by_folder(
         source,
         ignore,
@@ -180,6 +196,19 @@ def _gather(
     return groups
 
 
+def _single_file(source: Path, types: MediaTypes) -> dict[Path, list[Path]]:
+    extension = source.suffix.lower()
+    if extension not in SOURCE_IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
+        raise JdasError(f"{source} is not a photo or video jdas can read "
+                        f"({', '.join(sorted(SOURCE_IMAGE_EXTENSIONS | VIDEO_EXTENSIONS))})")
+    if is_pool(source.parent):
+        raise JdasError(f"{source} is in a Pool already; add-to-pool never picks from a Pool")
+    is_video = extension in VIDEO_EXTENSIONS
+    if (types is MediaTypes.IMAGES and is_video) or (types is MediaTypes.VIDEOS and not is_video):
+        return {}
+    return {source.parent: [source]}
+
+
 def _matches(name: str, patterns: frozenset[str]) -> bool:
     """Whether `name` matches any glob pattern, without regard to case."""
     return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in patterns)
@@ -196,6 +225,7 @@ class _Picker:
     min_size: int
     filter_blur: float | None
     earlier: list[Pick]
+    recorded_source: str | None = None  # written in place of the source's path
     manifest: ManifestWriter | None = None
     written: int = 0
     _moments: dict[Path, list[float]] = field(default_factory=dict)  # frames taken per video
@@ -337,6 +367,8 @@ class _Picker:
         return reason
 
     def _write(self, picture: Image.Image, pick: Pick) -> None:
+        if self.recorded_source is not None:
+            pick = Pick(Path(self.recorded_source), pick.seconds)
         name = f"{self._number:04d}.jpg"
         save_jpeg(picture, self.pool / name, quality=JPEG_QUALITY)
         assert self.manifest is not None

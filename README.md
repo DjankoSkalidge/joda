@@ -61,7 +61,10 @@ included) and adds them to a Pool as numbered JPEGs, ready to annotate.
 ```bash
 jdas add-to-pool ~/media/Cars ~/projects/cars --count 500
 jdas add-to-pool ~/media/Cars ~/projects/cars --count 200 --filter-blur   # add more later
+jdas add-to-pool ~/media/Cars/odd_one.jpg ~/projects/cars --count 1      # one file, as it is
 ```
+
+`SOURCE` is a folder, or one photo or video (a video gives `--count` frames).
 
 | Option | Effect |
 |---|---|
@@ -74,6 +77,7 @@ jdas add-to-pool ~/media/Cars ~/projects/cars --count 200 --filter-blur   # add 
 | `--filter-blur [N]` | Skip blurry pictures, see below; N defaults to 50 |
 | `--ignore PATTERN` | A filename or glob pattern never to pick, e.g. `car.png` or `'IMG_*'`; case-insensitive; repeat for more |
 | `--ignore-folder PATTERN` | Skip every folder whose name matches the glob pattern, at any depth, with everything inside it, e.g. `'screens*'`; case-insensitive; repeat for more |
+| `--recorded-source TEXT` | For a single-file `SOURCE` that will not stay where it is: record TEXT as its source in the Manifest instead of its path; the Dashboard's uploads use `upload:<name>` (ADR 0019) |
 | `--verbose` | Show per-file detail, including why a file was skipped |
 
 Put the folders before the options: `--filter-blur` may take a number, so `--filter-blur /path`
@@ -323,11 +327,15 @@ this machine, so they need a display: not when `jdas serve` runs over SSH. The c
 are remembered until `jdas serve` stops (ADR 0015). `jdas serve --api-docs` adds `/docs`, where
 every endpoint can be tried; it loads Swagger UI from a CDN, so it is off by default.
 
+One photo or video dropped on the Pool panel (or chosen with a click) is uploaded and added as it
+is, with `add-to-pool --count 1`; the Manifest records it as `upload:<name>`. One file at a time:
+a folder is added with the form (ADR 0019).
+
 It listens on `127.0.0.1` only. The link it prints holds a token that is new every time; the
 first visit swaps it for a cookie, and requests without it, or for another host name, are
 refused, so other websites open in the browser cannot read the Project. A request that changes
 something must also come from the Dashboard's own page (its `Origin`), as JSON with the header
-`X-Jdas: 1`. A taken port is an error, not a reason to pick another.
+`X-Jdas: 1` (an upload sends the file as `application/octet-stream`, with the same header). A taken port is an error, not a reason to pick another.
 
 ## Develop
 

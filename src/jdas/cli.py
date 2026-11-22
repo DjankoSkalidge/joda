@@ -246,7 +246,7 @@ def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
         "the Pool's manifest.txt. Adding again continues the numbering and never picks a "
         "source twice.",
     )
-    parser.add_argument("source", type=Path, help="the folder of photos and videos to pick from")
+    parser.add_argument("source", type=Path, help="the folder of photos and videos to pick from, or one photo or video")
     parser.add_argument("pool", type=Path, help="the Pool to add to, or its Project; made with 'jdas init'")
     parser.add_argument("--count", type=int, required=True, metavar="N", help="how many pictures to add at most")
     parser.add_argument(
@@ -280,6 +280,11 @@ def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
         "--ignore-folder", action="append", default=[], metavar="PATTERN",
         help="skip every folder whose name matches this glob pattern, at any depth, with "
         "everything inside it, e.g. 'screens*'; case-insensitive; repeat for more",
+    )
+    parser.add_argument(
+        "--recorded-source", metavar="TEXT",
+        help="for a single-file SOURCE that will not stay where it is: record TEXT as its source in the "
+        "Manifest instead of its path, e.g. upload:IMG_2041.jpg (the Dashboard's uploads)",
     )
     parser.add_argument("--verbose", action="store_true", help="show per-file detail")
     parser.set_defaults(add_parser=parser)
@@ -614,8 +619,10 @@ def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
     from jdas.media import MediaTypes
 
     parser = args.add_parser
-    if not args.source.is_dir():
-        parser.error(f"not a folder: {args.source}")
+    if not (args.source.is_dir() or args.source.is_file()):
+        parser.error(f"not a folder or a file: {args.source}")
+    if args.recorded_source is not None and not args.source.is_file():
+        parser.error("--recorded-source is only for a single-file SOURCE")
     if args.count < 1:
         parser.error("--count must be at least 1")
     if args.min_size < 1:
@@ -638,5 +645,6 @@ def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
         ignore=frozenset(args.ignore),
         ignore_folders=frozenset(args.ignore_folder),
         command=command_line,
+        recorded_source=args.recorded_source,
     )
     return 0

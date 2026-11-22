@@ -34,7 +34,7 @@ A browser does not tell a page the real path of a folder someone picks: `showDir
 Before the first of these endpoints, the rules every non-GET request must pass, on top of ADR 0012's token cookie and Host check:
 
 - an `Origin` header of `http://127.0.0.1:{port}` or `http://localhost:{port}`: SameSite cookies are sent from every other port on 127.0.0.1 too, since the port is not part of the site;
-- `Content-Type: application/json` and an `X-Jdas: 1` header, which no form or `no-cors` request can send without a CORS preflight, which the server never approves.
+- `Content-Type: application/json` and an `X-Jdas: 1` header, which no form or `no-cors` request can send without a CORS preflight, which the server never approves. The one exception, `/api/upload-to-pool`, takes `application/octet-stream` with the same header (ADR 0019).
 
 GET requests never change anything. The API's interactive docs (`/docs`) load Swagger UI from a CDN and would run that code on the Dashboard's own origin, so they are only served with `jdas serve --api-docs`.
 

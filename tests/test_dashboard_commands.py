@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -45,6 +46,8 @@ if any("fail" in a for a in args):
 if args[0] == "inspect":
     print("007.jpg")
     print("012.jpg")
+if any(a.startswith("--recorded-source=") for a in args):  # an upload: what arrived
+    print(open(args[-2], "rb").read().decode(), file=sys.stderr)
 """
 
 FAKE_PICKER = """
@@ -253,6 +256,78 @@ def test_a_pool_open_in_another_command_refuses_at_once_and_says_who(project, co
     assert summary["open_in"]["pid"] == os.getpid()
     assert c.get("/api/project").json()["pool"]["open_in"] is None  # not kept from the cache
     assert commands.list() == []
+
+
+# --- uploading one file (ADR 0019) -------------------------------------------------------------
+
+UPLOAD = {**CHANGE, "Content-Type": "application/octet-stream"}
+
+
+def upload(c, filename, content=b"picture bytes", **headers):
+    return c.post("/api/upload-to-pool", params={"filename": filename}, content=content,
+                  headers={**UPLOAD, **headers})
+
+
+def uploads_left(commands):
+    return sorted(p.name for p in Path(commands._folder.name).glob("upload-*"))
+
+
+def test_an_upload_is_added_to_the_pool_as_upload_name_and_then_removed(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, upload(c, "IMG 2041.JPG"))
+
+    args = args_of(detail)
+    file = Path(args[-2])
+    assert args == ["add-to-pool", "--count=1", "--recorded-source=upload:IMG 2041.JPG", "--",
+                    str(file), str(project / "pool")]
+    assert file.name == "IMG 2041.JPG"
+    assert detail["stderr"].splitlines()[1] == "picture bytes"  # all of it arrived
+    assert not file.exists() and uploads_left(commands) == []  # removed once the command ended
+
+
+@pytest.mark.parametrize("filename", ["", "../x.jpg", "a/b.jpg", "a\\b.jpg", ".hidden.jpg", "x\n.jpg", "notes.txt"])
+def test_an_upload_with_a_bad_name_is_refused_before_anything_is_saved(project, commands, filename):
+    response = upload(client(project, commands), filename)
+
+    assert response.status_code in (400, 422), response.text
+    assert commands.list() == [] and uploads_left(commands) == []
+
+
+def test_an_empty_upload_is_refused_and_leaves_nothing(project, commands):
+    response = upload(client(project, commands), "a.jpg", content=b"")
+
+    assert response.status_code == 400 and "empty" in response.json()["detail"]
+    assert commands.list() == [] and uploads_left(commands) == []
+
+
+@pytest.mark.parametrize("headers", [
+    {"Content-Type": "application/json"},
+    {"Content-Type": "text/plain"},
+    {"X-Jdas": "0"},
+    {"Origin": "http://127.0.0.1:9999"},
+])
+def test_an_upload_needs_the_pages_own_headers(project, commands, headers):
+    response = upload(client(project, commands), "a.jpg", **headers)
+
+    assert response.status_code == 403
+    assert commands.list() == [] and uploads_left(commands) == []
+
+
+def test_the_upload_rules_do_not_open_other_endpoints_to_files(project, commands, tmp_path):
+    c = client(project, commands)
+    response = c.post("/api/commands/add-to-pool", content=b"x", headers=UPLOAD)
+    assert response.status_code == 403
+
+
+def test_an_upload_to_a_pool_open_elsewhere_is_refused_at_once(project, commands):
+    c = client(project, commands)
+
+    with hold_pool(project / "pool", "jdas annotate cats"):
+        response = upload(c, "a.jpg")
+
+    assert response.status_code == 409 and "jdas annotate cats" in response.json()["detail"]
+    assert commands.list() == [] and uploads_left(commands) == []
 
 
 # --- annotate and Add Label ---------------------------------------------------------------

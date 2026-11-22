@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import shutil
 import threading
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -34,6 +35,8 @@ from jdas.dashboard.commands import (
     inspect_args,
     stop_run,
     train_args,
+    upload_args,
+    upload_name,
 )
 from jdas.dashboard.models import (
     AddToPoolConfig,
@@ -86,6 +89,7 @@ log = logging.getLogger(__name__)
 _ERRORS = {code: {"model": ErrorDetail} for code in (401, 404, 500)}
 _REFUSALS = {code: {"model": ErrorDetail} for code in (400, 403, 409)}
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+UPLOAD_PATH = "/api/upload-to-pool"  # the one request with a body that is not JSON (ADR 0019)
 
 
 def built_page() -> Path:
@@ -126,11 +130,16 @@ def create_app(
     async def only_this_page_changes_things(request: Request, call_next):
         # Any page on 127.0.0.1, on any port, gets the cookie sent along; only this page may change
         # things. A form or a no-cors request cannot send JSON with a header of its own (ADR 0015).
+        # An upload sends the file itself; X-Jdas alone already needs a preflight (ADR 0019).
         if request.method not in _SAFE_METHODS:
             if request.headers.get("origin") not in origins:
                 return JSONResponse({"detail": "only the Dashboard's own page may do this"}, status_code=403)
-            if (not request.headers.get("content-type", "").startswith("application/json")
-                    or request.headers.get("x-jdas") != "1"):
+            content_type = request.headers.get("content-type", "")
+            if request.url.path == UPLOAD_PATH:
+                if content_type != "application/octet-stream" or request.headers.get("x-jdas") != "1":
+                    return JSONResponse({"detail": "send the file as application/octet-stream with the header "
+                                                   "X-Jdas: 1"}, status_code=403)
+            elif not content_type.startswith("application/json") or request.headers.get("x-jdas") != "1":
                 return JSONResponse({"detail": "send JSON with the header X-Jdas: 1"}, status_code=403)
         return await call_next(request)
 
@@ -252,6 +261,34 @@ def create_app(
         args = add_to_pool_args(project, request)
         check_pool_free(project)
         return commands.start("add-to-pool", args)
+
+    @app.post(UPLOAD_PATH, name="uploadToPool", status_code=202, dependencies=[Depends(signed_in)],
+              responses=_REFUSALS, openapi_extra={"requestBody": {"required": True, "content": {
+                  "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    async def upload_to_pool(
+        request: Request,
+        filename: str = Query(description="the file's own name, e.g. IMG_2041.jpg; recorded as upload:<name>"),
+    ) -> Command:
+        """Add one uploaded photo or video to the Pool: `jdas add-to-pool` of that file, with --count 1.
+
+        The body is the file itself. It is kept among the server's own files until the command
+        has ended, and the Manifest records it as `upload:<filename>` (ADR 0019).
+        """
+        name = upload_name(filename)
+        check_pool_free(project)
+        folder = commands.upload_folder()
+        try:
+            file = folder / name
+            with open(file, "wb") as out:
+                async for chunk in request.stream():
+                    out.write(chunk)
+            if file.stat().st_size == 0:
+                raise BadRequest(f"{name} arrived empty")
+            check_pool_free(project)  # again: the upload can take a while
+            return commands.start("add-to-pool", upload_args(project, file), cleanup=folder)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
 
     @app.post("/api/commands/annotate", name="startAnnotate", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

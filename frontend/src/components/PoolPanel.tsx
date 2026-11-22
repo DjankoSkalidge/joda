@@ -3,18 +3,23 @@ import { api, started, type AddToPoolRequest, type Config, type PoolSummary } fr
 import { floatOrNull, formatPercent, intOrNull, listOf, usableImages } from "../numbers";
 import { CommandStatus } from "./CommandStatus";
 import { FolderField } from "./FolderField";
+import { UploadZone, useUploadToPool } from "./UploadDrop";
 
-/** Pool details, and the form that adds pictures to it (every add-to-pool option, defaults shown). */
+/** Pool details, and the form that adds pictures to it (every add-to-pool option, defaults shown).
+
+One photo or video dropped anywhere on the panel is added as it is (ADR 0019). */
 export function PoolPanel(props: { pool?: PoolSummary; config?: Config; onStarted: () => void }) {
   const { pool, config, onStarted } = props;
+  const upload = useUploadToPool(pool, onStarted);
   return (
-    <div className="panel-columns">
+    <div className={`panel-columns${upload.hovering ? " is-drop-target" : ""}`} {...upload.dropHandlers}>
       <section>
         <h3>Pool details</h3>
         {pool ? <PoolDetails pool={pool} /> : <p className="muted">…</p>}
       </section>
       <section>
         <h3>Add to Pool</h3>
+        <UploadZone upload={upload} />
         {config ? <AddForm config={config} pool={pool} onStarted={onStarted} /> : <p className="muted">…</p>}
       </section>
     </div>

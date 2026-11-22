@@ -438,3 +438,103 @@ def test_refuses_a_pool_another_command_has_open_and_writes_nothing(tmp_path):
             tool.add_to_pool(tmp_path / "src", pool, count=3)
 
     assert sorted(p.name for p in pool.iterdir()) == [METADATA_FILENAME]
+
+
+# --- a single file (ADR 0019) ----------------------------------------------------------------
+
+
+def test_a_single_image_is_added_as_it_is(tmp_path):
+    noise(tmp_path / "src" / "one.png", seed=1)
+    images(tmp_path / "src", 3)  # its neighbours are never picked
+
+    result = add_to_pool(tmp_path / "src" / "one.png", tmp_path / "out", count=1)
+
+    assert result.written == 1
+    assert sources(tmp_path / "out") == [(tmp_path / "src" / "one.png").resolve()]
+
+
+def test_a_single_file_is_added_even_if_an_ignore_pattern_matches_it(tmp_path):
+    noise(tmp_path / "src" / "IMG_1.png", seed=1)
+    result = add_to_pool(tmp_path / "src" / "IMG_1.png", tmp_path / "out", count=1, ignore=frozenset({"img_*"}))
+    assert result.written == 1
+
+
+@needs_ffmpeg
+def test_a_single_video_gives_one_frame(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=10)
+    add_to_pool(tmp_path / "src" / "clip.mp4", tmp_path / "out", count=1, seed=3)
+    [pick] = picks(tmp_path / "out")
+    assert pick.source == (tmp_path / "src" / "clip.mp4").resolve() and 1.0 <= pick.seconds <= 9.0
+
+
+def test_a_single_file_of_another_kind_is_refused_and_writes_nothing(tmp_path):
+    (tmp_path / "notes.txt").write_text("hi")
+    with pytest.raises(JdasError, match="not a photo or video"):
+        add_to_pool(tmp_path / "notes.txt", tmp_path / "out", count=1)
+    assert [p.name for p in (tmp_path / "out").iterdir()] == [METADATA_FILENAME]
+
+
+def test_a_single_file_in_a_pool_is_refused(tmp_path):
+    images(tmp_path / "src", 1)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
+    with pytest.raises(JdasError, match="in a Pool already"):
+        add_to_pool(tmp_path / "out" / "0001.jpg", tmp_path / "out", count=1)
+
+
+def test_a_single_image_with_types_videos_finds_nothing(tmp_path):
+    noise(tmp_path / "one.png", seed=1)
+    with pytest.raises(JdasError, match="no videos"):
+        add_to_pool(tmp_path / "one.png", tmp_path / "out", count=1, types=MediaTypes.VIDEOS)
+
+
+def test_a_recorded_source_takes_the_place_of_the_path_in_the_manifest(tmp_path):
+    noise(tmp_path / "upload" / "IMG_2041.png", seed=1)
+
+    add_to_pool(tmp_path / "upload" / "IMG_2041.png", tmp_path / "out", count=1,
+                recorded_source="upload:IMG_2041.png")
+
+    text = (tmp_path / "out" / MANIFEST_FILENAME).read_text()
+    assert "0001.jpg\tupload:IMG_2041.png\n" in text
+    assert "# source: upload:IMG_2041.png\n" in text
+    assert str(tmp_path) not in text
+
+
+@needs_ffmpeg
+def test_a_recorded_video_source_keeps_the_frames_moment(tmp_path):
+    video(tmp_path / "upload" / "clip.mp4")
+    add_to_pool(tmp_path / "upload" / "clip.mp4", tmp_path / "out", count=1, recorded_source="upload:clip.mp4")
+    [pick] = picks(tmp_path / "out")
+    assert str(pick.source) == "upload:clip.mp4" and pick.seconds is not None
+
+
+@pytest.mark.parametrize("recorded", ["", "  ", "upload:a\tb.jpg", "upload:a\nb.jpg"])
+def test_a_recorded_source_must_fit_on_one_manifest_line(tmp_path, recorded):
+    noise(tmp_path / "one.png", seed=1)
+    with pytest.raises(JdasError, match="not a recorded source"):
+        add_to_pool(tmp_path / "one.png", tmp_path / "out", count=1, recorded_source=recorded)
+
+
+def test_a_recorded_source_is_refused_for_a_folder(tmp_path):
+    images(tmp_path / "src", 1)
+    with pytest.raises(JdasError, match="only for a single file"):
+        add_to_pool(tmp_path / "src", tmp_path / "out", count=1, recorded_source="upload:x")
+
+
+def test_cli_adds_a_single_file_with_a_recorded_source(tmp_path):
+    noise(tmp_path / "one.png", seed=1)
+    make_pool(tmp_path / "pool")
+
+    code = cli.main(["add-to-pool", str(tmp_path / "one.png"), str(tmp_path / "pool"), "--count", "1",
+                     "--recorded-source", "upload:one.png"])
+
+    assert code == 0
+    assert [str(s) for s in sources(tmp_path / "pool")] == ["upload:one.png"]
+
+
+def test_cli_refuses_a_recorded_source_for_a_folder(tmp_path, capsys):
+    images(tmp_path / "src", 1)
+    make_pool(tmp_path / "pool")
+    with pytest.raises(SystemExit):
+        cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "1",
+                  "--recorded-source", "upload:x"])
+    assert "only for a single-file SOURCE" in capsys.readouterr().err
