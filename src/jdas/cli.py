@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from jdas.inspection import (
+    DEFAULT_THRESHOLD,
     MAX_THRESHOLD,
     MIN_THRESHOLD,
     InspectionSession,
@@ -102,6 +103,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_inspect(sub)
     _add_train(sub)
     _add_serve(sub)
+    _add_test(sub)
     return parser
 
 
@@ -131,6 +133,22 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
         help="while working on the page: open it on the Vite dev server at URL (e.g. http://127.0.0.1:5173), "
         "which passes the API on to this server",
     )
+
+
+def _add_test(sub: argparse._SubParsersAction) -> None:
+    test = sub.add_parser(
+        "test",
+        help="score Training runs again on the current Test reserve",
+        description="Test each RUN's best.pt on the Project's current Test reserve, for the Labels the run "
+        "trained on, and add the scores to its jdas_train.json (under 'tests'; the run's own test is kept). "
+        "The Test reserve grows as images are annotated, so runs trained at different times are scored on "
+        "different test Splits; testing them again on the current one makes their scores comparable "
+        "(ADR 0023). A run already tested on this Test reserve is skipped. Refuses while a run trains "
+        "or is tested: both use the GPU.",
+    )
+    test.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
+    test.add_argument("runs", nargs="*", metavar="RUN", help="the Training runs to test, by folder name (e.g. 003-rtdetr-l)")
+    test.add_argument("--all", action="store_true", help="test every run that has a best.pt")
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
@@ -218,9 +236,10 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("model", type=Path, help="the model, exported to ONNX (best.onnx)")
     parser.add_argument("folder", type=Path, help="the folder of images to inspect")
     parser.add_argument(
-        "--min-confidence", type=float, default=DEFAULT_THRESHOLD, metavar="C",
+        "--min-confidence", type=float, metavar="C",
         help=f"Confidence threshold to start with, {MIN_THRESHOLD} to {MAX_THRESHOLD}; "
-        f"change it in the window with the slider or + and - (default: {DEFAULT_THRESHOLD})",
+        "change it in the window with the slider or + and - (default: where F1 was best when the "
+        f"Training run of MODEL was tested, or {DEFAULT_THRESHOLD} when it does not say)",
     )
     parser.add_argument(
         "--status", nargs="+", choices=list(STATUSES), metavar="STATUS",
@@ -332,6 +351,8 @@ def main(
             return _train(args, command_line, trainer, ask)
         if args.command == "serve":
             return _serve(args)
+        if args.command == "test":
+            return _test(args, command_line, trainer)
         return _annotate(args, ui, command_line)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
@@ -421,7 +442,7 @@ def _inspect(
     load_model: Callable[[Path, float], Detector],
     command_line: str,
 ) -> int:
-    if not MIN_THRESHOLD <= args.min_confidence <= MAX_THRESHOLD:
+    if args.min_confidence is not None and not MIN_THRESHOLD <= args.min_confidence <= MAX_THRESHOLD:
         args.inspect_parser.error(f"--min-confidence must be from {MIN_THRESHOLD} to {MAX_THRESHOLD}")
     if not args.folder.is_dir():
         raise JdasError(f"{args.folder} is not a folder")
@@ -445,7 +466,10 @@ def _inspect(
     elif manual is not None:
         print("Manual Boxes from YOLO label files", file=sys.stderr)
 
-    session = InspectionSession(args.folder, images, model.predict, args.min_confidence, manual, start)
+    threshold = args.min_confidence
+    if threshold is None:
+        threshold = starting_threshold(args.model)
+    session = InspectionSession(args.folder, images, model.predict, threshold, manual, start)
     ui(session, labels)
 
     marked = session.marked
@@ -462,6 +486,18 @@ def _inspect(
         file=sys.stderr,
     )
     return 0
+
+
+def starting_threshold(model: Path) -> float:
+    """Where the window starts: the run's best-F1 threshold, within the slider's range, or the default."""
+    from jdas.train import best_confidence
+
+    best = best_confidence(model)
+    if best is None:
+        return DEFAULT_THRESHOLD
+    threshold = round(min(max(best, MIN_THRESHOLD), MAX_THRESHOLD), 2)
+    print(f"Confidence threshold {threshold:.2f}: where F1 was best when this run was tested", file=sys.stderr)
+    return threshold
 
 
 def _start_index(args: argparse.Namespace, images: list[str]) -> int:
@@ -526,6 +562,19 @@ def _train(
         log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
     )
     return 130 if outcome.interrupted else 0
+
+
+def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) -> int:
+    from jdas.retest import test_runs
+    from jdas.train import Ultralytics
+
+    tested = test_runs(args.project.expanduser().resolve(), args.runs, args.all, trainer or Ultralytics(), command_line)
+    done = [t.run for t in tested if t.evaluation]
+    skipped = [t.run for t in tested if t.skipped]
+    print(f"\nTested {len(done)} {'run' if len(done) == 1 else 'runs'}"
+          + (f"; {len(skipped)} already tested on this Test reserve ({', '.join(skipped)})" if skipped else ""),
+          file=sys.stderr)
+    return 0
 
 
 def _serve(args: argparse.Namespace) -> int:

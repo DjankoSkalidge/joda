@@ -1,0 +1,167 @@
+import json
+
+import pytest
+from test_train import FakeTrainer, a_pool
+from test_train import run as train
+
+from jdas.cli import main
+from jdas.lock import hold
+from jdas.pool import Box, Pool
+from jdas.project import PROJECT_FILENAME
+from jdas.structure import current_test_fingerprint
+from jdas.train import LOCK_FILENAME, TEST_LOCK_FILENAME
+
+
+def a_project_with_a_run(tmp_path, *options):
+    """A Project (its pool/ from a_pool) with one trained, tested run."""
+    a_pool(tmp_path)
+    (tmp_path / PROJECT_FILENAME).write_text("{}\n")
+    train(["yolo", str(tmp_path / "pool"), "-y", *options])
+    return tmp_path
+
+
+def run_test(argv, trainer=None):
+    trainer = trainer or FakeTrainer()
+    return main(["test", *argv], trainer=trainer), trainer
+
+
+def record(project, run="001-yolo26m"):
+    return json.loads((project / "runs" / run / "jdas_train.json").read_text())
+
+
+def change_a_reserved_box(project):
+    pool = Pool.open(project / "pool")
+    pool.save_annotation("p009.jpg", [Box("cat", 0.4, 0.4, 0.2, 0.2)])  # p009 is reserved
+
+
+def test_a_run_is_tested_on_the_current_test_reserve_and_the_test_is_added_to_its_record(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+    change_a_reserved_box(project)
+    own = record(project)["metrics"]
+
+    code, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert code == 0
+    assert trainer.calls[0][0] == "evaluate" and trainer.calls[0][2] == "test"
+    after = record(project)
+    assert after["metrics"] == own  # the run's own test is never changed
+    [tested] = after["tests"]
+    assert tested["test_fingerprint"] == current_test_fingerprint(Pool.open(project / "pool"), ["cat", "dog"])
+    assert tested["test_fingerprint"] != after["test_fingerprint"]
+    assert tested["images"] == 10 and tested["confidence"] == 0.183 and tested["overall"]["f1"] == 0.75
+    assert tested["command"].startswith("jdas test")
+
+
+def test_the_test_set_is_kept_in_the_run_with_its_labels_in_the_runs_class_order(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+
+    run_test([str(project), "001-yolo26m"])
+
+    folder = next((project / "runs" / "001-yolo26m" / "tests").iterdir())
+    data = (folder / "training_set" / "data.yaml").read_text()
+    assert data.startswith("train: images/test\nval: images/test\ntest: images/test\nnames:\n  0: \"cat\"\n  1: \"dog\"\n")
+    assert sorted(p.name for p in (folder / "training_set" / "images" / "test").iterdir()) == sorted(
+        Pool.open(project / "pool").reserved())
+    assert (folder / "training_set" / "labels" / "test" / "p009.txt").read_text().startswith("0 ")
+
+
+def test_inspect_starts_at_the_threshold_of_the_newest_test(tmp_path):
+    from jdas.train import best_confidence
+
+    project = a_project_with_a_run(tmp_path)
+    change_a_reserved_box(project)
+    onnx = project / "runs" / "001-yolo26m" / "weights" / "best.onnx"
+
+    run_test([str(project), "001-yolo26m"], trainer=FakeTrainer(confidence=0.31))
+
+    assert best_confidence(onnx) == 0.31  # not the 0.183 of the run's own test
+
+
+def test_a_run_already_tested_on_this_test_reserve_is_skipped(tmp_path, capsys):
+    project = a_project_with_a_run(tmp_path)
+    run_test([str(project), "001-yolo26m"])
+
+    code, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert code == 0
+    assert trainer.calls == []
+    assert len(record(project)["tests"]) == 1
+    assert "already tested on this Test reserve" in capsys.readouterr().err
+
+
+def test_a_run_trained_on_some_labels_is_tested_on_those_only(tmp_path):
+    project = a_project_with_a_run(tmp_path, "--only-labels", "cat")
+
+    run_test([str(project), "001-yolo26m"])
+
+    [tested] = record(project)["tests"]
+    assert tested["test_fingerprint"] == current_test_fingerprint(Pool.open(project / "pool"), ["cat"])
+    folder = next((project / "runs" / "001-yolo26m" / "tests").iterdir())
+    assert (folder / "training_set" / "data.yaml").read_text().endswith('names:\n  0: "cat"\n')
+
+
+def test_all_tests_every_run_with_weights(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+    train(["yolo", str(project / "pool"), "-y"])  # 002-yolo26m
+    (project / "runs" / "003-empty").mkdir()  # no best.pt: left out
+
+    code, trainer = run_test([str(project), "--all"])
+
+    assert code == 0
+    assert [c[0] for c in trainer.calls] == ["evaluate", "evaluate"]
+    assert len(record(project, "002-yolo26m")["tests"]) == 1
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["999-none"], "no Training run '999-none'"),
+    ([], "name the runs to test, or pass --all"),
+    (["001-yolo26m", "--all"], "not both"),
+])
+def test_runs_to_test_must_exist(tmp_path, capsys, argv, message):
+    project = a_project_with_a_run(tmp_path)
+
+    code, trainer = run_test([str(project), *argv])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert message in capsys.readouterr().err
+
+
+def test_a_run_without_weights_is_refused(tmp_path, capsys):
+    project = a_project_with_a_run(tmp_path)
+    (project / "runs" / "001-yolo26m" / "weights" / "best.pt").unlink()
+
+    code, _ = run_test([str(project), "001-yolo26m"])
+
+    assert code == 1
+    assert "has no weights/best.pt" in capsys.readouterr().err
+
+
+def test_testing_is_refused_while_a_run_trains(tmp_path, capsys):
+    project = a_project_with_a_run(tmp_path)
+    (project / "runs" / "002-yolo26m").mkdir()
+
+    with hold(project / "runs" / "002-yolo26m" / LOCK_FILENAME, "jdas train yolo pool", "{holder}"):
+        code, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert "jdas train yolo pool" in capsys.readouterr().err
+
+
+def test_training_is_refused_while_a_run_is_tested(tmp_path, capsys):
+    project = a_project_with_a_run(tmp_path)
+
+    with hold(project / "runs" / "001-yolo26m" / TEST_LOCK_FILENAME, "jdas test cats 001-yolo26m", "{holder}"):
+        code, trainer, _ = train(["yolo", str(project / "pool"), "-y"])
+
+    assert code == 1
+    assert trainer.calls == []
+    assert "being tested" in capsys.readouterr().err
+
+
+def test_a_folder_that_is_not_a_project_is_refused(tmp_path, capsys):
+    code, _ = run_test([str(tmp_path), "--all"])
+
+    assert code == 1
+    assert "is not a Project" in capsys.readouterr().err

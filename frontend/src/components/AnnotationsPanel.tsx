@@ -227,7 +227,7 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
           max={inspect.min_confidence_highest}
           value={confidence}
           onChange={(e) => setConfidence(e.target.value)}
-          placeholder={String(inspect.min_confidence)}
+          placeholder={`where the run's F1 was best, or ${inspect.min_confidence}`}
         />
       </div>
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}

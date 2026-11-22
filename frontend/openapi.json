@@ -225,7 +225,8 @@
               "add-to-pool",
               "annotate",
               "train",
-              "inspect"
+              "inspect",
+              "test"
             ],
             "title": "Command",
             "type": "string"
@@ -319,7 +320,8 @@
               "add-to-pool",
               "annotate",
               "train",
-              "inspect"
+              "inspect",
+              "test"
             ],
             "title": "Command",
             "type": "string"
@@ -1178,6 +1180,30 @@
             ],
             "title": "Command"
           },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Confidence threshold where F1 was best when tested; precision, recall and F1 are measured there, and inspect starts there (ADR 0022); null until tested, or for runs tested before it was recorded",
+            "title": "Confidence"
+          },
+          "current_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the fingerprint of the current Test reserve for the run's Labels: when the newest test's differs, testing it again (jdas test) makes it comparable with runs tested on the current one",
+            "title": "Current Fingerprint"
+          },
           "date": {
             "anyOf": [
               {
@@ -1234,6 +1260,7 @@
             "title": "Family"
           },
           "label_scores": {
+            "description": "per Label, of the newest test",
             "items": {
               "$ref": "#/components/schemas/Scores"
             },
@@ -1308,7 +1335,7 @@
                 "type": "null"
               }
             ],
-            "description": "the overall scores; null until tested"
+            "description": "the overall scores of the newest test; null until tested"
           },
           "settings": {
             "anyOf": [
@@ -1353,6 +1380,21 @@
             "description": "the Split the scores were measured on: test, or val",
             "title": "Split"
           },
+          "split_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "images per Split of the run's Training set (train, val, test); null when it does not say",
+            "title": "Split Counts"
+          },
           "state": {
             "enum": [
               "running",
@@ -1389,8 +1431,22 @@
                 "type": "null"
               }
             ],
-            "description": "scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
+            "description": "the test Split of the newest test: scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
             "title": "Test Fingerprint"
+          },
+          "testing": {
+            "default": false,
+            "description": "jdas test is testing the run now (ADR 0023)",
+            "title": "Testing",
+            "type": "boolean"
+          },
+          "tests": {
+            "description": "every test of the run, oldest first: its own, then each jdas test",
+            "items": {
+              "$ref": "#/components/schemas/RunTest"
+            },
+            "title": "Tests",
+            "type": "array"
           },
           "trained_from_it": {
             "description": "the other Training runs that started from this run's weights; deleting it leaves them without the file they started from (ADR 0020)",
@@ -1435,6 +1491,7 @@
           "stopped_during",
           "split",
           "scores",
+          "confidence",
           "test_fingerprint",
           "onnx",
           "labels",
@@ -1444,6 +1501,9 @@
           "ultralytics_version",
           "settings",
           "label_scores",
+          "tests",
+          "current_fingerprint",
+          "split_counts",
           "epochs",
           "trained_from_it"
         ],
@@ -1452,6 +1512,18 @@
       },
       "RunSummary": {
         "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Confidence threshold where F1 was best when tested; precision, recall and F1 are measured there, and inspect starts there (ADR 0022); null until tested, or for runs tested before it was recorded",
+            "title": "Confidence"
+          },
           "date": {
             "anyOf": [
               {
@@ -1567,7 +1639,7 @@
                 "type": "null"
               }
             ],
-            "description": "the overall scores; null until tested"
+            "description": "the overall scores of the newest test; null until tested"
           },
           "split": {
             "anyOf": [
@@ -1617,8 +1689,14 @@
                 "type": "null"
               }
             ],
-            "description": "scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
+            "description": "the test Split of the newest test: scores are directly comparable only between runs with the same fingerprint (ADR 0008)",
             "title": "Test Fingerprint"
+          },
+          "testing": {
+            "default": false,
+            "description": "jdas test is testing the run now (ADR 0023)",
+            "title": "Testing",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1633,6 +1711,7 @@
           "stopped_during",
           "split",
           "scores",
+          "confidence",
           "test_fingerprint",
           "onnx",
           "labels",
@@ -1641,9 +1720,117 @@
         "title": "RunSummary",
         "type": "object"
       },
+      "RunTest": {
+        "description": "One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then (ADR 0023).",
+        "properties": {
+          "by": {
+            "description": "train: the run's own test; test: a later jdas test",
+            "enum": [
+              "train",
+              "test"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Confidence threshold where F1 was best (ADR 0022)",
+            "title": "Confidence"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it was tested (ISO 8601)",
+            "title": "Date"
+          },
+          "images": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how many images that test Split had",
+            "title": "Images"
+          },
+          "label_scores": {
+            "items": {
+              "$ref": "#/components/schemas/Scores"
+            },
+            "title": "Label Scores",
+            "type": "array"
+          },
+          "scores": {
+            "$ref": "#/components/schemas/Scores"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "test, or val for a Training set without a test Split",
+            "title": "Split"
+          },
+          "test_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the test Split it was measured on (ADR 0008)",
+            "title": "Test Fingerprint"
+          }
+        },
+        "required": [
+          "by",
+          "date",
+          "split",
+          "test_fingerprint",
+          "images",
+          "scores",
+          "label_scores",
+          "confidence"
+        ],
+        "title": "RunTest",
+        "type": "object"
+      },
       "Scores": {
         "description": "Test (or val) scores for one Label, or for all of them together (label `all`).",
         "properties": {
+          "f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "at the run's `confidence`, like precision and recall; null for runs tested before it was recorded",
+            "title": "F1"
+          },
           "images": {
             "anyOf": [
               {
@@ -1744,6 +1931,25 @@
           "mode"
         ],
         "title": "StopRequest",
+        "type": "object"
+      },
+      "TestRequest": {
+        "description": "`jdas test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023).",
+        "properties": {
+          "runs": {
+            "description": "the Training runs' names",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "TestRequest",
         "type": "object"
       },
       "TestReserveConfig": {
@@ -2467,6 +2673,105 @@
         "summary": "Startinspect"
       }
     },
+    "/api/commands/test": {
+      "post": {
+        "description": "Test Training runs again on the current Test reserve (ADR 0023).",
+        "operationId": "startTest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Starttest"
+      }
+    },
     "/api/commands/train": {
       "post": {
         "description": "Start a Training run on the Project's Pool, with -y; its name is in the answer.",
@@ -3081,7 +3386,7 @@
         "summary": "Deleterun"
       },
       "get": {
-        "description": "One Training run: its record, its scores per Label, and its epochs so far.",
+        "description": "One Training run: its record, its tests and scores per Label, and its epochs so far.",
         "operationId": "getRun",
         "parameters": [
           {

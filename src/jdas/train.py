@@ -20,6 +20,7 @@ from __future__ import annotations
 import enum
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -44,6 +45,7 @@ from jdas.yolo_folder import YoloFolder, check_yolo_folder
 
 RECORD_FILENAME = "jdas_train.json"
 LOCK_FILENAME = "jdas_train.lock"  # locked while the run is running (ADR 0013)
+TEST_LOCK_FILENAME = "jdas_test.lock"  # locked while `jdas test` tests the run (ADR 0023)
 LOG_FILENAME = "jdas_train.log"  # the run's output, when it has no terminal
 TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folder
 _NUMBERED = re.compile(r"^(\d+)-")
@@ -95,6 +97,7 @@ class Scores:
     recall: float
     map50: float
     map50_95: float
+    f1: float | None = None  # at `confidence`, like precision and recall; None from Ultralytics without it
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,9 @@ class Evaluation:
     version: str
     overall: Scores
     labels: list[Scores]
+    # The Confidence threshold with the best mean F1 over the Labels: precision, recall and F1 are
+    # measured there (one threshold for every Label). None when Ultralytics does not show it (ADR 0022).
+    confidence: float | None = None
 
 
 class StopWithoutTesting(KeyboardInterrupt):
@@ -224,17 +230,35 @@ elif args["action"] == "evaluate":
     r = model.val(data=args["data"], split=args["split"], imgsz=args["imgsz"], device=args["device"],
                   project=args["project"], name=args["name"], exist_ok=True)
     nt, ni = r.nt_per_class, r.nt_per_image
-    def scores(label, p, rc, m50, m, images, instances):
+    # Precision and recall are measured at the Confidence threshold with the best mean F1 (smoothed),
+    # read off the F1 curve; any of it missing in this Ultralytics version leaves it out (ADR 0022).
+    f1 = getattr(r.box, "f1", None)
+    confidence = None
+    try:
+        px, curve = r.box.px, r.box.f1_curve
+        if len(curve):
+            mean = curve.mean(0)
+            try:
+                from ultralytics.utils.metrics import smooth
+                mean = smooth(mean, 0.1)
+            except ImportError:
+                pass
+            confidence = float(px[int(mean.argmax())])
+    except (AttributeError, TypeError, ValueError, IndexError):
+        confidence = None
+    def scores(label, p, rc, m50, m, images, instances, f):
         return {"label": label, "images": images, "instances": instances, "precision": float(p),
-                "recall": float(rc), "map50": float(m50), "map50_95": float(m)}
+                "recall": float(rc), "map50": float(m50), "map50_95": float(m),
+                "f1": None if f is None else float(f)}
     labels = []
     for i, c in enumerate(r.ap_class_index):
         c = int(c)
         labels.append(scores(r.names[c], *r.class_result(i),
-                             None if ni is None else int(ni[c]), None if nt is None else int(nt[c])))
+                             None if ni is None else int(ni[c]), None if nt is None else int(nt[c]),
+                             None if f1 is None or len(f1) <= i else f1[i]))
     overall = scores("all", r.box.mp, r.box.mr, r.box.map50, r.box.map, None,
-                     None if nt is None else int(nt.sum()))
-    result = {"version": ultralytics.__version__, "overall": overall, "labels": labels}
+                     None if nt is None else int(nt.sum()), None if f1 is None or not len(f1) else f1.mean())
+    result = {"version": ultralytics.__version__, "overall": overall, "labels": labels, "confidence": confidence}
 else:
     model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
     result = {"version": ultralytics.__version__,
@@ -452,11 +476,16 @@ def _sigterm_requests_stop() -> Iterator[_StopRequest]:
 
 
 def running_in(runs: Path, but: Path | None = None) -> Holder | None:
-    """Who is running a Training run in `runs` (other than `but`), or None."""
+    """Who is training or testing a run in `runs` (other than `but`), or None.
+
+    Both use the GPU, so only one of them at a time (ADR 0023).
+    """
     if not runs.is_dir():
         return None
     for run in sorted(runs.iterdir()):
-        if run != but and run.is_dir() and (holder := holder_of(run / LOCK_FILENAME)):
+        if run == but or not run.is_dir():
+            continue
+        if holder := holder_of(run / LOCK_FILENAME) or holder_of(run / TEST_LOCK_FILENAME):
             return holder
     return None
 
@@ -495,6 +524,26 @@ def run_state(run_dir: Path, record: dict | None = _NO_RECORD) -> RunState:
     return RunState.FINISHED if tested else RunState.FAILED
 
 
+def best_confidence(model: Path) -> float | None:
+    """The Confidence threshold where F1 was best, when `model` is a Training run's ONNX export (ADR 0022).
+
+    A run keeps its export in weights/, so its record is two folders up; it must name this file.
+    The newest test that has one wins: a later `jdas test` on a bigger Test reserve (ADR 0023).
+    """
+    model = model.resolve()
+    record = read_record(model.parent.parent) or {}
+    onnx = record.get("onnx")
+    if not isinstance(onnx, str) or Path(onnx).resolve() != model:
+        return None
+    tests = record.get("tests")
+    newest_first = [*reversed(tests if isinstance(tests, list) else []), record.get("metrics")]
+    for test in newest_first:
+        confidence = _finite(test.get("confidence")) if isinstance(test, dict) else None
+        if confidence is not None and 0 < confidence < 1:
+            return confidence
+    return None
+
+
 def read_record(run_dir: Path) -> dict | None:
     """The run's `jdas_train.json`, or None when there is none or it cannot be read."""
     try:
@@ -505,7 +554,7 @@ def read_record(run_dir: Path) -> dict | None:
 
 
 def _busy(runs: Path, holder: Holder) -> JdasError:
-    return JdasError(f"another Training run is running in {runs}: {holder.describe()}; "
+    return JdasError(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
                      "wait for it to finish, or stop it")
 
 
@@ -613,7 +662,7 @@ def _train_test_export(
             return _stopped_during("test", run_dir, record, None, say)
         record["ultralytics_version"] = evaluation.version
         record["metrics"] = {"split": split, "overall": asdict(evaluation.overall),
-                             "labels": [asdict(s) for s in evaluation.labels]}
+                             "labels": [asdict(s) for s in evaluation.labels], "confidence": evaluation.confidence}
         _write_record(run_dir, record)
         say("")
         say(format_evaluation(evaluation, best))
@@ -698,12 +747,20 @@ def _write_record(run_dir: Path, record: dict) -> None:
 def _evaluation(split: str, raw: dict, training_set: YoloFolder) -> Evaluation:
     def scores(d: dict) -> Scores:
         return Scores(d["label"], d.get("images"), d.get("instances"), d["precision"], d["recall"],
-                      d["map50"], d["map50_95"])
+                      d["map50"], d["map50_95"], _finite(d.get("f1")))
 
     overall = scores(raw["overall"])
     if overall.images is None:
         overall = Scores(**{**asdict(overall), "images": training_set.splits[split].image_count})
-    return Evaluation(split, raw.get("version", "?"), overall, [scores(d) for d in raw["labels"]])
+    confidence = _finite(raw.get("confidence"))
+    return Evaluation(split, raw.get("version", "?"), overall, [scores(d) for d in raw["labels"]],
+                      confidence if confidence is not None and 0 < confidence < 1 else None)
+
+
+def _finite(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
@@ -713,21 +770,25 @@ def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
     else:
         title = (f"{weights.name} on the val Split (no test Split; val picked the best epoch, "
                  "so these scores flatter the model):")
-    header = ["Label", "Images", "Boxes", "P", "R", "mAP50", "mAP50-95"]
+    header = ["Label", "Images", "Boxes", "P", "R", "F1", "mAP50", "mAP50-95"]
     rows = [header]
     for s in [evaluation.overall, *evaluation.labels]:
         rows.append([
             s.label,
             "" if s.images is None else str(s.images),
             "" if s.instances is None else str(s.instances),
-            *(f"{v:.3f}" for v in (s.precision, s.recall, s.map50, s.map50_95)),
+            *("" if v is None else f"{v:.3f}" for v in (s.precision, s.recall, s.f1, s.map50, s.map50_95)),
         ])
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = [
         "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths)))
         for row in rows
     ]
-    return "\n".join([title, *lines])
+    notes = []
+    if evaluation.confidence is not None:
+        notes.append(f"P, R and F1 at Confidence threshold {evaluation.confidence:.2f}, where F1 is best; "
+                     "inspect starts there")
+    return "\n".join([title, *lines, *notes])
 
 
 def ask_in_terminal(question: str) -> bool | None:

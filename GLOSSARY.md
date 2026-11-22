@@ -98,6 +98,10 @@ _Avoid_: Section, eval, partition, fold
 The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way.
 _Avoid_: Held out, test set, eval set, holdout
 
+**Test again** (`jdas test`):
+Scoring a Training run's model once more, on the Test reserve as it is now, so it compares with runs trained later. The run's own test, from when it was trained, is kept beside it (ADR 0023).
+_Avoid_: Re-evaluate, retest (as a word in the docs)
+
 **Training run**:
 One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`). It can be deleted from the Dashboard once it is not running, folder and all, leaving no trace (ADR 0020).
 _Avoid_: Experiment, job, training (for the result)

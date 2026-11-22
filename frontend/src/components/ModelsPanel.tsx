@@ -4,8 +4,10 @@ import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
 import { Marked } from "./AnnotationsPanel";
 import { CommandStatus } from "./CommandStatus";
+import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
 import { FolderField } from "./FolderField";
+import { gpuBusy, onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
 
 const STATE_WORDS: Record<RunSummary["state"], string> = {
   running: "running",
@@ -24,6 +26,7 @@ export function ModelsPanel(props: {
   onStarted: () => void;
 }) {
   const runs = [...(props.runs ?? [])].reverse();
+  const busy = gpuBusy(props.runs);
   // Several runs can be open at once, to compare them; until one is opened or closed, the newest is.
   const [opened, setOpened] = useState<ReadonlySet<string> | null>(null);
   const newest = runs[0]?.name;
@@ -50,9 +53,9 @@ export function ModelsPanel(props: {
               <button type="button" className="run-bar" onClick={() => toggle(run.name)} aria-expanded={isOpen}>
                 <span className="chevron" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
                 <span className="run-name">{run.name}</span>
-                <span className={`state-tag state-${run.state}`}>
-                  {run.state === "running" && <span className="pulse" aria-hidden="true" />}
-                  {STATE_WORDS[run.state]}
+                <span className={`state-tag state-${run.testing ? "running" : run.state}`}>
+                  {(run.state === "running" || run.testing) && <span className="pulse" aria-hidden="true" />}
+                  {run.testing ? "testing" : STATE_WORDS[run.state]}
                 </span>
                 <span className="run-note muted">
                   {props.poolLabels && run.labels && run.labels.length < props.poolLabels.length && (
@@ -65,24 +68,32 @@ export function ModelsPanel(props: {
                 </span>
               </button>
               {isOpen && props.config && (
-                <RunBody summary={run} config={props.config} poolLabels={props.poolLabels} onStarted={props.onStarted} />
+                <RunBody summary={run} config={props.config} poolLabels={props.poolLabels} busy={busy} onStarted={props.onStarted} />
               )}
             </li>
           );
         })}
       </ul>
+      {runs.length > 0 && <CompareRuns runs={runs} poolLabels={props.poolLabels} />}
     </>
   );
 }
 
-function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: string[]; onStarted: () => void }) {
+function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: string[]; busy: string | null; onStarted: () => void }) {
   const { summary, config } = props;
   const name = summary.name;
   const load = useCallback(async () => {
     const { data, error, response } = await api.GET("/api/runs/{name}", { params: { path: { name } } });
     return data ? { data } : { problem: problemOf(response, error) };
   }, [name]);
-  const detail = usePoll<RunDetail>(load, summary.state === "running" ? 5 : 60).data;
+  const polled = usePoll<RunDetail>(load, summary.state === "running" || summary.testing ? 5 : 60);
+  const detail = polled.data;
+  const { refresh } = polled;
+  const { onStarted } = props;
+  const tested = useCallback(() => {
+    refresh();
+    onStarted();
+  }, [refresh, onStarted]);
   const planned = typeof detail?.settings?.epochs === "number" ? detail.settings.epochs : null;
   const done = detail?.epochs.length ?? 0;
 
@@ -132,7 +143,8 @@ function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: stri
       )}
 
       {detail && <EpochChart epochs={detail.epochs} planned={planned} />}
-      {detail && summary.scores && <ScoreTable overall={summary.scores} labels={detail.label_scores} split={summary.split} />}
+      {detail && summary.scores && <ScoreTable overall={summary.scores} labels={detail.label_scores} split={summary.split} confidence={summary.confidence} />}
+      {detail && <RunTests detail={detail} busy={props.busy} onEnd={tested} />}
 
       <RunActions summary={summary} config={config} onStarted={props.onStarted} />
       <DeleteRun summary={summary} trainedFromIt={detail?.trained_from_it ?? []} onDeleted={props.onStarted} />
@@ -140,16 +152,74 @@ function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: stri
   );
 }
 
-function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | null }) {
+/** Every test of the run, and a way to test it on the current Test reserve when its newest test is not (ADR 0023). */
+function RunTests(props: { detail: RunDetail; busy: string | null; onEnd: () => void }) {
+  const { detail } = props;
+  const current = onCurrentReserve(detail);
+  const newest = detail.tests.at(-1);
+  if (!newest || detail.state === "running") return null;
+  return (
+    <div className="run-tests">
+      {detail.tests.length > 1 && (
+        <table className="numbers">
+          <caption>Tests, oldest first; the scores above are the newest</caption>
+          <thead>
+            <tr>
+              <th>Tested on</th>
+              <th className="number">mAP50-95</th>
+              <th className="number">F1</th>
+              <th className="number" title="The Confidence threshold where F1 was best">Threshold</th>
+            </tr>
+          </thead>
+          <tbody>
+            {detail.tests.map((test, i) => (
+              <tr key={i}>
+                <td>
+                  {testSetName(test)}
+                  {test.by === "train" && <span className="muted"> · when trained</span>}
+                  {test.test_fingerprint === detail.current_fingerprint && <span className="muted"> · current</span>}
+                </td>
+                <td className="number">{formatScore(test.scores.map50_95)}</td>
+                <td className="number">{formatScore(test.scores.f1)}</td>
+                <td className="number">{test.confidence === null ? "–" : test.confidence.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {!current && detail.current_fingerprint && (
+        <>
+          <p className="hint">
+            {newest.test_fingerprint === detail.current_fingerprint
+              ? "Tested before the Confidence threshold was recorded: testing it again adds the threshold and F1."
+              : "Tested on an older Test reserve: test it again to compare it with runs tested on the current one."}
+          </p>
+          <TestAgain runs={[detail.name]} label="Test on the current Test reserve" disabled={props.busy} onEnd={props.onEnd} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | null; confidence: number | null }) {
   const rows = [props.overall, ...props.labels];
+  const hasF1 = rows.some((row) => row.f1 !== null && row.f1 !== undefined);
   return (
     <table className="numbers">
-      <caption>Scores on the {props.split ?? "test"} Split</caption>
+      <caption>
+        Scores on the {props.split ?? "test"} Split
+        {props.confidence !== null && (
+          <span title="The Confidence threshold where F1 was best. mAP does not depend on a threshold; precision, recall and F1 do. Inspect starts here.">
+            {" "}· precision, recall and F1 at Confidence threshold {props.confidence.toFixed(2)}
+          </span>
+        )}
+      </caption>
       <thead>
         <tr>
           <th>Label</th>
           <th className="number">Precision</th>
           <th className="number">Recall</th>
+          {hasF1 && <th className="number">F1</th>}
           <th className="number">mAP50</th>
           <th className="number">mAP50-95</th>
         </tr>
@@ -160,6 +230,7 @@ function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | 
             <td>{row.label}</td>
             <td className="number">{formatScore(row.precision)}</td>
             <td className="number">{formatScore(row.recall)}</td>
+            {hasF1 && <td className="number">{formatScore(row.f1)}</td>}
             <td className="number">{formatScore(row.map50)}</td>
             <td className="number">{formatScore(row.map50_95)}</td>
           </tr>

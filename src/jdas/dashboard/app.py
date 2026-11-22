@@ -34,6 +34,7 @@ from jdas.dashboard.commands import (
     check_pool_free,
     delete_run,
     inspect_args,
+    test_args,
     stop_run,
     train_args,
     upload_args,
@@ -63,6 +64,7 @@ from jdas.dashboard.models import (
     StopRequest,
     TestReserveConfig,
     TrainConfig,
+    TestRequest,
     TrainRequest,
     Windows,
 )
@@ -123,6 +125,8 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
     pool_cache = _Cache()
     fingerprint_cache = _Cache()
+    fingerprints: dict[str, str | None] = {}  # per Label list, for the Pool version under "version"
+    fingerprints_lock = threading.Lock()
 
     def signed_in(request: Request) -> None:
         if not secrets.compare_digest(request.cookies.get(cookie, ""), token):
@@ -197,8 +201,20 @@ def create_app(
 
     @app.get("/api/runs/{name}", name="getRun", dependencies=[Depends(signed_in)])
     def get_run(name: str) -> RunDetail:
-        """One Training run: its record, its scores per Label, and its epochs so far."""
-        return run_detail(find_run(name))
+        """One Training run: its record, its tests and scores per Label, and its epochs so far."""
+        return run_detail(find_run(name), fingerprint)
+
+    def fingerprint(labels: list[str] | None) -> str | None:
+        """The current Test reserve's fingerprint for `labels`, kept while the Pool is unchanged."""
+        version = pool_version(project)
+        key = repr(labels)
+        with fingerprints_lock:  # requests are answered on several threads
+            if fingerprints.get("version") != version:
+                fingerprints.clear()
+                fingerprints["version"] = version
+            if key not in fingerprints:
+                fingerprints[key] = current_test_fingerprint(Pool.open(project / POOL_DIR), labels)
+            return fingerprints[key]
 
     def find_run(name: str) -> Path:
         for run in run_folders(project):
@@ -314,6 +330,12 @@ def create_app(
         """Start a Training run on the Project's Pool, with -y; its name is in the answer."""
         args, name = train_args(project, request)
         return commands.start("train", args, run=name)
+
+    @app.post("/api/commands/test", name="startTest", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_test(request: TestRequest) -> Command:
+        """Test Training runs again on the current Test reserve (ADR 0023)."""
+        return commands.start("test", test_args(project, [find_run(name) for name in request.runs]))
 
     @app.post("/api/commands/inspect", name="startInspect", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

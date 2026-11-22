@@ -144,6 +144,21 @@ class Scores(BaseModel):
     recall: float
     map50: float
     map50_95: float
+    f1: float | None = Field(None, description="at the run's `confidence`, like precision and recall; "
+                             "null for runs tested before it was recorded")
+
+
+class RunTest(BaseModel):
+    """One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then (ADR 0023)."""
+
+    by: Literal["train", "test"] = Field(description="train: the run's own test; test: a later jdas test")
+    date: str | None = Field(description="when it was tested (ISO 8601)")
+    split: str | None = Field(description="test, or val for a Training set without a test Split")
+    test_fingerprint: str | None = Field(description="the test Split it was measured on (ADR 0008)")
+    images: int | None = Field(description="how many images that test Split had")
+    scores: Scores
+    label_scores: list[Scores]
+    confidence: float | None = Field(description="the Confidence threshold where F1 was best (ADR 0022)")
 
 
 class RunSummary(BaseModel):
@@ -159,10 +174,16 @@ class RunSummary(BaseModel):
         description="stopped after training, before this step was done"
     )
     split: str | None = Field(description="the Split the scores were measured on: test, or val")
-    scores: Scores | None = Field(description="the overall scores; null until tested")
-    test_fingerprint: str | None = Field(
-        description="scores are directly comparable only between runs with the same fingerprint (ADR 0008)"
+    scores: Scores | None = Field(description="the overall scores of the newest test; null until tested")
+    confidence: float | None = Field(
+        description="the Confidence threshold where F1 was best when tested; precision, recall and F1 are measured "
+        "there, and inspect starts there (ADR 0022); null until tested, or for runs tested before it was recorded"
     )
+    test_fingerprint: str | None = Field(
+        description="the test Split of the newest test: scores are directly comparable only between runs with the "
+        "same fingerprint (ADR 0008)"
+    )
+    testing: bool = Field(False, description="jdas test is testing the run now (ADR 0023)")
     onnx: bool = Field(description="whether the model was exported to ONNX")
     labels: list[str] | None = Field(description="the Labels it trains on, by class ID; null when not recorded")
     pid: int | None = Field(description="the train process, while running")
@@ -188,7 +209,15 @@ class RunDetail(RunSummary):
     settings: dict[str, str | int | float | bool | None] | None = Field(
         description="the training settings; only their plain values"
     )
-    label_scores: list[Scores]
+    label_scores: list[Scores] = Field(description="per Label, of the newest test")
+    tests: list[RunTest] = Field(description="every test of the run, oldest first: its own, then each jdas test")
+    current_fingerprint: str | None = Field(
+        description="the fingerprint of the current Test reserve for the run's Labels: when the newest test's "
+        "differs, testing it again (jdas test) makes it comparable with runs tested on the current one"
+    )
+    split_counts: dict[str, int] | None = Field(
+        description="images per Split of the run's Training set (train, val, test); null when it does not say"
+    )
     epochs: list[Epoch] = Field(description="the epochs trained so far, from results.csv")
     trained_from_it: list[str] = Field(
         description="the other Training runs that started from this run's weights; deleting it leaves them "
@@ -220,7 +249,7 @@ class LogEvent(BaseModel):
 
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
-CommandName = Literal["add-to-pool", "annotate", "train", "inspect"]
+CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test"]
 StatusName = Literal["annotated", "negative", "incomplete", "unannotated", "lost"]
 
 
@@ -290,6 +319,12 @@ class InspectRequest(BaseModel):
     folder: str | None = Field(default=None, description="with on=folder: the folder to inspect (an absolute path)")
     status: list[StatusName] = Field(default=[], description="with on=pool: only images with these statuses")
     min_confidence: float | None = None
+
+
+class TestRequest(BaseModel):
+    """`jdas test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023)."""
+
+    runs: list[str] = Field(min_length=1, description="the Training runs' names")
 
 
 class StopRequest(BaseModel):

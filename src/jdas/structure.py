@@ -301,8 +301,17 @@ def current_test_fingerprint(pool: Pool, labels: list[str] | None = None) -> str
     options are, so it needs no Plan of the other Splits.
     """
     chosen = _chosen_labels(pool, [label for label in labels if label in pool.labels] if labels else None)
-    test = [n for n in _usable_images(pool, chosen, []) if pool.is_reserved(n)]
-    return _test_fingerprint(Plan(pool, {"train": [], "val": [], "test": test}, 0, {}, labels=chosen))
+    return _test_fingerprint(Plan(pool, {"train": [], "val": [], "test": test_split(pool, chosen)}, 0, {}, labels=chosen))
+
+
+def test_split(pool: Pool, labels: list[str]) -> list[str]:
+    """The usable images of the Test reserve, for `labels`: a Training set's test Split (ADR 0008)."""
+    return [n for n in _usable_images(pool, labels, []) if pool.is_reserved(n)]
+
+
+def test_fingerprint(plan: Plan) -> str | None:
+    """The fingerprint of `plan`'s test Split; see _test_fingerprint."""
+    return _test_fingerprint(plan)
 
 
 def _test_fingerprint(plan: Plan) -> str | None:

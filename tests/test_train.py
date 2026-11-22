@@ -10,6 +10,7 @@ from jdas.train import (
     FAMILIES,
     SETTINGS,
     StopWithoutTesting,
+    best_confidence,
     pretrained_weights,
     resolve_model,
     sha256_of,
@@ -23,7 +24,8 @@ SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
 class FakeTrainer:
     """Stands in for Ultralytics: writes best.pt and records what it was asked."""
 
-    def __init__(self, gpu=True, interrupt=None, exit_code=0):
+    def __init__(self, gpu=True, interrupt=None, exit_code=0, confidence=0.183):
+        self.confidence = confidence
         self.gpu = gpu
         self.interrupt = interrupt  # None, "before" or "after" the first best.pt, or "term" (SIGTERM) after it
         self.exit_code = exit_code
@@ -62,8 +64,9 @@ class FakeTrainer:
         self.calls.append(("evaluate", weights.name, split, device, rtdetr))
         return {
             "version": "8.4.215",
-            "overall": {"label": "all", "images": None, "instances": 3, **SCORES},
-            "labels": [{"label": "dog", "images": 1, "instances": 3, **SCORES}],
+            "overall": {"label": "all", "images": None, "instances": 3, **SCORES, "f1": 0.75},
+            "labels": [{"label": "dog", "images": 1, "instances": 3, **SCORES, "f1": 0.75}],
+            "confidence": self.confidence,
         }
 
     def export(self, weights, rtdetr, attach):
@@ -186,6 +189,41 @@ def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path, weights_cache):
     assert trainer.calls[0][1] == str(weights_cache / "rtdetr-l.pt")
     assert trainer.calls[0][3].name == "001-rtdetr-l"
     assert trainer.calls[1][4] is True and trainer.calls[2][2] is True
+
+
+def test_the_test_records_f1_and_the_confidence_threshold_where_it_is_best(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    run(["yolo", str(folder), "-y"])
+
+    metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())["metrics"]
+    assert metrics["confidence"] == 0.183
+    assert metrics["overall"]["f1"] == 0.75 and metrics["labels"][0]["f1"] == 0.75
+    err = capsys.readouterr().err
+    assert "F1" in err and "0.750" in err
+    assert "Confidence threshold 0.18, where F1 is best" in err
+
+
+@pytest.mark.parametrize("confidence", [None, 0.0, 1.5, float("nan")])
+def test_a_missing_or_impossible_confidence_threshold_is_recorded_as_none(tmp_path, confidence):
+    folder = training_set(tmp_path / "set")
+
+    run(["yolo", str(folder), "-y"], trainer=FakeTrainer(confidence=confidence))
+
+    metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())["metrics"]
+    assert metrics["confidence"] is None
+
+
+def test_best_confidence_is_read_from_the_record_of_the_run_the_model_belongs_to(tmp_path):
+    folder = training_set(tmp_path / "set")
+    run(["yolo", str(folder), "-y"])
+    onnx = tmp_path / "runs" / "001-yolo26m" / "weights" / "best.onnx"
+
+    assert best_confidence(onnx) == 0.183
+    elsewhere = tmp_path / "copy" / "weights" / "best.onnx"  # a copy: its folder has no record naming it
+    elsewhere.parent.mkdir(parents=True)
+    elsewhere.write_bytes(b"onnx")
+    assert best_confidence(elsewhere) is None
 
 
 def test_rt_detr_trains_with_adamw_at_a_low_learning_rate_and_records_it(tmp_path):
@@ -512,7 +550,7 @@ def test_a_second_run_in_the_same_runs_folder_is_refused_while_one_is_running(tm
 
     assert code == 1
     assert trainer.calls == []
-    assert "another Training run is running in" in capsys.readouterr().err
+    assert "another Training run is training or being tested in" in capsys.readouterr().err
     assert sorted(p.name for p in (tmp_path / "runs").iterdir()) == ["001-yolo26m"]
 
 

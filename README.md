@@ -234,7 +234,9 @@ elsewhere; every label line reads `label x y width height` with a known label nu
 without a label file are trained as Negative samples, with a warning.
 
 **After training**, `best.pt` is scored on the test Split, or on val if there is none (which
-flatters it: val picked the best epoch), and a table shows P, R, mAP50 and mAP50-95 per Label.
+flatters it: val picked the best epoch), and a table shows P, R, F1, mAP50 and mAP50-95 per Label.
+P, R and F1 are measured at the Confidence threshold where F1 is best, which is shown and
+recorded too; mAP does not depend on a threshold (ADR 0022).
 Then `Export best.pt to ONNX? [Y/n]`; `-y` exports without asking, and without a terminal
 nothing is exported. `Ctrl+C` stops training; if an epoch finished, the best model so far can
 still be tested and exported. `kill PID` (SIGTERM) stops it too, keeping `best.pt` but skipping
@@ -253,6 +255,24 @@ command, note, model, Pool, Training set and its seed and test Split fingerprint
 Ultralytics version, scores and ONNX path. It is written before training starts and updated
 after every step, with when the run started (`date`) and ended (`ended`), and why it failed
 (`error`), when it did.
+
+## Test again
+
+```bash
+jdas test ~/projects/cats 003-rtdetr-l 004-yolo26m   # these runs
+jdas test ~/projects/cats --all                      # every run with a best.pt
+```
+
+Scores each run's `best.pt` again on the Project's current Test reserve, for the Labels that run
+trained on (ADR 0023). The Test reserve grows as images are annotated, so runs trained at
+different times were scored on different test Splits; testing them again on the current one
+makes their scores comparable, and gives older runs their F1 and Confidence threshold
+(ADR 0022). A run already tested on this Test reserve is skipped. Each test is added to the
+run's `jdas_train.json` under `tests`, and its Training set and Ultralytics' output are kept in
+`tests/<date>-<fingerprint>/` in the run's folder; the run's own test stays as it was. The
+Dashboard shows a run's newest test, lists the others, and inspect starts at the newest test's
+threshold. It refuses while a run trains or is tested, since both use the GPU, and train
+refuses while a run is tested.
 
 ## Inspect
 
@@ -273,7 +293,8 @@ folder is changed.
 with `jdas_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
 or argparse takes them for statuses.
 
-Drag the slider to set the Confidence threshold (start value `--min-confidence`, default 0.25);
+Drag the slider to set the Confidence threshold (start value `--min-confidence`; by default where
+the run's F1 was best when MODEL is a Training run's export, otherwise 0.25);
 Predictions below it disappear as you drag. Keys: `→`/`←` next/previous image, `+`/`-` move
 the threshold by 0.05, hold `Space` to hide the Predictions, `B` show/hide
 Manual Boxes, `M` mark/unmark the image, `Esc` close.

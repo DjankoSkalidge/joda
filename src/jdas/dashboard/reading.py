@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import os
 from collections.abc import Callable
@@ -29,6 +30,7 @@ from jdas.dashboard.models import (
     ProjectSummary,
     RunDetail,
     RunSummary,
+    RunTest,
     Scores,
     TestReserveSummary,
     TrainNudge,
@@ -38,6 +40,8 @@ from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
+from jdas.retest import testing, tests_of
+from jdas.structure import STRUCTURE_RECORD
 from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
 
 RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch
@@ -132,23 +136,61 @@ def run_summary(run_dir: Path) -> RunSummary:
     return RunSummary(**_summary_fields(run_dir, read_record(run_dir)))
 
 
-def run_detail(run_dir: Path) -> RunDetail:
+def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | None = None) -> RunDetail:
+    """`fingerprint` gives the current Test reserve's fingerprint for a list of Labels."""
     record = read_record(run_dir)
     fields = _summary_fields(run_dir, record)
     record = record or {}
-    metrics = _dict(record.get("metrics"))
-    labels = metrics.get("labels")
+    tests = run_tests(record)
     settings = _dict(record.get("settings"))
+    labels = fields["labels"]
     return RunDetail(
         **fields,
+        tests=tests,
+        current_fingerprint=fingerprint(labels) if fingerprint and labels else None,
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
         ultralytics_version=_str(record.get("ultralytics_version")),
         settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
-        label_scores=[s for s in map(_scores, labels if isinstance(labels, list) else []) if s],
+        label_scores=tests[-1].label_scores if tests else [],
+        split_counts=split_counts(_str(record.get("training_set"))),
         epochs=read_epochs(run_dir / RESULTS_CSV),
         trained_from_it=trained_from(run_dir),
     )
+
+
+def run_tests(record: dict) -> list[RunTest]:
+    """The run's own test, then each `jdas test`, oldest first; one without readable scores is left out."""
+    metrics = _dict(record.get("metrics"))
+    raw = [("train", record.get("ended") or record.get("date"), metrics, record.get("test_fingerprint"))]
+    raw += [("test", t.get("date"), t, t.get("test_fingerprint")) for t in tests_of(record)]
+    tests = []
+    for by, date, test, fingerprint in raw:
+        scores = _scores(test.get("overall"))
+        if scores is None:
+            continue
+        labels = test.get("labels")
+        images = test.get("images", scores.images)
+        tests.append(RunTest(
+            by=by, date=_str(date), split=_str(test.get("split")), test_fingerprint=_str(fingerprint),
+            images=images if isinstance(images, int) and not isinstance(images, bool) else None,
+            scores=scores, label_scores=[s for s in map(_scores, labels if isinstance(labels, list) else []) if s],
+            confidence=_confidence(test.get("confidence")),
+        ))
+    return tests
+
+
+def split_counts(training_set: str | None) -> dict[str, int] | None:
+    """Images per Split, as the Training set's structure record has them; None for a set made elsewhere."""
+    if not training_set:
+        return None
+    try:
+        counts = json.loads((Path(training_set) / STRUCTURE_RECORD).read_text()).get("counts")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(counts, dict):
+        return None
+    return {k: v for k, v in counts.items() if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)}
 
 
 def trained_from(run_dir: Path) -> list[str]:
@@ -205,6 +247,7 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
     record = record or {}
     metrics = _dict(record.get("metrics"))
     stopped_during = record.get("stopped_during")
+    newest = (run_tests(record) or [None])[-1]
     return {
         "name": run_dir.name,
         "state": state.value,
@@ -215,9 +258,11 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "model": _str(record.get("model")),
         "note": _str(record.get("note")),
         "stopped_during": stopped_during if stopped_during in ("test", "export") else None,
-        "split": _str(metrics.get("split")),
-        "scores": _scores(metrics.get("overall")),
-        "test_fingerprint": _str(record.get("test_fingerprint")),
+        "split": newest.split if newest else _str(metrics.get("split")),
+        "scores": newest.scores if newest else None,
+        "confidence": newest.confidence if newest else None,
+        "test_fingerprint": newest.test_fingerprint if newest else _str(record.get("test_fingerprint")),
+        "testing": testing(run_dir) is not None,
         "onnx": bool(_str(record.get("onnx"))),
         "labels": _labels(record.get("labels")),
         "pid": holder.pid if holder else None,
@@ -232,7 +277,17 @@ def _scores(raw: object) -> Scores | None:
     except ValueError:
         return None
     numbers = (scores.precision, scores.recall, scores.map50, scores.map50_95)
-    return scores if all(math.isfinite(n) for n in numbers) else None
+    if not all(math.isfinite(n) for n in numbers):
+        return None
+    if scores.f1 is not None and not math.isfinite(scores.f1):
+        scores = scores.model_copy(update={"f1": None})
+    return scores
+
+
+def _confidence(raw: object) -> float | None:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw) or not 0 < raw < 1:
+        return None
+    return float(raw)
 
 
 def _plain(value: object) -> bool:

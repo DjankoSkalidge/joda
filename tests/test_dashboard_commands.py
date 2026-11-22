@@ -673,3 +673,78 @@ def test_the_folder_dialog_answers_with_the_chosen_folder_or_none(project, comma
     assert chosen.status_code == 200 and chosen.json() == {"path": "/home/someone/photos"}
     assert cancelled.json() == {"path": None}
     assert broken.status_code == 500 and "no display" in broken.json()["detail"]
+
+
+# --- testing runs again (ADR 0023) ----------------------------------------------------------
+
+
+def a_run_with_weights(project, name="001-yolo26m"):
+    run = project / "runs" / name
+    (run / "weights").mkdir(parents=True)
+    (run / "weights" / "best.pt").write_bytes(b"weights")
+    (run / "jdas_train.json").write_text(json.dumps({"family": "yolo", "labels": ["cat", "dog"]}))
+    return run
+
+
+def test_test_starts_jdas_test_on_the_runs_named(project, commands):
+    a_run_with_weights(project, "001-yolo26m")
+    a_run_with_weights(project, "002-yolo26m")
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/test", {"runs": ["002-yolo26m", "001-yolo26m"]}))
+
+    assert args_of(detail) == ["test", "--", str(project), "002-yolo26m", "001-yolo26m"]
+
+
+def test_test_is_refused_while_a_run_trains_or_is_tested_and_for_a_run_without_weights(project, commands):
+    run = a_run_with_weights(project)
+    (project / "runs" / "002-yolo26m").mkdir()
+    c = client(project, commands)
+
+    with hold(project / "runs" / "002-yolo26m" / "jdas_test.lock", "jdas test cats 002-yolo26m", "{holder}"):
+        busy = post(c, "/api/commands/test", {"runs": [run.name]})
+    no_weights = post(c, "/api/commands/test", {"runs": ["002-yolo26m"]})
+
+    assert busy.status_code == 409 and "jdas test cats 002-yolo26m" in busy.json()["detail"]
+    assert no_weights.status_code == 400 and "no weights/best.pt" in no_weights.json()["detail"]
+    assert post(c, "/api/commands/test", {"runs": ["nothing"]}).status_code == 404
+    assert post(c, "/api/commands/test", {"runs": []}).status_code == 422
+
+
+def test_delete_refuses_a_run_being_tested(project, commands):
+    run = a_run_with_weights(project)
+    c = client(project, commands)
+
+    with hold(run / "jdas_test.lock", "jdas test cats 001-yolo26m", "{holder}"):
+        assert c.get("/api/runs").json()[0]["testing"] is True
+        refused = delete(c, run.name)
+
+    assert refused.status_code == 409 and "being tested" in refused.json()["detail"]
+    assert run.is_dir()
+    assert c.get("/api/runs").json()[0]["testing"] is False
+
+
+def test_a_run_shows_its_newest_test_and_lists_every_test(project, commands):
+    run = a_run_with_weights(project)
+    scores = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
+    newer = {**scores, "map50_95": 0.6, "f1": 0.7}
+    (run / "jdas_train.json").write_text(json.dumps({
+        "family": "yolo", "labels": ["cat"], "ended": "2026-11-20T10:00:00", "test_fingerprint": "old",
+        "metrics": {"split": "test", "overall": {"label": "all", "images": 9, "instances": 9, **scores},
+                    "labels": [{"label": "cat", "images": 9, "instances": 9, **scores}]},
+        "tests": [{"date": "2026-11-22T10:00:00", "split": "test", "test_fingerprint": "new", "images": 12,
+                   "overall": {"label": "all", "images": 12, "instances": 12, **newer},
+                   "labels": [{"label": "cat", "images": 12, "instances": 12, **newer}], "confidence": 0.2},
+                  "not a test"],
+    }))
+    c = client(project, commands)
+
+    summary = c.get("/api/runs").json()[0]
+    detail = c.get(f"/api/runs/{run.name}").json()
+
+    assert summary["scores"]["map50_95"] == 0.6 and summary["test_fingerprint"] == "new"
+    assert summary["confidence"] == 0.2
+    assert [(t["by"], t["test_fingerprint"], t["images"]) for t in detail["tests"]] == [
+        ("train", "old", 9), ("test", "new", 12)]
+    assert detail["label_scores"][0]["map50_95"] == 0.6
+    assert detail["current_fingerprint"] is None  # the Pool has no annotated images: no test Split

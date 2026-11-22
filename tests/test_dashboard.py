@@ -190,6 +190,36 @@ def test_a_run_shows_its_scores_per_label_and_its_epochs_so_far(tmp_path):
     assert run["epochs"][0]["values"]["train/box_loss"] == 1.2345
 
 
+def test_a_run_shows_its_f1_and_the_confidence_threshold_it_was_measured_at(tmp_path):
+    folder = project(tmp_path)
+    tested = record()
+    tested["metrics"]["confidence"] = 0.183
+    tested["metrics"]["overall"]["f1"] = 0.75
+    run_folder(folder, "001-yolo26m", tested)
+    run_folder(folder, "002-yolo26m", record())  # tested before either was recorded
+
+    runs = {r["name"]: r for r in client(folder).get("/api/runs").json()}
+
+    assert runs["001-yolo26m"]["confidence"] == 0.183
+    assert runs["001-yolo26m"]["scores"]["f1"] == 0.75
+    assert runs["002-yolo26m"]["confidence"] is None
+    assert runs["002-yolo26m"]["scores"]["f1"] is None
+
+
+def test_a_run_shows_how_many_images_each_split_of_its_training_set_had(tmp_path):
+    folder = project(tmp_path)
+    training_set = tmp_path / "training_set"
+    training_set.mkdir()
+    (training_set / "jdas_structure.json").write_text(json.dumps({"counts": {"train": 80, "val": 20, "test": 12}}))
+    run_folder(folder, "001-yolo26m", record(training_set=str(training_set)))
+    run_folder(folder, "002-yolo26m", record())  # its Training set is gone
+
+    c = client(folder)
+
+    assert c.get("/api/runs/001-yolo26m").json()["split_counts"] == {"train": 80, "val": 20, "test": 12}
+    assert c.get("/api/runs/002-yolo26m").json()["split_counts"] is None
+
+
 def test_an_unknown_run_or_a_path_outside_runs_is_not_found(tmp_path):
     folder = project(tmp_path)
     c = client(folder)
@@ -386,11 +416,11 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     assert set(schema["paths"]) == {
         "/api/session", "/api/project", "/api/runs", "/api/runs/{name}", "/api/config", "/api/commands",
         "/api/commands/{id}", "/api/commands/add-to-pool", "/api/commands/annotate", "/api/commands/train",
-        "/api/commands/inspect", "/api/upload-to-pool", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log", "/api/nudge",
+        "/api/commands/inspect", "/api/commands/test", "/api/upload-to-pool", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log", "/api/nudge",
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
-                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "uploadToPool", "stopRun", "deleteRun", "pickFolder", "getLog", "getNudge"}
+                   "startAddToPool", "startAnnotate", "startTrain", "startInspect", "startTest", "uploadToPool", "stopRun", "deleteRun", "pickFolder", "getLog", "getNudge"}
     assert "ErrorDetail" in schema["components"]["schemas"]
 
 

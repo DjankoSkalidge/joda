@@ -35,7 +35,15 @@ from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import JdasError
 from jdas.project import POOL_DIR, RUNS_DIR
-from jdas.train import FAMILIES, LOCK_FILENAME, next_run_name, read_record, resolve_model, running_in
+from jdas.train import (
+    FAMILIES,
+    LOCK_FILENAME,
+    TEST_LOCK_FILENAME,
+    next_run_name,
+    read_record,
+    resolve_model,
+    running_in,
+)
 from jdas.yolo_folder import check_yolo_folder
 
 JDAS = [sys.executable, "-m", "jdas"]
@@ -289,7 +297,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         raise BadRequest(f"no Model family {request.family!r}; one of: {', '.join(FAMILIES)}")
     runs = project / RUNS_DIR
     if holder := running_in(runs):
-        raise Refused(f"another Training run is running in {runs}: {holder.describe()}; "
+        raise Refused(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
                       "wait for it to finish, or stop it")
     try:
         model = resolve_model(request.model or family.default_model)
@@ -317,6 +325,16 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         "--", str(project),
     ]
     return args, name
+
+
+def test_args(project: Path, run_dirs: list[Path]) -> list[str]:
+    """`jdas test PROJECT RUN ...`; refused at once while anything trains or tests, as the command would."""
+    runs = project / RUNS_DIR
+    if holder := running_in(runs):
+        raise Refused(f"{holder.describe()} is training or testing, and uses the GPU; try again when it has finished")
+    if missing := [r.name for r in run_dirs if not (r / "weights" / "best.pt").is_file()]:
+        raise BadRequest(f"no weights/best.pt to test in {', '.join(missing)}")
+    return ["--", str(project), *dict.fromkeys(r.name for r in run_dirs)]
 
 
 def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[str]:
@@ -395,7 +413,9 @@ def delete_run(run_dir: Path) -> None:
     hidden = run_dir.with_name(f".deleting-{run_dir.name}-{uuid.uuid4().hex[:8]}")
     try:
         with hold(run_dir / LOCK_FILENAME, "jdas serve: delete",
-                  f"Training run {run_dir.name} is running ({{holder}}); stop it first"):
+                  f"Training run {run_dir.name} is running ({{holder}}); stop it first"), \
+                hold(run_dir / TEST_LOCK_FILENAME, "jdas serve: delete",
+                     f"Training run {run_dir.name} is being tested ({{holder}}); wait for it to finish"):
             run_dir.rename(hidden)
     except LockHeld as held:
         raise Refused(str(held)) from None

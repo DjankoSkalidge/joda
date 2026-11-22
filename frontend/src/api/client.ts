@@ -12,6 +12,7 @@ export type ProjectSummary = Schemas["ProjectSummary"];
 export type PoolSummary = Schemas["PoolSummary"];
 export type RunSummary = Schemas["RunSummary"];
 export type RunDetail = Schemas["RunDetail"];
+export type RunTest = Schemas["RunTest"];
 export type Epoch = Schemas["Epoch"];
 export type Scores = Schemas["Scores"];
 export type Config = Schemas["Config"];

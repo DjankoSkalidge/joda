@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,46 @@ def run(argv, mark=(), load_model=None):
 
     code = main(argv, inspect_ui=ui, load_model=load_model or fake_load)
     return code, ui, loaded
+
+
+def a_run_with_confidence(tmp_path, confidence):
+    """An ONNX export in a Training run whose record says where F1 was best."""
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    onnx = run_dir / "weights" / "best.onnx"
+    onnx.parent.mkdir(parents=True)
+    onnx.write_bytes(b"onnx")
+    (run_dir / "jdas_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": {"confidence": confidence}}))
+    return onnx
+
+
+def test_inspect_starts_at_the_threshold_where_the_runs_f1_was_best(tmp_path, capsys):
+    onnx = a_run_with_confidence(tmp_path, 0.183)
+    make_image(tmp_path / "images", "a.jpg")
+
+    _, ui, _ = run(["inspect", str(onnx), str(tmp_path / "images")])
+
+    assert ui.session.threshold == 0.18
+    assert "Confidence threshold 0.18: where F1 was best" in capsys.readouterr().err
+
+
+def test_inspect_keeps_the_best_threshold_within_the_sliders_range(tmp_path):
+    onnx = a_run_with_confidence(tmp_path, 0.02)
+    make_image(tmp_path / "images", "a.jpg")
+
+    _, ui, _ = run(["inspect", str(onnx), str(tmp_path / "images")])
+
+    assert ui.session.threshold == 0.05
+
+
+def test_a_threshold_given_wins_over_the_runs_and_a_model_outside_a_run_starts_at_the_default(tmp_path):
+    onnx = a_run_with_confidence(tmp_path, 0.183)
+    make_image(tmp_path / "images", "a.jpg")
+
+    _, given, _ = run(["inspect", str(onnx), str(tmp_path / "images"), "--min-confidence", "0.4"])
+    _, outside, _ = run(["inspect", "best.onnx", str(tmp_path / "images")])
+
+    assert given.session.threshold == 0.4
+    assert outside.session.threshold == 0.25
 
 
 def test_inspect_opens_the_window_on_every_image_with_the_model(tmp_path):
