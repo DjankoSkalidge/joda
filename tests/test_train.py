@@ -6,7 +6,16 @@ from test_yolo_folder import DATA_YAML, training_set
 
 from jdas.cli import main
 from jdas.pool import Box, JdasError, Pool, TestReserve
-from jdas.train import FAMILIES, SETTINGS, StopWithoutTesting, resolve_model, train_command
+from jdas.train import (
+    FAMILIES,
+    SETTINGS,
+    StopWithoutTesting,
+    pretrained_weights,
+    resolve_model,
+    sha256_of,
+    train_command,
+    weights_cache,
+)
 
 SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
 
@@ -19,11 +28,18 @@ class FakeTrainer:
         self.interrupt = interrupt  # None, "before" or "after" the first best.pt, or "term" (SIGTERM) after it
         self.exit_code = exit_code
         self.calls = []
+        self.downloads = []  # the names downloaded, apart from `calls`
         self.attached = []  # the Attach each step was given
         self.during = None  # called while training, with the run folder
 
     def has_gpu(self):
         return self.gpu
+
+    def download(self, name, folder, attach):
+        """Writes the weights into `folder`, as Ultralytics does from its working folder."""
+        self.downloads.append(name)
+        (folder / name).write_bytes(b"pretrained " + name.encode())
+        return folder / name
 
     def train(self, model, data, run_dir, device, attach):
         self.calls.append(("train", model, data, run_dir, device))
@@ -77,7 +93,7 @@ def actions(trainer):
 # --- a full Training run -----------------------------------------------------------------
 
 
-def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys):
+def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys, weights_cache):
     folder = training_set(tmp_path / "training_set_1")
 
     code, trainer, questions = run(["yolo", str(folder), "-y"])
@@ -85,7 +101,7 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys):
     assert code == 0
     assert questions == []
     run_dir = tmp_path / "runs" / "001-yolo26m"
-    assert trainer.calls[0] == ("train", "yolo26m.pt", folder / "data.yaml", run_dir, "0")
+    assert trainer.calls[0] == ("train", str(weights_cache / "yolo26m.pt"), folder / "data.yaml", run_dir, "0")
     assert trainer.calls[1] == ("evaluate", "best.pt", "test", "0", False)
     assert trainer.calls[2] == ("export", "best.pt", False)
     err = capsys.readouterr().err
@@ -148,7 +164,7 @@ def test_without_a_terminal_nothing_is_exported_and_it_says_how(tmp_path, capsys
 # --- choices ------------------------------------------------------------------------------
 
 
-def test_runs_name_and_model_can_be_chosen(tmp_path):
+def test_runs_name_and_model_can_be_chosen(tmp_path, weights_cache):
     folder = training_set(tmp_path / "set")
 
     _, trainer, _ = run(
@@ -156,17 +172,17 @@ def test_runs_name_and_model_can_be_chosen(tmp_path):
         answers=[False],
     )
 
-    assert trainer.calls[0][1] == "yolo26s.pt"
+    assert trainer.calls[0][1] == str(weights_cache / "yolo26s.pt")
     assert trainer.calls[0][3] == tmp_path / "elsewhere" / "small"
     assert (tmp_path / "elsewhere" / "small" / "jdas_train.json").is_file()
 
 
-def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path):
+def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path, weights_cache):
     folder = training_set(tmp_path / "set")
 
     _, trainer, _ = run(["rt-detr", str(folder), "-y"])
 
-    assert trainer.calls[0][1] == "rtdetr-l.pt"
+    assert trainer.calls[0][1] == str(weights_cache / "rtdetr-l.pt")
     assert trainer.calls[0][3].name == "001-rtdetr-l"
     assert trainer.calls[1][4] is True and trainer.calls[2][2] is True
 
@@ -741,3 +757,89 @@ def test_only_labels_refuses_a_label_outside_the_label_set(tmp_path, capsys):
 
     assert code == 1 and trainer.calls == []
     assert "wolf not in the Label set" in capsys.readouterr().err
+
+
+# --- the Weights cache (ADR 0018) ---------------------------------------------------------------
+
+
+def test_a_model_name_is_downloaded_into_the_weights_cache_once_for_every_project(tmp_path, weights_cache):
+    first, second = training_set(tmp_path / "a" / "set"), training_set(tmp_path / "b" / "set")
+    trainer = FakeTrainer()
+
+    run(["yolo", str(first), "-y"], trainer)
+    run(["yolo", str(second), "-y"], trainer)
+
+    assert trainer.downloads == ["yolo26m.pt"]  # the second Project reuses it
+    assert [c[1] for c in trainer.calls if c[0] == "train"] == [str(weights_cache / "yolo26m.pt")] * 2
+    assert sorted(p.name for p in weights_cache.iterdir()) == ["yolo26m.pt"]  # no download folder left
+    assert not any((tmp_path / d / "runs" / "yolo26m.pt").exists() for d in "ab")
+
+
+def test_the_record_says_which_pretrained_weights_a_run_started_from(tmp_path, weights_cache):
+    folder = training_set(tmp_path / "set")
+
+    run(["yolo", str(folder), "-y"])
+
+    record = record_of(tmp_path)
+    assert record["model"] == "yolo26m.pt"
+    assert record["pretrained"] == str(weights_cache / "yolo26m.pt")
+    assert record["pretrained_sha256"] == sha256_of(weights_cache / "yolo26m.pt")
+
+
+def test_a_model_file_is_used_where_it_is_and_never_downloaded(tmp_path, weights_cache):
+    folder = training_set(tmp_path / "set")
+    weights = tmp_path / "mine.pt"
+    weights.write_bytes(b"my weights")
+
+    _, trainer, _ = run(["yolo", str(folder), "--model", str(weights), "-y"])
+
+    assert trainer.downloads == []
+    assert trainer.calls[0][1] == str(weights)
+    record = json.loads((tmp_path / "runs" / "001-mine" / "jdas_train.json").read_text())
+    assert record["pretrained"] == str(weights) and record["pretrained_sha256"] == sha256_of(weights)
+    assert not weights_cache.exists()
+
+
+class FailingDownload(FakeTrainer):
+    def download(self, name, folder, attach):
+        (folder / "partial").write_bytes(b"half")  # whatever it leaves behind must go
+        raise JdasError("Ultralytics failed (exit code 1); see its output above")
+
+
+def test_a_failed_download_fails_the_run_and_leaves_the_cache_clean(tmp_path, weights_cache, capsys):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["yolo", str(folder), "--model", "yolo99x", "-y"], FailingDownload())
+
+    assert code == 1
+    assert "could not download yolo99x.pt" in capsys.readouterr().err
+    assert not any(c[0] == "train" for c in trainer.calls)
+    assert list(weights_cache.iterdir()) == []
+    record = json.loads((tmp_path / "runs" / "001-yolo99x" / "jdas_train.json").read_text())
+    assert "could not download" in record["error"]
+
+
+def test_weights_ultralytics_finds_elsewhere_are_copied_into_the_cache(tmp_path, weights_cache):
+    elsewhere = tmp_path / "ultralytics_weights_dir" / "yolo26n.pt"
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(b"theirs")
+
+    class FoundElsewhere(FakeTrainer):
+        def download(self, name, folder, attach):
+            return elsewhere
+
+    got = pretrained_weights("yolo26n.pt", FoundElsewhere(), say=lambda m: None)
+
+    assert got == weights_cache / "yolo26n.pt" and got.read_bytes() == b"theirs"
+    assert elsewhere.is_file()  # theirs is left alone
+
+
+def test_the_weights_cache_follows_jdas_cache_then_xdg_cache_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("JDAS_CACHE", str(tmp_path / "j"))
+    assert weights_cache() == tmp_path / "j" / "weights"
+    monkeypatch.delenv("JDAS_CACHE")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "x"))
+    assert weights_cache() == tmp_path / "x" / "jdas" / "weights"
+    monkeypatch.setenv("XDG_CACHE_HOME", "relative")  # not absolute: ignored, as the XDG spec says
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert weights_cache() == tmp_path / "home" / ".cache" / "jdas" / "weights"

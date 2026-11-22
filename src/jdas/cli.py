@@ -182,7 +182,8 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         )
         parser.add_argument(
             "--model", metavar="MODEL",
-            help=f"a model name such as {family.default_model} (downloaded) or a .pt file to "
+            help=f"a model name such as {family.default_model} (downloaded once into the Weights "
+            "cache, ~/.cache/jdas/weights, which every Project shares) or a .pt file to "
             f"continue from (default: {family.default_model})",
         )
         parser.add_argument(

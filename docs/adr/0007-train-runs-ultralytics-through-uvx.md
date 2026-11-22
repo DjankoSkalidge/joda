@@ -15,5 +15,5 @@ The first word after `train` names the model family, not the training tool: `yol
 - `uv` must be on the PATH, and the first run downloads Ultralytics and PyTorch into uv's cache.
 - `@latest` means the Ultralytics version can change between Training runs; each run records the version it used in `jdas_train.json`.
 - The first version always uses the same settings (`epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, GPU when one is found); there are no options to change them.
-- Ultralytics runs with the runs folder as its working folder, so the pretrained weights it downloads land there.
+- Ultralytics runs with the runs folder as its working folder, so the pretrained weights it downloads land there. Superseded by ADR 0018: pretrained weights are kept in one Weights cache per machine.
 - A Training set's `data.yaml` has no `path:` line, so Ultralytics uses the folder holding it and the set survives being moved; `jdas train` refuses a `path:` that points elsewhere.

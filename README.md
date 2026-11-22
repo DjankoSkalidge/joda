@@ -194,8 +194,8 @@ is shown as it runs.
 |---|---|
 | `FAMILY` | `yolo` (default model `yolo26m`) or `rt-detr` (default `rtdetr-l`) |
 | `FOLDER` | The Pool or its Project; or a YOLO Training set made elsewhere (`data.yaml`, `images/`, `labels/`) |
-| `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`); Ultralytics also downloads pretrained weights there |
-| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a `.pt` file to continue from |
+| `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`) |
+| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a `.pt` file to continue from. A model name is downloaded once into the Weights cache, `~/.cache/jdas/weights/` (or `$JDAS_CACHE/weights`), which every Project shares; each run records the file's path and sha256 |
 | `--name NAME` | The Training run's folder (default: numbered on from the highest numbered run, e.g. `008-yolo26m`); an existing one is refused |
 | `--note TEXT` | Why this run is made, e.g. `"fixed loose Boxes"`; kept in `jdas_train.json` |
 | `-y`, `--yes` | Answer yes to every question |

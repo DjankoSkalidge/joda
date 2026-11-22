@@ -106,6 +106,10 @@ _Avoid_: Experiment, job, training (for the result)
 A kind of detection model that `jdas train` can train, such as YOLO or RT-DETR. It decides the default model, the training tool and what a Training set must look like.
 _Avoid_: Architecture, backend, framework
 
+**Weights cache**:
+The folder (`~/.cache/jdas/weights/` by default) where pretrained weights named by a bare model name, such as `yolo26m`, are downloaded once and shared by every Project on the machine. Not part of any Project; deleting it only costs downloading again. See ADR 0018.
+_Avoid_: Model cache, model store, weights folder
+
 **Negative ratio**:
 The fraction of images in each Split that are Negative samples.
 _Avoid_: Negative percentage, background ratio

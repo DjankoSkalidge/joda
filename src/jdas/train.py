@@ -10,12 +10,17 @@ as a JSON file.
 
 While a run trains, tests and exports, it holds a lock on `jdas_train.lock` in its
 folder, which tells anyone looking (the Dashboard) that it is running (ADR 0013).
+
+Pretrained weights named by a bare model name are kept in one Weights cache per
+machine, shared by every Project (ADR 0018).
 """
 
 from __future__ import annotations
 
 import enum
+import hashlib
 import json
+import os
 import re
 import shutil
 import signal
@@ -107,6 +112,10 @@ class Trainer(Protocol):
 
     def has_gpu(self) -> bool: ...
 
+    def download(self, name: str, folder: Path, attach: Attach = Attach()) -> Path:
+        """Download the pretrained weights `name` into `folder`; returns where they ended up."""
+        ...
+
     def train(self, model: str, data: Path, run_dir: Path, device: str, attach: Attach = Attach()) -> int:
         """Train; returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
         ...
@@ -117,14 +126,67 @@ class Trainer(Protocol):
     def export(self, weights: Path, rtdetr: bool, attach: Attach = Attach()) -> dict: ...
 
 
+def weights_cache() -> Path:
+    """The Weights cache: pretrained weights by name, shared by every Project on this machine (ADR 0018).
+
+    `$JDAS_CACHE/weights`, else `$XDG_CACHE_HOME/jdas/weights`, else `~/.cache/jdas/weights`.
+    """
+    root = os.environ.get("JDAS_CACHE")
+    if not root:
+        xdg = os.environ.get("XDG_CACHE_HOME")
+        base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache"
+        root = base / "jdas"
+    return Path(root).expanduser() / "weights"
+
+
 def resolve_model(model: str) -> str:
-    """An existing file becomes an absolute path; a bare name gets `.pt` added (Ultralytics downloads it)."""
+    """An existing file becomes an absolute path; a bare name gets `.pt` added (see `pretrained_weights`)."""
     path = Path(model).expanduser()
     if path.is_file():
         return str(path.resolve())
     if path.parent != Path(".") or model.startswith("~"):
         raise JdasError(f"no model file at {model}")
     return model if model.endswith(".pt") else f"{model}.pt"
+
+
+def pretrained_weights(model: str, trainer: Trainer, say: Callable[[str], None], attach: Attach = Attach()) -> Path:
+    """The weights file a run starts from: `model` itself when it is a file, else from the Weights cache.
+
+    A name not in the cache yet is downloaded into a temporary folder inside it and
+    then renamed into place, so the cache never holds a half-downloaded file, and two
+    runs downloading the same name at once both end with a whole one.
+    """
+    if Path(model).is_absolute():
+        return Path(model)
+    cache = weights_cache()
+    cached = cache / model
+    if cached.is_file():
+        say(f"Using {model} from the Weights cache, {cache}")
+        return cached
+    cache.mkdir(parents=True, exist_ok=True)
+    say(f"Downloading {model} into the Weights cache, {cache} ...")
+    failed = f"could not download {model}; is it a model name Ultralytics knows? (see the output above)"
+    with tempfile.TemporaryDirectory(dir=cache, prefix=".download-") as tmp:
+        try:
+            got = trainer.download(model, Path(tmp), attach=attach)
+        except JdasError as e:
+            raise JdasError(failed) from e
+        except KeyboardInterrupt:
+            raise JdasError(f"stopped while downloading {model}; there is no model") from None
+        if not got.is_file():
+            raise JdasError(failed)
+        if got.parent != Path(tmp):  # Ultralytics found it elsewhere (its own weights_dir): copy it in
+            got = Path(shutil.copy2(got, Path(tmp) / model))
+        os.replace(got, cached)
+    return cached
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def train_command(model: str, data: Path, run_dir: Path, device: str) -> list[str]:
@@ -135,14 +197,19 @@ def train_command(model: str, data: Path, run_dir: Path, device: str) -> list[st
     ]
 
 
-# Runs inside the Ultralytics environment: test or export, then write the result as JSON.
+# Runs inside the Ultralytics environment: download, test or export, then write the result as JSON.
 _SNIPPET = r'''
 import json, sys
+from pathlib import Path
 args = json.loads(sys.argv[1])
 import ultralytics
 from ultralytics import RTDETR, YOLO
-model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
-if args["action"] == "evaluate":
+if args["action"] == "download":
+    from ultralytics.utils.downloads import attempt_download_asset
+    result = {"version": ultralytics.__version__,
+              "path": str(Path(attempt_download_asset(args["name"])).resolve())}
+elif args["action"] == "evaluate":
+    model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
     r = model.val(data=args["data"], split=args["split"], imgsz=args["imgsz"], device=args["device"],
                   project=args["project"], name=args["name"], exist_ok=True)
     nt, ni = r.nt_per_class, r.nt_per_image
@@ -158,6 +225,7 @@ if args["action"] == "evaluate":
                      None if nt is None else int(nt.sum()))
     result = {"version": ultralytics.__version__, "overall": overall, "labels": labels}
 else:
+    model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
     result = {"version": ultralytics.__version__,
               "onnx": str(model.export(format="onnx", imgsz=args["imgsz"]))}
 with open(args["out"], "w") as f:
@@ -177,9 +245,18 @@ class Ultralytics:
             return False
         return listed.returncode == 0 and "GPU 0" in listed.stdout
 
+    def download(self, name: str, folder: Path, attach: Attach = Attach()) -> Path:
+        # Ultralytics downloads a bare name into its working folder.
+        return Path(self._snippet({"action": "download", "name": name}, cwd=folder, attach=attach)["path"])
+
     def train(self, model: str, data: Path, run_dir: Path, device: str, attach: Attach = Attach()) -> int:
-        # Run from the runs folder, so the downloaded pretrained weights land there.
-        return _run(train_command(model, data, run_dir, device), cwd=run_dir.parent, attach=attach)
+        # Every path is absolute; the working folder only decides where Ultralytics puts what it
+        # downloads by itself (the small model of its AMP check). A folder of the Weights cache, so
+        # that is kept once per machine, but not the cache itself: a download stopped halfway
+        # must never pass for a cached model (ADR 0018).
+        workdir = weights_cache() / ".ultralytics"
+        workdir.mkdir(parents=True, exist_ok=True)
+        return _run(train_command(model, data, run_dir, device), cwd=workdir, attach=attach)
 
     def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
                  attach: Attach = Attach()) -> dict:
@@ -471,12 +548,17 @@ def _train_test_export(
     try:
         if stop.requested:
             raise JdasError("stopped before training started; there is no model")
+        weights = pretrained_weights(model, trainer, say, attach)
+        record["pretrained"], record["pretrained_sha256"] = str(weights), sha256_of(weights)
+        _write_record(run_dir, record)
+        if stop.requested:
+            raise JdasError("stopped before training started; there is no model")
         say(f"Training {Path(model).name} on {training_set.root} ({counts} images) "
             f"on the {'GPU' if device == '0' else 'CPU'}, into {run_dir}")
 
         interrupted = skip_testing = False
         try:
-            code = trainer.train(model, training_set.data_yaml, run_dir, device, attach=attach)
+            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, attach=attach)
         except KeyboardInterrupt as stopped:
             interrupted, code = True, None
             skip_testing = isinstance(stopped, StopWithoutTesting)
@@ -576,7 +658,9 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note)
         "note": note,  # why the run was made; no other file knows
         "family": family.name,
         "trainer": "ultralytics",
-        "model": model,
+        "model": model,  # as asked for: a name such as yolo26m.pt, or a file
+        "pretrained": None,  # the weights file it started from (for a name, in the Weights cache)
+        "pretrained_sha256": None,  # which weights those were: a name can be re-released (ADR 0018)
         "pool": pool,
         "training_set": str(training_set.root),
         "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
