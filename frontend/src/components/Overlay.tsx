@@ -1,12 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
-export type Side = "left" | "bottom" | "right";
+export type Side = "left" | "bottom" | "right" | "top";
 
 const EXPAND_ARROW: Record<Side, [string, string]> = {
   // [pull out, push back]
   left: ["›", "‹"],
   right: ["‹", "›"],
   bottom: ["▴", "▾"],
+  top: ["▾", "▴"],
 };
 
 /**

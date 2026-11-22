@@ -10,6 +10,7 @@ import { ModelsPanel } from "./components/ModelsPanel";
 import { Overlay, type Side } from "./components/Overlay";
 import { PoolPanel } from "./components/PoolPanel";
 import { Stage, type Circle } from "./components/Stage";
+import { Terminology } from "./components/Terminology";
 import { TrainDialog } from "./components/TrainDialog";
 import { usePoll } from "./usePoll";
 
@@ -58,6 +59,7 @@ export function App() {
   const [open, setOpen] = useState<Circle | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [training, setTraining] = useState(false);
+  const [terms, setTerms] = useState(false);
   const [annotateId, setAnnotateId] = useState<string | null>(null);
   const [annotateProblem, setAnnotateProblem] = useState<string | null>(null);
 
@@ -75,8 +77,10 @@ export function App() {
   }, [refreshProject, refreshRuns, refreshCommands, refreshLog, refreshNudge]);
 
   const close = useCallback(() => setOpen(null), []);
+  const closeTerms = useCallback(() => setTerms(false), []);
   const openCircle = (circle: Circle) => {
     setExpanded(false);
+    setTerms(false);
     setOpen(circle);
   };
 
@@ -96,7 +100,7 @@ export function App() {
 
   return (
     <>
-      <div className={`page ${open || training ? "is-behind" : ""}`}>
+      <div className={`page ${open || training || terms ? "is-behind" : ""}`}>
         <header className="top">
           <h1>{project.data ? project.data.name : "jdas"}</h1>
           <LabelCloud pool={pool} />
@@ -163,6 +167,21 @@ export function App() {
           )}
         </Overlay>
       ))}
+
+      <button
+        type="button"
+        className="terms-handle"
+        onClick={() => {
+          setExpanded(false);
+          setTerms(true);
+        }}
+        title="What the training words and scores mean"
+      >
+        Terminology
+      </button>
+      <Overlay side="top" open={terms} expanded={expanded} title="Terminology" onClose={closeTerms} onExpand={setExpanded}>
+        <Terminology />
+      </Overlay>
 
       <TrainDialog
         open={training}
