@@ -152,6 +152,9 @@ export function TrainDialog(props: {
           </div>
           <p className="hint">
             Every run trains with {Object.entries(settings).map(([key, value]) => `${key} ${typeof value === "number" && value < 1 && key === "batch" ? formatPercent(value) + " of GPU memory" : value}`).join(", ")}.
+            {chosen && Object.keys(chosen.settings).length > 0 && (
+              <> {chosen.title} also trains with {Object.entries(chosen.settings).map(([key, value]) => `${key} ${value}`).join(", ")}.</>
+            )}
           </p>
         </details>
         {problem && <p className="hint is-problem" role="alert">{problem}</p>}

@@ -41,8 +41,9 @@ class FakeTrainer:
         (folder / name).write_bytes(b"pretrained " + name.encode())
         return folder / name
 
-    def train(self, model, data, run_dir, device, attach):
+    def train(self, model, data, run_dir, device, settings, attach):
         self.calls.append(("train", model, data, run_dir, device))
+        self.settings = settings
         self.attached.append(attach)
         if self.during:
             self.during(run_dir)
@@ -187,6 +188,25 @@ def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path, weights_cache):
     assert trainer.calls[1][4] is True and trainer.calls[2][2] is True
 
 
+def test_rt_detr_trains_with_adamw_at_a_low_learning_rate_and_records_it(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, _ = run(["rt-detr", str(folder), "-y"])
+
+    assert trainer.settings == {**SETTINGS, "optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0}
+    record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "jdas_train.json").read_text())
+    assert record["settings"] == {**SETTINGS, "optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0,
+                                 "device": "0"}
+
+
+def test_yolo_trains_with_only_the_shared_settings(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, _ = run(["yolo", str(folder), "-y"])
+
+    assert trainer.settings == SETTINGS
+
+
 def test_an_existing_run_folder_is_refused_before_training(tmp_path, capsys):
     folder = training_set(tmp_path / "set")
     (tmp_path / "runs" / "first").mkdir(parents=True)
@@ -294,13 +314,15 @@ def test_model_names_get_pt_and_files_become_absolute(tmp_path):
 
 
 def test_the_train_command_runs_ultralytics_through_uvx_with_the_settings(tmp_path):
-    command = train_command("yolo26m.pt", tmp_path / "data.yaml", tmp_path / "runs" / "r1", "0")
+    command = train_command("rtdetr-l.pt", tmp_path / "data.yaml", tmp_path / "runs" / "r1", "0",
+                            FAMILIES["rt-detr"].settings)
 
     assert command[:3] == ["uvx", "--from", "ultralytics@latest"]
     assert command[command.index("yolo"):][:3] == ["yolo", "detect", "train"]
     assert "batch=0.85" in command and "cache=ram" in command and "patience=30" in command
     assert f"project={tmp_path / 'runs'}" in command and "name=r1" in command
     assert "device=0" in command
+    assert "optimizer=AdamW" in command and "lr0=0.0001" in command and "warmup_bias_lr=0.0" in command
 
 
 def test_every_family_has_a_default_model():

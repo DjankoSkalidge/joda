@@ -325,6 +325,8 @@ class FamilyConfig(BaseModel):
     name: str
     title: str
     default_model: str
+    settings: dict[str, str | int | float | bool] = Field(
+        description="what this family trains with on top of the settings every run trains with")
 
 
 class TrainConfig(BaseModel):

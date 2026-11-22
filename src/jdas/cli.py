@@ -134,7 +134,7 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
-    from jdas.train import FAMILIES, SETTINGS
+    from jdas.train import FAMILIES
 
     train = sub.add_parser(
         "train",
@@ -144,8 +144,8 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         "export it to ONNX.",
     )
     families = train.add_subparsers(dest="family", required=True, metavar="FAMILY")
-    settings = " ".join(f"{key}={value}" for key, value in SETTINGS.items())
     for family in FAMILIES.values():
+        settings = " ".join(f"{key}={value}" for key, value in family.settings.items())
         parser = families.add_parser(
             family.name,
             help=f"train a model of the {family.title} family (default {family.default_model})",

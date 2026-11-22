@@ -132,7 +132,9 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
     assert config["add_to_pool"]["default_types"] == "both"
     assert config["add_to_pool"]["share_types"] == ["equal", "square", "random"]
     assert config["train"]["families"] == [
-        {"name": f.name, "title": f.title, "default_model": f.default_model} for f in FAMILIES.values()]
+        {"name": f.name, "title": f.title, "default_model": f.default_model, "settings": dict(f.own_settings)}
+        for f in FAMILIES.values()]
+    assert config["train"]["families"][1]["settings"] == {"optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0}
     assert config["train"]["val"] == DEFAULT_VAL
     assert config["train"]["negatives"] == DEFAULT_NEGATIVE_RATIO
     assert config["train"]["settings"] == SETTINGS

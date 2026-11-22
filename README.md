@@ -225,6 +225,8 @@ score the old model on the current test Split first.
 
 The settings are fixed: `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
 `nvidia-smi` finds one (otherwise a warning, and the CPU). See training101.md for what they do.
+RT-DETR also trains with `optimizer=AdamW lr0=0.0001 warmup_bias_lr=0.0`, since Ultralytics'
+automatic choice is too high for it (ADR 0021).
 
 **Checked before training:** `data.yaml` exists, has `names` numbered from 0, lists `train:` and
 `val:` folders with images, lists `test:` if `images/test` exists, and has no `path:` pointing

@@ -235,7 +235,8 @@ def create_app(
                 running_low=POOL_RUNNING_LOW,
             ),
             train=TrainConfig(
-                families=[FamilyConfig(name=f.name, title=f.title, default_model=f.default_model)
+                families=[FamilyConfig(name=f.name, title=f.title, default_model=f.default_model,
+                                       settings=dict(f.own_settings))
                           for f in FAMILIES.values()],
                 val=DEFAULT_VAL, negatives=DEFAULT_NEGATIVE_RATIO, settings=SETTINGS,
             ),

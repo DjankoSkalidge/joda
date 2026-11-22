@@ -540,6 +540,27 @@
             "title": "Name",
             "type": "string"
           },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "what this family trains with on top of the settings every run trains with",
+            "title": "Settings",
+            "type": "object"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -548,7 +569,8 @@
         "required": [
           "name",
           "title",
-          "default_model"
+          "default_model",
+          "settings"
         ],
         "title": "FamilyConfig",
         "type": "object"

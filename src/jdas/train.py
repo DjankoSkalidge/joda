@@ -48,7 +48,7 @@ LOG_FILENAME = "jdas_train.log"  # the run's output, when it has no terminal
 TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folder
 _NUMBERED = re.compile(r"^(\d+)-")
 
-# The first version always trains with these (see training101.md for why).
+# Every family trains with these (see training101.md for why), plus its own (ADR 0021).
 SETTINGS = {"epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram"}
 
 # One cached environment for every step. The export needs onnx and onnxslim, and
@@ -66,11 +66,21 @@ class Family:
     title: str
     default_model: str
     rtdetr: bool  # Ultralytics loads RT-DETR weights with its own class
+    own_settings: tuple[tuple[str, object], ...] = ()  # on top of SETTINGS, and before them in a clash
+
+    @property
+    def settings(self) -> dict:
+        """Everything this family trains with."""
+        return {**SETTINGS, **dict(self.own_settings)}
 
 
 FAMILIES = {
     "yolo": Family("yolo", "YOLO", "yolo26m", rtdetr=False),
-    "rt-detr": Family("rt-detr", "RT-DETR", "rtdetr-l", rtdetr=True),
+    # A transformer: Ultralytics' optimizer=auto picks AdamW at about 20x the learning rate the
+    # RT-DETR paper trains with, and training can blow up to NaN part-way through (ADR 0021).
+    # Naming the optimizer loses what auto also sets: warmup_bias_lr=0, or the biases warm up at 0.1.
+    "rt-detr": Family("rt-detr", "RT-DETR", "rtdetr-l", rtdetr=True,
+                      own_settings=(("optimizer", "AdamW"), ("lr0", 0.0001), ("warmup_bias_lr", 0.0))),
 }
 
 
@@ -116,8 +126,9 @@ class Trainer(Protocol):
         """Download the pretrained weights `name` into `folder`; returns where they ended up."""
         ...
 
-    def train(self, model: str, data: Path, run_dir: Path, device: str, attach: Attach = Attach()) -> int:
-        """Train; returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
+    def train(self, model: str, data: Path, run_dir: Path, device: str, settings: dict,
+              attach: Attach = Attach()) -> int:
+        """Train with `settings` (a family's settings); returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
         ...
 
     def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
@@ -189,10 +200,10 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def train_command(model: str, data: Path, run_dir: Path, device: str) -> list[str]:
-    settings = [f"{key}={value}" for key, value in SETTINGS.items()]
+def train_command(model: str, data: Path, run_dir: Path, device: str, settings: dict) -> list[str]:
+    arguments = [f"{key}={value}" for key, value in settings.items()]
     return [
-        *ULTRALYTICS, "yolo", "detect", "train", f"model={model}", f"data={data}", *settings,
+        *ULTRALYTICS, "yolo", "detect", "train", f"model={model}", f"data={data}", *arguments,
         f"device={device}", f"project={run_dir.parent}", f"name={run_dir.name}", "exist_ok=True",
     ]
 
@@ -249,14 +260,15 @@ class Ultralytics:
         # Ultralytics downloads a bare name into its working folder.
         return Path(self._snippet({"action": "download", "name": name}, cwd=folder, attach=attach)["path"])
 
-    def train(self, model: str, data: Path, run_dir: Path, device: str, attach: Attach = Attach()) -> int:
+    def train(self, model: str, data: Path, run_dir: Path, device: str, settings: dict,
+              attach: Attach = Attach()) -> int:
         # Every path is absolute; the working folder only decides where Ultralytics puts what it
         # downloads by itself (the small model of its AMP check). A folder of the Weights cache, so
         # that is kept once per machine, but not the cache itself: a download stopped halfway
         # must never pass for a cached model (ADR 0018).
         workdir = weights_cache() / ".ultralytics"
         workdir.mkdir(parents=True, exist_ok=True)
-        return _run(train_command(model, data, run_dir, device), cwd=workdir, attach=attach)
+        return _run(train_command(model, data, run_dir, device, settings), cwd=workdir, attach=attach)
 
     def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
                  attach: Attach = Attach()) -> dict:
@@ -558,7 +570,8 @@ def _train_test_export(
 
         interrupted = skip_testing = False
         try:
-            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, attach=attach)
+            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, family.settings,
+                                 attach=attach)
         except KeyboardInterrupt as stopped:
             interrupted, code = True, None
             skip_testing = isinstance(stopped, StopWithoutTesting)
@@ -666,7 +679,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note)
         "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
-        "settings": {**SETTINGS, "device": device},
+        "settings": {**family.settings, "device": device},
         "interrupted": False,  # stopped while training
         "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
         "ultralytics_version": None,
