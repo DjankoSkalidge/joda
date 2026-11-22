@@ -38,36 +38,39 @@ export function EpochChart({ epochs, planned }: { epochs: Epoch[]; planned: numb
       </figcaption>
       <div className="chart-box">
         <span className="axis-y">{formatScore(top)}</span>
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          preserveAspectRatio="none"
-          onPointerMove={onMove}
-          onPointerLeave={() => setHover(null)}
-          role="img"
-          aria-label={`mAP50-95 over ${points.length} epochs; best ${formatScore(best.map50_95)} at epoch ${best.epoch}`}
-        >
-          <line className="grid" x1={0} x2={W} y1={H - PAD} y2={H - PAD} />
-          <line className="grid" x1={0} x2={W} y1={y(top)} y2={y(top)} />
-          <path className="series" d={path} vectorEffect="non-scaling-stroke" />
+        <div className="plot">
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            onPointerMove={onMove}
+            onPointerLeave={() => setHover(null)}
+            role="img"
+            aria-label={`mAP50-95 over ${points.length} epochs; best ${formatScore(best.map50_95)} at epoch ${best.epoch}`}
+          >
+            <line className="grid" x1={0} x2={W} y1={H - PAD} y2={H - PAD} />
+            <line className="grid" x1={0} x2={W} y1={y(top)} y2={y(top)} />
+            <path className="series" d={path} vectorEffect="non-scaling-stroke" />
+            {shown && (
+              <line className="crosshair" x1={x(shown.epoch)} x2={x(shown.epoch)} y1={0} y2={H} vectorEffect="non-scaling-stroke" />
+            )}
+          </svg>
+          {/* Placed in percentages of the plot itself, so they sit exactly on the stretched SVG. */}
           {shown && (
-            <line className="crosshair" x1={x(shown.epoch)} x2={x(shown.epoch)} y1={0} y2={H} vectorEffect="non-scaling-stroke" />
+            <span className="chart-dot" style={{ left: `${(x(shown.epoch) / W) * 100}%`, top: `${(y(shown.map50_95 ?? 0) / H) * 100}%` }} />
           )}
-        </svg>
-        {shown && (
-          <>
-            <span
-              className="chart-dot"
-              style={{ left: `${(x(shown.epoch) / W) * 100}%`, top: `${(y(shown.map50_95 ?? 0) / H) * 100}%` }}
-            />
-            <span className="chart-tip" style={{ left: `${(x(shown.epoch) / W) * 100}%` }}>
+        </div>
+        <div className="axis-x">
+          {shown ? (
+            <span className="chart-tip" style={{ left: `clamp(3.5rem, ${(x(shown.epoch) / W) * 100}%, calc(100% - 3.5rem))` }}>
               epoch {shown.epoch}: {formatScore(shown.map50_95)}
             </span>
-          </>
-        )}
-        <span className="axis-x">
-          <span>epoch {firstEpoch}</span>
-          <span>{lastEpoch}</span>
-        </span>
+          ) : (
+            <>
+              <span>epoch {firstEpoch}</span>
+              <span>{lastEpoch}</span>
+            </>
+          )}
+        </div>
       </div>
     </figure>
   );
