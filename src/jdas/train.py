@@ -53,6 +53,51 @@ _NUMBERED = re.compile(r"^(\d+)-")
 # Every family trains with these (see training101.md for why), plus its own (ADR 0021).
 SETTINGS = {"epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram"}
 
+# The settings one run may change, with --epochs and the like (ADR 0024).
+OPTIONS = ("epochs", "patience", "imgsz", "batch")
+IMGSZ_STEP = 32  # the largest stride of every YOLO and RT-DETR model; Ultralytics rounds other sizes
+
+
+def check_option(key: str, value: object) -> int | float:
+    """`value` as `key` trains with it, or ValueError saying why it cannot be.
+
+    epochs and patience: 1 or more. imgsz: a multiple of 32, at least 32. batch: a whole number
+    of images, or a share of the GPU's memory between 0 and 1 (Ultralytics' AutoBatch).
+    """
+    if key not in OPTIONS:
+        raise ValueError(f"{key} is not a setting a run can change; one of: {', '.join(OPTIONS)}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{key} must be a number, not {value!r}")
+    if key == "batch":
+        if 0 < value < 1:
+            return float(value)
+        if value >= 1 and float(value).is_integer():
+            return int(value)
+        raise ValueError(f"batch must be a whole number of images, or a share of GPU memory between 0 and 1, not {value:g}")
+    if not float(value).is_integer():
+        raise ValueError(f"{key} must be a whole number, not {value:g}")
+    number = int(value)
+    if key == "imgsz" and (number < IMGSZ_STEP or number % IMGSZ_STEP):
+        raise ValueError(f"imgsz must be a multiple of {IMGSZ_STEP}, at least {IMGSZ_STEP}, not {number}")
+    if number < 1:
+        raise ValueError(f"{key} must be 1 or more, not {number}")
+    return number
+
+
+def run_settings(family: Family, options: dict[str, object] | None = None) -> dict:
+    """What a run of `family` trains with: the family's settings, with the given `options` over them."""
+    chosen = {key: check_option(key, value) for key, value in (options or {}).items() if value is not None}
+    return {**family.settings, **chosen}
+
+
+def imgsz_of(record: dict | None) -> int:
+    """The image size a run trained at, so it is tested and exported at that size too; 640 for old records."""
+    settings = (record or {}).get("settings")
+    try:
+        return int(check_option("imgsz", settings["imgsz"]))  # type: ignore[index]
+    except (TypeError, KeyError, ValueError):
+        return int(SETTINGS["imgsz"])
+
 # One cached environment for every step. The export needs onnx and onnxslim, and
 # checks its result with onnxruntime (which it would otherwise install itself, slowly).
 ULTRALYTICS = [
@@ -138,9 +183,13 @@ class Trainer(Protocol):
         ...
 
     def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
-                 attach: Attach = Attach()) -> dict: ...
+                 imgsz: int, attach: Attach = Attach()) -> dict:
+        """Test `weights` on `split` at `imgsz`, the size it trained at."""
+        ...
 
-    def export(self, weights: Path, rtdetr: bool, attach: Attach = Attach()) -> dict: ...
+    def export(self, weights: Path, rtdetr: bool, imgsz: int, attach: Attach = Attach()) -> dict:
+        """Export `weights` to ONNX with an input of `imgsz` × `imgsz`."""
+        ...
 
 
 def weights_cache() -> Path:
@@ -295,16 +344,16 @@ class Ultralytics:
         return _run(train_command(model, data, run_dir, device, settings), cwd=workdir, attach=attach)
 
     def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
-                 attach: Attach = Attach()) -> dict:
+                 imgsz: int, attach: Attach = Attach()) -> dict:
         return self._snippet({
             "action": "evaluate", "weights": str(weights), "data": str(data), "split": split,
-            "imgsz": SETTINGS["imgsz"], "device": device, "project": str(run_dir), "name": split,
+            "imgsz": imgsz, "device": device, "project": str(run_dir), "name": split,
             "rtdetr": rtdetr,
         }, cwd=run_dir, attach=attach)
 
-    def export(self, weights: Path, rtdetr: bool, attach: Attach = Attach()) -> dict:
+    def export(self, weights: Path, rtdetr: bool, imgsz: int, attach: Attach = Attach()) -> dict:
         return self._snippet(
-            {"action": "export", "weights": str(weights), "imgsz": SETTINGS["imgsz"], "rtdetr": rtdetr},
+            {"action": "export", "weights": str(weights), "imgsz": imgsz, "rtdetr": rtdetr},
             cwd=weights.parent, attach=attach,
         )
 
@@ -401,6 +450,7 @@ def run_training(
     plan: Plan | None = None,
     note: str | None = None,
     log: bool = False,
+    options: dict[str, object] | None = None,
 ) -> Outcome:
     """Train, test and (when wanted) export; returns what happened.
 
@@ -408,10 +458,15 @@ def run_training(
     Training set is written into its folder first. `ask` puts a yes/no question
     to the user and returns None when nobody can answer. With `log`, everything
     the run prints, Ultralytics' output included, goes to its `jdas_train.log` too.
+    `options` change some of the family's settings for this run (OPTIONS; ADR 0024).
 
     Only one run trains at a time in a runs folder; the run holds its lock for as
     long as it trains, tests and exports (ADR 0013).
     """
+    try:
+        settings = run_settings(family, options)
+    except ValueError as e:
+        raise JdasError(str(e)) from None
     training_set = None if plan else check_yolo_folder(folder)
     model = resolve_model(model or family.default_model)
     runs = (runs or default_runs(folder)).expanduser().resolve()
@@ -438,7 +493,7 @@ def run_training(
                 with _output(run_dir if log else None, command_line, say) as (say, output):
                     return _train_test_export(
                         family, plan, training_set, model, run_dir, yes, ask, trainer, command_line, say, note,
-                        Attach(output, (lock,)), stop,
+                        Attach(output, (lock,)), stop, settings,
                     )
     except LockHeld as refused:  # cannot happen in a new folder, but leave nothing behind if it does
         run_dir.rmdir()
@@ -592,6 +647,7 @@ def _train_test_export(
     note: str | None,
     attach: Attach,
     stop: _StopRequest,
+    settings: dict,
 ) -> Outcome:
     if plan:
         write_yolo(plan, run_dir / TRAINING_SET_NAME)
@@ -604,7 +660,7 @@ def _train_test_export(
         say("jdas: warning: no NVIDIA GPU found; training on the CPU, which can take many hours")
     counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
     # Written now, so a run in progress shows what it is; updated after every step (ADR 0013).
-    record = _record(family, model, training_set, device, command_line, note)
+    record = _record(family, model, training_set, device, command_line, note, settings)
     _write_record(run_dir, record)
     try:
         if stop.requested:
@@ -619,7 +675,7 @@ def _train_test_export(
 
         interrupted = skip_testing = False
         try:
-            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, family.settings,
+            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, settings,
                                  attach=attach)
         except KeyboardInterrupt as stopped:
             interrupted, code = True, None
@@ -655,7 +711,8 @@ def _train_test_export(
         try:
             evaluation = _evaluation(
                 split,
-                trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr, attach=attach),
+                trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr,
+                                 settings["imgsz"], attach=attach),
                 training_set,
             )
         except KeyboardInterrupt:  # Ctrl+C or SIGTERM while testing
@@ -673,7 +730,7 @@ def _train_test_export(
         answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
         if answer:
             try:
-                onnx = Path(trainer.export(best, family.rtdetr, attach=attach)["onnx"])
+                onnx = Path(trainer.export(best, family.rtdetr, settings["imgsz"], attach=attach)["onnx"])
             except KeyboardInterrupt:  # Ctrl+C or SIGTERM while exporting
                 return _stopped_during("export", run_dir, record, evaluation, say)
             record["onnx"] = str(onnx)
@@ -702,7 +759,7 @@ def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluati
     return Outcome(run_dir, evaluation, None, True)
 
 
-def _record(family, model, training_set: YoloFolder, device, command_line, note) -> dict:
+def _record(family, model, training_set: YoloFolder, device, command_line, note, settings: dict) -> dict:
     """The run's record as it starts; the steps fill in the rest."""
     pool = seed = fingerprint = None
     structure = training_set.root / STRUCTURE_RECORD
@@ -728,7 +785,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note)
         "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
-        "settings": {**family.settings, "device": device},
+        "settings": {**settings, "device": device},  # what it trained with; imgsz is also what it is tested at
         "interrupted": False,  # stopped while training
         "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
         "ultralytics_version": None,

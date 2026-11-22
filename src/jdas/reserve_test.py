@@ -29,6 +29,7 @@ from jdas.train import (
     _evaluation,
     _write_record,
     format_evaluation,
+    imgsz_of,
     read_record,
     running_in,
 )
@@ -133,7 +134,7 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
             evaluation = _evaluation(
                 "test",
                 trainer.evaluate(run_dir / "weights" / "best.pt", training_set.data_yaml, "test", folder, device,
-                                 family.rtdetr, attach=Attach()),
+                                 family.rtdetr, imgsz_of(record), attach=Attach()),  # at the size it trained at
                 training_set,
             )
             record = read_record(run_dir) or record  # the latest, in case it changed meanwhile

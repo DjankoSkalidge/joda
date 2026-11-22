@@ -24,6 +24,10 @@ export function TrainDialog(props: {
   const [count, setCount] = useState("");
   const [seed, setSeed] = useState("");
   const [name, setName] = useState("");
+  const [epochs, setEpochs] = useState("");
+  const [patience, setPatience] = useState("");
+  const [imgsz, setImgsz] = useState("");
+  const [batch, setBatch] = useState("");
   const [leftOut, setLeftOut] = useState<string[]>([]); // Labels not trained on (ADR 0017)
   const labels = props.labels ?? [];
   const trained = labels.filter((label) => !leftOut.includes(label));
@@ -41,6 +45,8 @@ export function TrainDialog(props: {
 
   const chosen = families.find((f) => f.name === family) ?? families[0];
   const settings = config?.train.settings ?? {};
+  const trainsWith = { ...settings, ...chosen?.settings }; // the defaults the four fields below change
+  const fixed = Object.entries(settings).filter(([key]) => !(OPTIONS as readonly string[]).includes(key));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -56,6 +62,10 @@ export function TrainDialog(props: {
       count: intOrNull(count),
       seed: intOrNull(seed),
       only_labels: leftOut.length > 0 ? trained : null,
+      epochs: intOrNull(epochs),
+      patience: intOrNull(patience),
+      imgsz: intOrNull(imgsz),
+      batch: floatOrNull(batch),
     };
     setSending(true);
     const result = await started(api.POST("/api/commands/train", { body }));
@@ -146,12 +156,38 @@ export function TrainDialog(props: {
               <input id="train-seed" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="random, recorded" />
             </div>
           </div>
+          <h4>Training</h4>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="train-epochs">Epochs</label>
+              <input id="train-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={String(trainsWith.epochs ?? "")} />
+            </div>
+            <div className="field">
+              <label htmlFor="train-patience">Patience</label>
+              <input id="train-patience" type="number" min={1} value={patience} onChange={(e) => setPatience(e.target.value)} placeholder={String(trainsWith.patience ?? "")} />
+            </div>
+          </div>
+          <p className="hint">Patience: stop early after this many epochs in a row without improving on val.</p>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="train-imgsz">Image size</label>
+              <input id="train-imgsz" type="number" min={32} step={32} value={imgsz} onChange={(e) => setImgsz(e.target.value)} placeholder={String(trainsWith.imgsz ?? "")} />
+            </div>
+            <div className="field">
+              <label htmlFor="train-batch">Batch</label>
+              <input id="train-batch" type="number" min={0.05} step="any" value={batch} onChange={(e) => setBatch(e.target.value)} placeholder={batchText(trainsWith.batch)} />
+            </div>
+          </div>
+          <p className="hint">
+            Image size, a multiple of 32: larger finds smaller objects, but needs more GPU memory and time; the run is
+            tested and exported at this size too. Batch: a number of images, or below 1 the share of GPU memory to fill.
+          </p>
           <div className="field">
             <label htmlFor="train-name">Run name</label>
             <input id="train-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="numbered on from the last run" spellCheck={false} />
           </div>
           <p className="hint">
-            Every run trains with {Object.entries(settings).map(([key, value]) => `${key} ${typeof value === "number" && value < 1 && key === "batch" ? formatPercent(value) + " of GPU memory" : value}`).join(", ")}.
+            Every run also trains with {fixed.map(([key, value]) => `${key} ${value}`).join(", ")}.
             {chosen && Object.keys(chosen.settings).length > 0 && (
               <> {chosen.title} also trains with {Object.entries(chosen.settings).map(([key, value]) => `${key} ${value}`).join(", ")}.</>
             )}
@@ -167,4 +203,13 @@ export function TrainDialog(props: {
       </form>
     </dialog>
   );
+}
+
+/** The settings a run may change here (OPTIONS in jdas.train; ADR 0024). */
+const OPTIONS = ["epochs", "patience", "imgsz", "batch"] as const;
+
+/** batch 0.85 is "85% of GPU memory"; 16 is "16". */
+function batchText(value: unknown): string {
+  if (typeof value !== "number") return "";
+  return value < 1 ? `${formatPercent(value)} of GPU memory` : String(value);
 }

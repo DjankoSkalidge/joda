@@ -11,6 +11,8 @@ from jdas.train import (
     SETTINGS,
     StopWithoutTesting,
     best_confidence,
+    check_option,
+    imgsz_of,
     pretrained_weights,
     resolve_model,
     sha256_of,
@@ -33,6 +35,7 @@ class FakeTrainer:
         self.downloads = []  # the names downloaded, apart from `calls`
         self.attached = []  # the Attach each step was given
         self.during = None  # called while training, with the run folder
+        self.sizes = []  # (step, imgsz) of every test and export
 
     def has_gpu(self):
         return self.gpu
@@ -59,8 +62,9 @@ class FakeTrainer:
             raise StopWithoutTesting
         return self.exit_code
 
-    def evaluate(self, weights, data, split, run_dir, device, rtdetr, attach):
+    def evaluate(self, weights, data, split, run_dir, device, rtdetr, imgsz, attach):
         self.attached.append(attach)
+        self.sizes.append(("evaluate", imgsz))
         self.calls.append(("evaluate", weights.name, split, device, rtdetr))
         return {
             "version": "8.4.215",
@@ -69,8 +73,9 @@ class FakeTrainer:
             "confidence": self.confidence,
         }
 
-    def export(self, weights, rtdetr, attach):
+    def export(self, weights, rtdetr, imgsz, attach):
         self.attached.append(attach)
+        self.sizes.append(("export", imgsz))
         self.calls.append(("export", weights.name, rtdetr))
         onnx = weights.with_suffix(".onnx")
         onnx.write_bytes(b"onnx")
@@ -245,6 +250,64 @@ def test_yolo_trains_with_only_the_shared_settings(tmp_path):
     assert trainer.settings == SETTINGS
 
 
+def test_a_run_can_change_epochs_patience_imgsz_and_batch_and_is_tested_and_exported_at_its_size(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, _ = run(["rt-detr", str(folder), "--epochs", "200", "--patience", "50", "--imgsz", "960",
+                         "--batch", "8", "-y"])
+
+    changed = {"epochs": 200, "patience": 50, "imgsz": 960, "batch": 8}
+    assert trainer.settings == {**FAMILIES["rt-detr"].settings, **changed}
+    record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "jdas_train.json").read_text())
+    assert record["settings"] == {**FAMILIES["rt-detr"].settings, **changed, "device": "0"}
+    assert trainer.sizes == [("evaluate", 960), ("export", 960)]
+
+
+def test_without_options_a_run_is_tested_and_exported_at_the_default_size(tmp_path):
+    _, trainer, _ = run(["yolo", str(training_set(tmp_path / "set")), "-y"])
+
+    assert trainer.sizes == [("evaluate", SETTINGS["imgsz"]), ("export", SETTINGS["imgsz"])]
+
+
+@pytest.mark.parametrize("option", [
+    ["--imgsz", "650"], ["--imgsz", "0"], ["--batch", "1.5"], ["--batch", "0"], ["--epochs", "0"],
+    ["--patience", "2.5"], ["--epochs", "many"],
+])
+def test_a_training_setting_it_cannot_train_with_is_refused_before_anything_starts(tmp_path, capsys, option):
+    folder = training_set(tmp_path / "set")
+
+    with pytest.raises(SystemExit):
+        run(["yolo", str(folder), *option, "-y"])
+
+    assert f"argument {option[0]}" in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()
+
+
+@pytest.mark.parametrize(("key", "value", "expected"), [
+    ("batch", 0.7, 0.7), ("batch", 16.0, 16), ("imgsz", 1280, 1280), ("epochs", 3.0, 3), ("patience", 1, 1),
+])
+def test_check_option_gives_the_value_as_ultralytics_takes_it(key, value, expected):
+    checked = check_option(key, value)
+
+    assert checked == expected and type(checked) is type(expected)
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("lr0", 0.01), ("batch", True), ("batch", float("nan")), ("imgsz", 640.5), ("imgsz", 16), ("epochs", "5"),
+])
+def test_check_option_refuses_what_a_run_cannot_change_or_train_with(key, value):
+    with pytest.raises(ValueError):
+        check_option(key, value)
+
+
+@pytest.mark.parametrize(("record", "expected"), [
+    ({"settings": {"imgsz": 960}}, 960), ({"settings": {}}, 640), ({}, 640), (None, 640),
+    ({"settings": {"imgsz": "big"}}, 640), ({"settings": "broken"}, 640),
+])
+def test_imgsz_of_reads_a_runs_size_and_falls_back_to_the_default(record, expected):
+    assert imgsz_of(record) == expected
+
+
 def test_an_existing_run_folder_is_refused_before_training(tmp_path, capsys):
     folder = training_set(tmp_path / "set")
     (tmp_path / "runs" / "first").mkdir(parents=True)
@@ -365,6 +428,7 @@ def test_the_train_command_runs_ultralytics_through_uvx_with_the_settings(tmp_pa
 
 def test_every_family_has_a_default_model():
     assert {name: f.default_model for name, f in FAMILIES.items()} == {"yolo": "yolo26m", "rt-detr": "rtdetr-l"}
+
 
 
 # --- training on a Pool -------------------------------------------------------------------

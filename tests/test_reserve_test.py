@@ -34,6 +34,15 @@ def change_a_reserved_box(project):
     pool.save_annotation("p009.jpg", [Box("cat", 0.4, 0.4, 0.2, 0.2)])  # p009 is reserved
 
 
+def test_a_run_is_tested_again_at_the_image_size_it_trained_at(tmp_path):
+    project = a_project_with_a_run(tmp_path, "--imgsz", "960")
+    change_a_reserved_box(project)
+
+    _, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert trainer.sizes == [("evaluate", 960)]
+
+
 def test_a_run_is_tested_on_the_current_test_reserve_and_the_test_is_added_to_its_record(tmp_path):
     project = a_project_with_a_run(tmp_path)
     change_a_reserved_box(project)

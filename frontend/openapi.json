@@ -2138,6 +2138,19 @@
       "TrainRequest": {
         "description": "`jdas train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config).",
         "properties": {
+          "batch": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "images per batch (a whole number), or below 1 the share of GPU memory to fill",
+            "title": "Batch"
+          },
           "count": {
             "anyOf": [
               {
@@ -2150,10 +2163,37 @@
             ],
             "title": "Count"
           },
+          "epochs": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train at most this many epochs",
+            "title": "Epochs"
+          },
           "family": {
             "description": "a Model family's name, from GET /api/config",
             "title": "Family",
             "type": "string"
+          },
+          "imgsz": {
+            "anyOf": [
+              {
+                "minimum": 32.0,
+                "multipleOf": 32.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the size images are scaled to; the run is tested and exported at this size too (ADR 0024)",
+            "title": "Imgsz"
           },
           "model": {
             "anyOf": [
@@ -2216,6 +2256,19 @@
             ],
             "description": "train on these Labels only (ADR 0017); null: the whole Label set",
             "title": "Only Labels"
+          },
+          "patience": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stop early after this many epochs without improving",
+            "title": "Patience"
           },
           "seed": {
             "anyOf": [

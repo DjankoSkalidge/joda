@@ -38,7 +38,9 @@ from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.train import (
     FAMILIES,
     LOCK_FILENAME,
+    OPTIONS,
     TEST_LOCK_FILENAME,
+    check_option,
     next_run_name,
     read_record,
     resolve_model,
@@ -311,6 +313,13 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
     only = request.only_labels
     if only is not None and (not only or any(not label or "," in label for label in only)):
         raise BadRequest("--only-labels needs one or more Label names, without commas")
+    options = []
+    for key in OPTIONS:  # checked as train will, so a bad value is refused before anything starts
+        value = getattr(request, key)
+        try:
+            options += _opt(key, None if value is None else check_option(key, value))
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
     args = [
         family.name,
         *_opt("model", request.model),
@@ -321,6 +330,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         *_opt("count", request.count),
         *_opt("seed", request.seed),
         *_opt("only-labels", ",".join(only) if only is not None else None),
+        *options,
         "-y",  # nobody is at a terminal to answer (ADR 0013)
         "--", str(project),
     ]

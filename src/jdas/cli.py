@@ -216,7 +216,50 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "--note", metavar="TEXT",
             help="why this run is made, e.g. 'fixed loose Boxes'; kept in jdas_train.json",
         )
+        _add_train_options(parser, family.settings)
         parser.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
+
+
+def _add_train_options(parser: argparse.ArgumentParser, settings: dict) -> None:
+    """--epochs, --patience, --imgsz and --batch: the settings one run may change (ADR 0024)."""
+    from jdas.train import IMGSZ_STEP
+
+    group = parser.add_argument_group("training settings", "change one of the settings above for this run only")
+    group.add_argument(
+        "--epochs", type=_option("epochs", int), metavar="N",
+        help=f"train at most N epochs (default {settings['epochs']})",
+    )
+    group.add_argument(
+        "--patience", type=_option("patience", int), metavar="N",
+        help=f"stop early after N epochs in a row without improving on val (default {settings['patience']})",
+    )
+    group.add_argument(
+        "--imgsz", type=_option("imgsz", int), metavar="PIXELS",
+        help=f"the size images are scaled to, a multiple of {IMGSZ_STEP}; larger finds smaller objects but needs "
+        f"more GPU memory and time. The run is tested and exported at this size too (default {settings['imgsz']})",
+    )
+    group.add_argument(
+        "--batch", type=_option("batch", float), metavar="B",
+        help="images per batch, or below 1 the share of GPU memory to fill, e.g. 0.7 "
+        f"(default {settings['batch']})",
+    )
+
+
+def _option(key: str, number: type) -> Callable[[str], int | float]:
+    """An argparse type for one of the training settings, checked as `jdas train` will use it."""
+    from jdas.train import check_option
+
+    def parse(text: str) -> int | float:
+        try:
+            value = number(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a {'whole ' if number is int else ''}number") from None
+        try:
+            return check_option(key, value)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(str(e).removeprefix(f"{key} ")) from None
+
+    return parse
 
 
 def _add_inspect(sub: argparse._SubParsersAction) -> None:
@@ -560,6 +603,7 @@ def _train(
         plan=_plan_for_training(args),
         note=args.note,
         log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
+        options={key: getattr(args, key) for key in ("epochs", "patience", "imgsz", "batch")},
     )
     return 130 if outcome.interrupted else 0
 

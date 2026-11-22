@@ -306,6 +306,16 @@ class TrainRequest(BaseModel):
     only_labels: list[str] | None = Field(
         default=None, description="train on these Labels only (ADR 0017); null: the whole Label set"
     )
+    epochs: int | None = Field(default=None, ge=1, description="train at most this many epochs")
+    patience: int | None = Field(default=None, ge=1, description="stop early after this many epochs without improving")
+    imgsz: int | None = Field(
+        default=None, ge=32, multiple_of=32,
+        description="the size images are scaled to; the run is tested and exported at this size too (ADR 0024)",
+    )
+    batch: float | None = Field(
+        default=None, gt=0,
+        description="images per batch (a whole number), or below 1 the share of GPU memory to fill",
+    )
 
 
 class InspectRequest(BaseModel):

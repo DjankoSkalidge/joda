@@ -403,6 +403,34 @@ def test_train_takes_a_model_and_a_name(project, commands):
                                "--count=300", "--seed=1", "-y", "--", str(project)]
 
 
+def test_train_passes_the_training_settings_a_run_may_change(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/train", {
+        "family": "rt-detr", "epochs": 200, "patience": 50, "imgsz": 960, "batch": 16}))
+
+    assert args_of(detail)[-7:-3] == ["--epochs=200", "--patience=50", "--imgsz=960", "--batch=16"]
+
+
+def test_train_passes_a_batch_below_one_as_a_share_of_gpu_memory(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "batch": 0.7}))
+
+    assert "--batch=0.7" in args_of(detail)
+
+
+@pytest.mark.parametrize(("body", "status"), [
+    ({"family": "yolo", "batch": 1.5}, 400), ({"family": "yolo", "imgsz": 650}, 422),
+    ({"family": "yolo", "epochs": 0}, 422), ({"family": "yolo", "batch": 0}, 422),
+])
+def test_train_refuses_a_training_setting_it_cannot_train_with(project, commands, body, status):
+    response = post(client(project, commands), "/api/commands/train", body)
+
+    assert response.status_code == status
+    assert commands.list() == []
+
+
 def test_train_passes_only_labels(project, commands):
     c = client(project, commands)
 

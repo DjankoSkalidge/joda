@@ -223,10 +223,18 @@ and their Boxes) are recorded in `training_set/jdas_structure.json`. Test scores
 fingerprint are directly comparable; with a different one (usually, once the Pool has grown),
 score the old model on the current test Split first.
 
-The settings are fixed: `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
+The settings are `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
 `nvidia-smi` finds one (otherwise a warning, and the CPU). See training101.md for what they do.
 RT-DETR also trains with `optimizer=AdamW lr0=0.0001 warmup_bias_lr=0.0`, since Ultralytics'
-automatic choice is too high for it (ADR 0021).
+automatic choice is too high for it (ADR 0021). One run can change four of them (ADR 0024):
+
+```bash
+jdas train rt-detr ~/projects/cats --epochs 200 --patience 50 --imgsz 960 --batch 8
+```
+
+`--imgsz` must be a multiple of 32; the run is tested and exported at that size too, and so is
+every later `jdas test` of it. `--batch` is a number of images, or below 1 the share of GPU memory
+to fill. The run's `jdas_train.json` records what it trained with. The rest stays fixed.
 
 **Checked before training:** `data.yaml` exists, has `names` numbered from 0, lists `train:` and
 `val:` folders with images, lists `test:` if `images/test` exists, and has no `path:` pointing

@@ -7,7 +7,7 @@ So each family can now add settings of its own on top of the shared ones (`Famil
 `warmup_bias_lr=0.0` is needed because of how `optimizer=auto` works. When it picks AdamW, it also sets `warmup_bias_lr` to 0 ("no higher than 0.01 for Adam"). Naming the optimizer skips that, so the default of 0.1 applies: for the first warmup epochs, the biases train with AdamW at up to 0.1, 1000 times `lr0`. The first RT-DETR run without it was at mAP50-95 0.032 by epoch 6, where the run on `optimizer=auto` had been at about 0.25.
 
 - **Recorded and shown**: a run's record (`settings` in `jdas_train.json`) holds everything it trained with, its family's own settings included. `jdas train rt-detr --help` lists them, and the Dashboard's Train dialog names them under the shared settings (`/api/config` gives each family its `settings`).
-- **Only for training**: test and export use only `imgsz`, which every family shares.
+- **Only for training**: test and export use only `imgsz`, which every family shares (since ADR 0024, the run's own `imgsz`).
 
 ## Considered Options
 
