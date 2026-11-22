@@ -29,7 +29,7 @@ from jdas.pool import (
 )
 from jdas.project_log import append_event
 from jdas.project_log import now as log_now
-from jdas.session import AnnotationSession, Summary
+from jdas.annotation import AnnotationSession, Summary
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.yolo_folder import DATA_YAML
 
@@ -313,7 +313,7 @@ def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
 
 
 def _default_ui(session: AnnotationSession) -> None:
-    from jdas.ui import run_annotation_window  # Tkinter is only needed here
+    from jdas.annotate_ui import run_annotation_window  # Tkinter is only needed here
 
     run_annotation_window(session)
 
@@ -565,7 +565,7 @@ def _train(
 
 
 def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) -> int:
-    from jdas.retest import test_runs
+    from jdas.reserve_test import test_runs
     from jdas.train import Ultralytics
 
     tested = test_runs(args.project.expanduser().resolve(), args.runs, args.all, trainer or Ultralytics(), command_line)

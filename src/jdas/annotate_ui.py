@@ -11,7 +11,7 @@ from tkinter import messagebox
 
 from PIL import Image, ImageTk
 
-from jdas.session import AnnotationSession
+from jdas.annotation import AnnotationSession
 from jdas.viewport import Viewport
 
 # Distinct, readable on light and dark images; cycles for more than 10 labels.

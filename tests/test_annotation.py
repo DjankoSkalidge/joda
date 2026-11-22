@@ -3,7 +3,7 @@ from conftest import make_image
 from PIL import Image
 
 from jdas.pool import Box, Pool
-from jdas.session import AnnotationSession
+from jdas.annotation import AnnotationSession
 
 
 def start(tmp_path, names, labels=("cat", "dog"), redo=None):

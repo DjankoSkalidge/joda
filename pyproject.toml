@@ -39,3 +39,8 @@ dev = [
     "pytest>=9.2.0",
     "uvicorn>=0.32",
 ]
+
+[tool.pytest.ini_options]
+# Only tests/test_*.py: a module such as src/jdas/reserve_test.py is code, not a test file.
+testpaths = ["tests"]
+python_files = ["test_*.py"]

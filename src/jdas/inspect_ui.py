@@ -12,7 +12,7 @@ from PIL import Image, ImageTk
 
 from jdas.inspection import MAX_THRESHOLD, MIN_THRESHOLD, InspectionSession
 from jdas.pool import Box
-from jdas.ui import CANVAS_BG, PALETTE
+from jdas.annotate_ui import CANVAS_BG, PALETTE
 from jdas.viewport import Viewport
 
 # X11 repeats a held key as press/release pairs; a release only counts if no
