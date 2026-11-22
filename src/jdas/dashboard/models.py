@@ -370,6 +370,7 @@ class FamilyConfig(BaseModel):
     name: str
     title: str
     default_model: str
+    models: list[str] = Field(description="the pretrained models to offer, smallest first; train takes any other too")
     settings: dict[str, str | int | float | bool] = Field(
         description="what this family trains with on top of the settings every run trains with")
 

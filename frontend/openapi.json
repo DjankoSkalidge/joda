@@ -538,6 +538,14 @@
             "title": "Default Model",
             "type": "string"
           },
+          "models": {
+            "description": "the pretrained models to offer, smallest first; train takes any other too",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -572,6 +580,7 @@
           "name",
           "title",
           "default_model",
+          "models",
           "settings"
         ],
         "title": "FamilyConfig",

@@ -430,6 +430,13 @@ def test_every_family_has_a_default_model():
     assert {name: f.default_model for name, f in FAMILIES.items()} == {"yolo": "yolo26m", "rt-detr": "rtdetr-l"}
 
 
+def test_every_family_offers_its_default_model_among_its_models():
+    assert all(f.default_model in f.models for f in FAMILIES.values())
+    assert FAMILIES["yolo"].models == (
+        "yolo26n", "yolo26s", "yolo26m", "yolo26l", "yolo26x", "yolo12n", "yolo12s", "yolo12m", "yolo12l", "yolo12x",
+        "yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolo11x", "yolov8n", "yolov8s", "yolov8m", "yolov8l", "yolov8x")
+    assert FAMILIES["rt-detr"].models == ("rtdetr-l", "rtdetr-x")
+
 
 # --- training on a Pool -------------------------------------------------------------------
 

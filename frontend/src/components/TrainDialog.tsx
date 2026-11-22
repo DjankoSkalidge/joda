@@ -17,7 +17,8 @@ export function TrainDialog(props: {
   const { config } = props;
   const families = config?.train.families ?? [];
   const [family, setFamily] = useState("");
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(""); // one of the family's models, OTHER, or "" for its default
+  const [otherModel, setOtherModel] = useState(""); // typed when model is OTHER
   const [note, setNote] = useState("");
   const [val, setVal] = useState("");
   const [negatives, setNegatives] = useState("");
@@ -54,7 +55,7 @@ export function TrainDialog(props: {
     setProblem(null);
     const body: TrainRequest = {
       family: chosen.name,
-      model: model.trim() || null,
+      model: model === OTHER ? otherModel.trim() || null : model || null,
       note: note.trim() || null,
       name: name.trim() || null,
       val: floatOrNull(val),
@@ -100,7 +101,7 @@ export function TrainDialog(props: {
           <div className="choice-cards">
             {families.map((f) => (
               <label key={f.name} className={`choice-card ${chosen?.name === f.name ? "is-chosen" : ""}`}>
-                <input type="radio" name="family" value={f.name} checked={chosen?.name === f.name} onChange={() => setFamily(f.name)} />
+                <input type="radio" name="family" value={f.name} checked={chosen?.name === f.name} onChange={() => { setFamily(f.name); setModel(""); }} />
                 <strong>{f.title}</strong>
                 <span className="muted">default {f.default_model}</span>
               </label>
@@ -109,8 +110,33 @@ export function TrainDialog(props: {
         </fieldset>
         <div className="field">
           <label htmlFor="train-model">Model</label>
-          <input id="train-model" value={model} onChange={(e) => setModel(e.target.value)} placeholder={chosen?.default_model ?? ""} spellCheck={false} />
-          <p className="hint">A model name (downloaded), or a .pt file to continue from.</p>
+          <select id="train-model" value={model || chosen?.default_model || ""} onChange={(e) => setModel(e.target.value)}>
+            {modelGroups(chosen?.models ?? [], chosen?.title ?? "").map(([group, names]) => (
+              <optgroup key={group} label={group}>
+                {names.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                    {name === chosen?.default_model ? " (default)" : ""}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            <option value={OTHER}>Other: a name or a .pt file…</option>
+          </select>
+          {model === OTHER && (
+            <input
+              aria-label="Other model"
+              value={otherModel}
+              onChange={(e) => setOtherModel(e.target.value)}
+              placeholder="e.g. yolo26n, or /path/to/best.pt"
+              spellCheck={false}
+              autoFocus
+            />
+          )}
+          <p className="hint">
+            Larger models (n → s → m → l → x) find more but train and run slower. Downloaded once; a .pt file continues from
+            that model.
+          </p>
         </div>
         <div className="field">
           <label htmlFor="train-note">Why this run</label>
@@ -204,6 +230,20 @@ export function TrainDialog(props: {
     </dialog>
   );
 }
+
+/** Models by version, in their order: yolo26m and yolo26x under "YOLO26"; a family without versions under its title. */
+function modelGroups(models: string[], title: string): [string, string[]][] {
+  const groups = new Map<string, string[]>();
+  for (const name of models) {
+    const version = /^yolo(v?\d+)/.exec(name)?.[1];
+    const group = version ? `YOLO${version}` : title;
+    groups.set(group, [...(groups.get(group) ?? []), name]);
+  }
+  return [...groups];
+}
+
+/** The model choice that shows a field to type any model name or .pt file in. */
+const OTHER = "other";
 
 /** The settings a run may change here (OPTIONS in jdas.train; ADR 0024). */
 const OPTIONS = ["epochs", "patience", "imgsz", "batch"] as const;
