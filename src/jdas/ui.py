@@ -67,7 +67,7 @@ class AnnotationWindow:
         actions.pack(fill="x", padx=8, pady=(2, 8))
         tk.Button(actions, text="Undo (Ctrl+Z)", command=self.undo).pack(side="left")
         tk.Label(actions, text="Right-click a box to delete it", fg="gray").pack(side="left", padx=12)
-        self.save_button = tk.Button(actions, text="Save & Next (Enter)", command=self.save_next)
+        self.save_button = tk.Button(actions, text="Save & Next (Enter / Space)", command=self.save_next)
         self.save_button.pack(side="right")
         tk.Button(actions, text="Skip (S)", command=self.skip).pack(side="right", padx=4)
         tk.Button(actions, text="Lose (L)", command=self.lose).pack(side="right", padx=4)
@@ -78,6 +78,7 @@ class AnnotationWindow:
         self.canvas.bind("<ButtonRelease-1>", self.on_release)
         self.canvas.bind("<ButtonPress-3>", self.on_right_click)
         root.bind("<Return>", lambda _e: self.save_next())
+        root.bind("<KeyPress-space>", lambda _e: self.save_next())
         root.bind("<KeyPress-s>", lambda _e: self.skip())
         root.bind("<KeyPress-l>", lambda _e: self.lose())
         root.bind("<Control-z>", lambda _e: self.undo())
@@ -152,7 +153,7 @@ class AnnotationWindow:
         ]:
             tk.Label(frame, text=f"{name}: {count}", font=("TkDefaultFont", 12)).pack(anchor="center")
         tk.Button(frame, text="Close", command=self.root.destroy, width=12).pack(pady=(20, 0))
-        for key in ["<Return>", "<KeyPress-s>", "<KeyPress-l>", "<Control-z>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
+        for key in ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-l>", "<Control-z>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
             self.root.unbind(key)
         self.root.bind("<Return>", lambda _e: self.root.destroy())
 

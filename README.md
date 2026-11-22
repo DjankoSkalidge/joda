@@ -159,7 +159,7 @@ jdas annotate ~/projects/cats --labels cat,dog,bird   # add a Label: the full se
 jdas annotate ~/projects/cats --redo 0007.jpg         # re-open specific images for editing
 ```
 
-Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` Save & Next,
+Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` or `Space` Save & Next,
 `S` Skip (image returns next session), `L` Lose (keeps the image out of every Training set for
 good), `Ctrl+Z` undo; right-click deletes a Box. Everything is stored in `jdas_metadata.json`
 in the Pool.
