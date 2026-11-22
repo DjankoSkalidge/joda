@@ -226,6 +226,10 @@ def log(folder, *events):
                                 "added_labels": []}) + "\n")
 
 
+def train_nudge(folder):
+    return client(folder).get("/api/nudge").json()["train"]
+
+
 def now_fingerprint(folder):
     return current_test_fingerprint(Pool.open(folder / "pool"), None)
 
@@ -236,7 +240,7 @@ def test_annotations_saved_after_the_newest_run_with_a_model_began_nudge(tmp_pat
     log(folder, ("2026-11-20T09:00:00", 50, 5, 0),  # in that run's Training set
         ("2026-11-21T09:00:00", 30, 2, 1), ("2026-11-21T15:00:00", 7, 0, 0))
 
-    assert client(folder).get("/api/nudge").json() == {
+    assert train_nudge(folder) == {
         "kind": "new_data", "run": "001-yolo26m", "annotated": 37, "negative": 2, "sessions": 2,
         "test_reserve_changed": False, "images_per_label": None,
     }
@@ -247,7 +251,7 @@ def test_a_changed_test_split_says_the_scores_will_not_be_comparable(tmp_path):
     with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00", test_fingerprint="0123456789abcdef")
     log(folder, ("2026-11-21T09:00:00", 3, 0, 0))
 
-    assert client(folder).get("/api/nudge").json()["test_reserve_changed"] is True
+    assert train_nudge(folder)["test_reserve_changed"] is True
 
 
 def test_a_failed_newer_run_does_not_silence_the_nudge(tmp_path):
@@ -256,7 +260,7 @@ def test_a_failed_newer_run_does_not_silence_the_nudge(tmp_path):
     run_folder(folder, "002-yolo26m", record(date="2026-11-22T10:00:00", metrics=None))  # no model
     log(folder, ("2026-11-21T09:00:00", 3, 0, 0))
 
-    assert client(folder).get("/api/nudge").json()["run"] == "001-yolo26m"
+    assert train_nudge(folder)["run"] == "001-yolo26m"
 
 
 @pytest.mark.parametrize("events", [
@@ -269,7 +273,7 @@ def test_no_new_annotations_no_nudge(tmp_path, events):
     with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
     log(folder, *events)
 
-    assert client(folder).get("/api/nudge").json() is None
+    assert train_nudge(folder) is None
 
 
 def test_no_nudge_while_a_run_is_running(tmp_path):
@@ -278,7 +282,7 @@ def test_no_nudge_while_a_run_is_running(tmp_path):
     with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
     running = run_folder(folder, "002-yolo26m")
     with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
-        assert client(folder).get("/api/nudge").json() is None
+        assert train_nudge(folder) is None
 
 
 def label_pool(tmp_path, cats, dogs):
@@ -301,7 +305,7 @@ def test_without_a_model_the_label_with_fewest_images_decides_the_first_model_st
     folder = label_pool(tmp_path, cats, dogs)
     run_folder(folder, "001-yolo26m", record(metrics=None))  # failed: still no model
 
-    nudged = client(folder).get("/api/nudge").json()
+    nudged = train_nudge(folder)
 
     if step is None:
         assert nudged is None
@@ -313,7 +317,39 @@ def test_once_there_is_a_model_only_new_annotations_nudge(tmp_path):
     folder = label_pool(tmp_path, 60, 60)
     with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
 
-    assert client(folder).get("/api/nudge").json() is None
+    assert train_nudge(folder) is None
+
+
+def test_images_left_to_annotate_nudge_to_annotate_and_to_add_to_the_pool(tmp_path):
+    folder = project(tmp_path)  # a.jpg Incomplete, d.jpg and e.jpg Unannotated
+
+    nudged = client(folder).get("/api/nudge").json()
+
+    assert nudged["annotate"] == {"unannotated": 2, "incomplete": 1}
+    assert nudged["add_to_pool"] == {"left": 3, "limit": 100}
+
+
+def test_an_empty_pool_nudges_to_add_to_it_but_not_to_annotate(tmp_path):
+    folder = tmp_path / "empty"
+    init_project(folder, ["cat"])
+
+    nudged = client(folder).get("/api/nudge").json()
+
+    assert nudged["annotate"] is None
+    assert nudged["add_to_pool"] == {"left": 0, "limit": 100}
+
+
+@pytest.mark.parametrize(("unannotated", "nudged"), [(99, True), (100, False)])
+def test_the_add_to_pool_nudge_goes_away_at_100_images_left(tmp_path, unannotated, nudged):
+    folder = tmp_path / "big"
+    init_project(folder, ["cat"])
+    for i in range(unannotated):
+        make_image(folder / "pool", f"{i:03d}.jpg")
+
+    body = client(folder).get("/api/nudge").json()
+
+    assert body["annotate"] == {"unannotated": unannotated, "incomplete": 0}
+    assert (body["add_to_pool"] is not None) is nudged
 
 
 # --- the page ------------------------------------------------------------------------------

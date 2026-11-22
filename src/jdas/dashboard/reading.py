@@ -16,18 +16,22 @@ from pathlib import Path
 
 from jdas.dashboard.models import (
     FIRST_MODEL_STEPS,
+    POOL_RUNNING_LOW,
+    AddToPoolNudge,
+    AnnotateNudge,
     Epoch,
     ImageCounts,
     LabelCount,
     LockHolder,
     LogEvent,
-    Nudge,
+    Nudges,
     PoolSummary,
     ProjectSummary,
     RunDetail,
     RunSummary,
     Scores,
     TestReserveSummary,
+    TrainNudge,
 )
 from jdas.inspection import ManualStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
@@ -256,12 +260,39 @@ def log_events(project: Path) -> list[LogEvent]:
     return events
 
 
-def nudge(
+def nudges(
     project: Path,
     test_fingerprint: Callable[[list[str] | None], str | None],
     pool: Callable[[], PoolSummary],
-) -> Nudge | None:
-    """The Nudge, or None when there is no reason to train now.
+) -> Nudges:
+    """The Nudge for each step: Add to Pool, Annotate and Train (see the functions below)."""
+    images = pool().images
+    return Nudges(
+        add_to_pool=add_to_pool_nudge(images),
+        annotate=annotate_nudge(images),
+        train=train_nudge(project, test_fingerprint, pool),
+    )
+
+
+def add_to_pool_nudge(images: ImageCounts) -> AddToPoolNudge | None:
+    """While fewer than POOL_RUNNING_LOW images are left to annotate, also in an empty Pool."""
+    left = images.unannotated + images.incomplete
+    return AddToPoolNudge(left=left, limit=POOL_RUNNING_LOW) if left < POOL_RUNNING_LOW else None
+
+
+def annotate_nudge(images: ImageCounts) -> AnnotateNudge | None:
+    """While any image annotate would show is left: an Unannotated or an Incomplete one."""
+    if not images.unannotated + images.incomplete:
+        return None
+    return AnnotateNudge(unannotated=images.unannotated, incomplete=images.incomplete)
+
+
+def train_nudge(
+    project: Path,
+    test_fingerprint: Callable[[list[str] | None], str | None],
+    pool: Callable[[], PoolSummary],
+) -> TrainNudge | None:
+    """The Train Nudge, or None when there is no reason to train now.
 
     With a model: Annotations saved after the newest Training run with a model
     began, counted from the annotate sessions in the Project log that ended after
@@ -280,7 +311,7 @@ def nudge(
     return _first_model(pool())
 
 
-def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> Nudge | None:
+def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> TrainNudge | None:
     began = _str(record.get("date"))
     if began is None:
         return None
@@ -293,17 +324,17 @@ def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> Nudge
         changed = test_fingerprint(_labels(record.get("labels"))) != _str(record.get("test_fingerprint"))
     except (JdasError, OSError):
         changed = None
-    return Nudge(kind="new_data", run=run.name, annotated=annotated, negative=negative,
+    return TrainNudge(kind="new_data", run=run.name, annotated=annotated, negative=negative,
                  sessions=sum(1 for e in since if e.annotated or e.negative), test_reserve_changed=changed,
                  images_per_label=None)
 
 
-def _first_model(pool: PoolSummary) -> Nudge | None:
+def _first_model(pool: PoolSummary) -> TrainNudge | None:
     fewest = min((count.images for count in pool.label_counts), default=0)
     reached = [step for step in FIRST_MODEL_STEPS if fewest >= step]
     if not reached:
         return None
-    return Nudge(kind="first_model", run=None, annotated=0, negative=0, sessions=0, test_reserve_changed=None,
+    return TrainNudge(kind="first_model", run=None, annotated=0, negative=0, sessions=0, test_reserve_changed=None,
                  images_per_label=reached[-1])
 
 

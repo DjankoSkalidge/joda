@@ -85,9 +85,24 @@ class ProjectSummary(BaseModel):
 
 
 FIRST_MODEL_STEPS = (50, 100, 150)  # images per Label at which to train a first model, and say so again
+POOL_RUNNING_LOW = 100  # fewer images left to annotate than this: Nudge to Add to Pool
 
 
-class Nudge(BaseModel):
+class AddToPoolNudge(BaseModel):
+    """Why to add pictures to the Pool: fewer than `limit` images are left to annotate (GLOSSARY)."""
+
+    left: int = Field(description="images left to annotate: Unannotated and Incomplete images")
+    limit: int = Field(description="the Nudge shows while `left` is below this")
+
+
+class AnnotateNudge(BaseModel):
+    """Why to annotate: Unannotated or Incomplete images are left, which annotate shows (GLOSSARY)."""
+
+    unannotated: int
+    incomplete: int
+
+
+class TrainNudge(BaseModel):
     """Why to start a Training run (GLOSSARY).
 
     `new_data`: Annotations were saved after the newest run with a model began.
@@ -109,6 +124,14 @@ class Nudge(BaseModel):
         description=f"first_model: the highest of {', '.join(map(str, FIRST_MODEL_STEPS))} that every Label's "
         "images (with at least one Box of it) reach"
     )
+
+
+class Nudges(BaseModel):
+    """The Nudge for each step, shown under its button; null when there is no reason to take that step now."""
+
+    add_to_pool: AddToPoolNudge | None
+    annotate: AnnotateNudge | None
+    train: TrainNudge | None
 
 
 class Scores(BaseModel):
@@ -291,6 +314,7 @@ class AddToPoolConfig(BaseModel):
     default_share_type: ShareType
     min_size: int = Field(description="pixels on the shorter side")
     blur_threshold: float = Field(description="the blur filter's threshold when it is on; higher is stricter")
+    running_low: int = Field(description="fewer images left to annotate than this, and the Dashboard Nudges to add more")
 
 
 class FamilyConfig(BaseModel):

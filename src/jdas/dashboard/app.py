@@ -39,6 +39,7 @@ from jdas.dashboard.commands import (
     upload_name,
 )
 from jdas.dashboard.models import (
+    POOL_RUNNING_LOW,
     AddToPoolConfig,
     AddToPoolRequest,
     AnnotateRequest,
@@ -50,7 +51,7 @@ from jdas.dashboard.models import (
     InspectConfig,
     InspectRequest,
     LogEvent,
-    Nudge,
+    Nudges,
     PickedFolder,
     PickFolderRequest,
     PoolSummary,
@@ -66,7 +67,7 @@ from jdas.dashboard.models import (
 )
 from jdas.dashboard.reading import (
     log_events,
-    nudge,
+    nudges,
     pool_holder,
     pool_version,
     project_summary,
@@ -206,8 +207,8 @@ def create_app(
         return log_events(project)
 
     @app.get("/api/nudge", name="getNudge", dependencies=[Depends(signed_in)])
-    def get_nudge() -> Nudge | None:
-        """Why to start a Training run, when Annotations were saved after the newest run with a model began."""
+    def get_nudge() -> Nudges:
+        """The Nudge for each step (Add to Pool, Annotate, Train): why to take it now, or null for none."""
 
         def fingerprint(labels: list[str] | None) -> str | None:
             key = f"{pool_version(project)}-{labels!r}"
@@ -216,7 +217,7 @@ def create_app(
         def pool() -> PoolSummary:
             return pool_cache.get(pool_version(project), lambda: project_summary(project)).pool
 
-        return nudge(project, fingerprint, pool)
+        return nudges(project, fingerprint, pool)
 
     @app.get("/api/config", name="getConfig", dependencies=[Depends(signed_in)])
     def get_config() -> Config:
@@ -226,6 +227,7 @@ def create_app(
                 types=list(MediaTypes), default_types=MediaTypes.BOTH,
                 share_types=list(ShareType), default_share_type=ShareType.EQUAL,
                 min_size=DEFAULT_MIN_SIZE, blur_threshold=DEFAULT_BLUR_THRESHOLD,
+                running_low=POOL_RUNNING_LOW,
             ),
             train=TrainConfig(
                 families=[FamilyConfig(name=f.name, title=f.title, default_model=f.default_model)

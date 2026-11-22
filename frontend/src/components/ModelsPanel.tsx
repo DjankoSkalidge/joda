@@ -15,7 +15,7 @@ const STATE_WORDS: Record<RunSummary["state"], string> = {
   crashed: "crashed",
 };
 
-/** A bar per Training run, newest first; opening one shows its scores, its epochs and what to do with it. */
+/** A bar per Training run, newest first; opening one (or several) shows its scores, its epochs and what to do with it. */
 export function ModelsPanel(props: {
   runs?: RunSummary[];
   config?: Config;
@@ -24,8 +24,15 @@ export function ModelsPanel(props: {
   onStarted: () => void;
 }) {
   const runs = [...(props.runs ?? [])].reverse();
-  const [open, setOpen] = useState<string | null>(null);
-  const shown = open ?? runs[0]?.name ?? null;
+  // Several runs can be open at once, to compare them; until one is opened or closed, the newest is.
+  const [opened, setOpened] = useState<ReadonlySet<string> | null>(null);
+  const newest = runs[0]?.name;
+  const shown = opened ?? new Set(newest ? [newest] : []);
+  const toggle = (name: string) => {
+    const next = new Set(shown);
+    if (!next.delete(name)) next.add(name);
+    setOpened(next);
+  };
 
   return (
     <>
@@ -37,10 +44,10 @@ export function ModelsPanel(props: {
       </div>
       <ul className="runs">
         {runs.map((run) => {
-          const isOpen = run.name === shown;
+          const isOpen = shown.has(run.name);
           return (
             <li key={run.name} className={`run ${isOpen ? "is-open" : ""}`}>
-              <button type="button" className="run-bar" onClick={() => setOpen(isOpen ? "" : run.name)} aria-expanded={isOpen}>
+              <button type="button" className="run-bar" onClick={() => toggle(run.name)} aria-expanded={isOpen}>
                 <span className="chevron" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
                 <span className="run-name">{run.name}</span>
                 <span className={`state-tag state-${run.state}`}>

@@ -143,5 +143,5 @@ A page in the browser, served by `jdas serve` on the local machine, that shows t
 _Avoid_: GUI (for the Dashboard alone), web app, control panel, portal
 
 **Nudge**:
-The Dashboard's invitation to start a Training run: because Annotations were saved after the newest Training run with a model began, or, before there is any model, because every Label is in at least 50, 100 or 150 annotated images. It goes away once a new Training run starts.
+The Dashboard's invitation to take a step now, shown under that step's button. **Add to Pool**: fewer than 100 images are left to annotate (Unannotated and Incomplete images), also in an empty Pool. **Annotate**: any Unannotated or Incomplete image is left. **Train**: Annotations were saved after the newest Training run with a model began, or, before there is any model, every Label is in at least 50, 100 or 150 annotated images; it goes away once a new Training run starts. Each goes away when its reason does, and several can show at once.
 _Avoid_: Alert, notification, reminder, stale-model warning

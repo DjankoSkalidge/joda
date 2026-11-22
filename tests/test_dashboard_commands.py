@@ -127,6 +127,7 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
 
     assert config["add_to_pool"]["min_size"] == DEFAULT_MIN_SIZE
     assert config["add_to_pool"]["blur_threshold"] == DEFAULT_BLUR_THRESHOLD
+    assert config["add_to_pool"]["running_low"] == 100
     assert config["add_to_pool"]["types"] == ["images", "videos", "both"]
     assert config["add_to_pool"]["default_types"] == "both"
     assert config["add_to_pool"]["share_types"] == ["equal", "square", "random"]

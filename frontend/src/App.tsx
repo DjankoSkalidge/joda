@@ -1,7 +1,7 @@
 // The Dashboard: three circles (Pool → Annotations → Models) with the steps between them, project
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useState } from "react";
-import { api, problemOf, started, type Command, type Config, type LogEvent, type Nudge, type Problem, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
 import { AnnotationsPanel } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
 import { CommandStatus } from "./components/CommandStatus";
@@ -29,10 +29,9 @@ async function loadLog() {
   const { data, error, response } = await api.GET("/api/log");
   return data ? { data } : { problem: problemOf(response, error) };
 }
-async function loadNudge() {
+async function loadNudges() {
   const { data, error, response } = await api.GET("/api/nudge");
-  // Wrapped: usePoll keeps the last data when the next is null, and a Nudge must go away.
-  return response.ok ? { data: { nudge: data ?? null } } : { problem: problemOf(response, error) };
+  return data ? { data } : { problem: problemOf(response, error) };
 }
 async function loadConfig() {
   const { data, error, response } = await api.GET("/api/config");
@@ -51,7 +50,7 @@ export function App() {
   const runs = usePoll<RunSummary[]>(loadRuns, 4);
   const commands = usePoll<Command[]>(loadCommands, 3);
   const projectLog = usePoll<LogEvent[]>(loadLog, 5);
-  const nudge = usePoll<{ nudge: Nudge | null }>(loadNudge, 5);
+  const nudge = usePoll<Nudges>(loadNudges, 5);
   const config = usePoll<Config>(loadConfig, 300);
   const session = usePoll<Session>(loadSession, 30);
   const problem = project.problem ?? runs.problem ?? config.problem;
@@ -110,17 +109,24 @@ export function App() {
           pool={pool}
           runs={runs.data}
           onOpen={openCircle}
-          addToPool={{ label: "Add to Pool", onClick: () => openCircle("pool"), busy: null, disabled: null }}
+          addToPool={{
+            label: "Add to Pool",
+            onClick: () => openCircle("pool"),
+            invite: nudge.data?.add_to_pool ? addToPoolInvitation(nudge.data.add_to_pool) : null,
+            busy: null,
+            disabled: null,
+          }}
           annotate={{
             label: "Annotate",
             onClick: annotate,
             busy: annotating ? "Annotating…" : null,
             disabled: annotating ? "Annotate is open" : (windowsReason ?? poolBusy),
+            invite: nudge.data?.annotate ? annotateInvitation(nudge.data.annotate) : null,
           }}
           train={{
-            label: !nudge.data?.nudge ? "Train" : nudge.data.nudge.kind === "first_model" ? "Train your first model" : "Train on new data",
+            label: !nudge.data?.train ? "Train" : nudge.data.train.kind === "first_model" ? "Train your first model" : "Train on new data",
             onClick: () => setTraining(true),
-            invite: nudge.data?.nudge ? invitation(nudge.data.nudge) : null,
+            invite: nudge.data?.train ? trainInvitation(nudge.data.train) : null,
             busy: running ? `Training ${running.name}…` : null,
             disabled: running ? `${running.name} is training; open Models to follow or stop it` : null,
           }}
@@ -183,8 +189,27 @@ function ProblemNote({ problem }: { problem: Problem }) {
   );
 }
 
+/** What the Add to Pool Nudge says under its button, and in its tooltip. */
+function addToPoolInvitation(nudge: AddToPoolNudge): { note: string; title: string } {
+  return {
+    note: nudge.left === 0 ? "Nothing left to annotate" : `Only ${nudge.left.toLocaleString()} ${nudge.left === 1 ? "image" : "images"} left to annotate`,
+    title: `Fewer than ${nudge.limit} images are left to annotate: add pictures before you run out.`,
+  };
+}
+
+/** What the Annotate Nudge says under its button, on two lines, and in its tooltip. */
+function annotateInvitation(nudge: AnnotateNudge): { note: string; title: string } {
+  const left = nudge.unannotated + nudge.incomplete;
+  return {
+    note: `${left.toLocaleString()} ${left === 1 ? "image" : "images"} left\n` +
+      `${nudge.incomplete.toLocaleString()} incomplete · ${nudge.unannotated.toLocaleString()} unannotated`,
+    title: "Annotate shows these images: the Unannotated ones, and the Incomplete ones, " +
+      "annotated before a Label was added and not checked for it yet.",
+  };
+}
+
 /** What the Nudge says under the Train button, and in its tooltip. */
-function invitation(nudge: Nudge): { note: string; title: string } {
+function trainInvitation(nudge: TrainNudge): { note: string; title: string } {
   if (nudge.kind === "first_model") {
     return {
       note: `Every Label is in ${nudge.images_per_label}+ images`,

@@ -19,6 +19,11 @@
             "title": "Min Size",
             "type": "integer"
           },
+          "running_low": {
+            "description": "fewer images left to annotate than this, and the Dashboard Nudges to add more",
+            "title": "Running Low",
+            "type": "integer"
+          },
           "share_types": {
             "items": {
               "$ref": "#/components/schemas/ShareType"
@@ -40,9 +45,31 @@
           "share_types",
           "default_share_type",
           "min_size",
-          "blur_threshold"
+          "blur_threshold",
+          "running_low"
         ],
         "title": "AddToPoolConfig",
+        "type": "object"
+      },
+      "AddToPoolNudge": {
+        "description": "Why to add pictures to the Pool: fewer than `limit` images are left to annotate (GLOSSARY).",
+        "properties": {
+          "left": {
+            "description": "images left to annotate: Unannotated and Incomplete images",
+            "title": "Left",
+            "type": "integer"
+          },
+          "limit": {
+            "description": "the Nudge shows while `left` is below this",
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "left",
+          "limit"
+        ],
+        "title": "AddToPoolNudge",
         "type": "object"
       },
       "AddToPoolRequest": {
@@ -136,6 +163,25 @@
           "count"
         ],
         "title": "AddToPoolRequest",
+        "type": "object"
+      },
+      "AnnotateNudge": {
+        "description": "Why to annotate: Unannotated or Incomplete images are left, which annotate shows (GLOSSARY).",
+        "properties": {
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "integer"
+          },
+          "unannotated": {
+            "title": "Unannotated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unannotated",
+          "incomplete"
+        ],
+        "title": "AnnotateNudge",
         "type": "object"
       },
       "AnnotateRequest": {
@@ -932,79 +978,46 @@
         "title": "MediaTypes",
         "type": "string"
       },
-      "Nudge": {
-        "description": "Why to start a Training run (GLOSSARY).\n\n`new_data`: Annotations were saved after the newest run with a model began.\n`first_model`: there is no model yet, and every Label is in at least `images_per_label` images.",
+      "Nudges": {
+        "description": "The Nudge for each step, shown under its button; null when there is no reason to take that step now.",
         "properties": {
-          "annotated": {
-            "description": "new_data: images saved with Boxes since, by annotate sessions in the Project log",
-            "title": "Annotated",
-            "type": "integer"
-          },
-          "images_per_label": {
+          "add_to_pool": {
             "anyOf": [
               {
-                "type": "integer"
+                "$ref": "#/components/schemas/AddToPoolNudge"
               },
               {
                 "type": "null"
               }
-            ],
-            "description": "first_model: the highest of 50, 100, 150 that every Label's images (with at least one Box of it) reach",
-            "title": "Images Per Label"
+            ]
           },
-          "kind": {
-            "enum": [
-              "new_data",
-              "first_model"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "negative": {
-            "description": "new_data: images saved as Negative samples since",
-            "title": "Negative",
-            "type": "integer"
-          },
-          "run": {
+          "annotate": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/AnnotateNudge"
               },
               {
                 "type": "null"
               }
-            ],
-            "description": "new_data: the newest Training run with a model, that the saved Annotations are newer than",
-            "title": "Run"
+            ]
           },
-          "sessions": {
-            "description": "new_data: the annotate sessions they were saved in",
-            "title": "Sessions",
-            "type": "integer"
-          },
-          "test_reserve_changed": {
+          "train": {
             "anyOf": [
               {
-                "type": "boolean"
+                "$ref": "#/components/schemas/TrainNudge"
               },
               {
                 "type": "null"
               }
-            ],
-            "description": "new_data: the test Split is no longer what the run was scored on, so a new run's scores are not directly comparable with its scores (ADR 0008); null when the Pool cannot be read",
-            "title": "Test Reserve Changed"
+            ]
           }
         },
         "required": [
-          "kind",
-          "run",
-          "annotated",
-          "negative",
-          "sessions",
-          "test_reserve_changed",
-          "images_per_label"
+          "add_to_pool",
+          "annotate",
+          "train"
         ],
-        "title": "Nudge",
+        "title": "Nudges",
         "type": "object"
       },
       "PickFolderRequest": {
@@ -1808,6 +1821,81 @@
           "settings"
         ],
         "title": "TrainConfig",
+        "type": "object"
+      },
+      "TrainNudge": {
+        "description": "Why to start a Training run (GLOSSARY).\n\n`new_data`: Annotations were saved after the newest run with a model began.\n`first_model`: there is no model yet, and every Label is in at least `images_per_label` images.",
+        "properties": {
+          "annotated": {
+            "description": "new_data: images saved with Boxes since, by annotate sessions in the Project log",
+            "title": "Annotated",
+            "type": "integer"
+          },
+          "images_per_label": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "first_model: the highest of 50, 100, 150 that every Label's images (with at least one Box of it) reach",
+            "title": "Images Per Label"
+          },
+          "kind": {
+            "enum": [
+              "new_data",
+              "first_model"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "negative": {
+            "description": "new_data: images saved as Negative samples since",
+            "title": "Negative",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "new_data: the newest Training run with a model, that the saved Annotations are newer than",
+            "title": "Run"
+          },
+          "sessions": {
+            "description": "new_data: the annotate sessions they were saved in",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "test_reserve_changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "new_data: the test Split is no longer what the run was scored on, so a new run's scores are not directly comparable with its scores (ADR 0008); null when the Pool cannot be read",
+            "title": "Test Reserve Changed"
+          }
+        },
+        "required": [
+          "kind",
+          "run",
+          "annotated",
+          "negative",
+          "sessions",
+          "test_reserve_changed",
+          "images_per_label"
+        ],
+        "title": "TrainNudge",
         "type": "object"
       },
       "TrainRequest": {
@@ -2621,22 +2709,14 @@
     },
     "/api/nudge": {
       "get": {
-        "description": "Why to start a Training run, when Annotations were saved after the newest run with a model began.",
+        "description": "The Nudge for each step (Add to Pool, Annotate, Train): why to take it now, or null for none.",
         "operationId": "getNudge",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Nudge"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Getnudge"
+                  "$ref": "#/components/schemas/Nudges"
                 }
               }
             },
