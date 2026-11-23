@@ -713,9 +713,10 @@
           },
           "on": {
             "default": "test",
-            "description": "test: the run's test Split (val when it has none); pool: the Pool; folder: `folder`",
+            "description": "test: the run's test Split as it was trained (val when it has none); test_reserve: the Pool's Test reserve as it is now, for a run trained from the Pool (ADR 0027); pool: the Pool; folder: `folder`",
             "enum": [
               "test",
+              "test_reserve",
               "pool",
               "folder"
             ],
@@ -1380,6 +1381,12 @@
               }
             ],
             "title": "Family"
+          },
+          "from_pool": {
+            "default": false,
+            "description": "trained from the Project's Pool, so it can be inspected on the current Test reserve",
+            "title": "From Pool",
+            "type": "boolean"
           },
           "label_scores": {
             "description": "per Label, of the newest test",

@@ -146,7 +146,7 @@ function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: stri
       {detail && summary.scores && <ScoreTable overall={summary.scores} labels={detail.label_scores} split={summary.split} confidence={summary.confidence} />}
       {detail && <RunTests detail={detail} busy={props.busy} onEnd={tested} />}
 
-      <RunActions summary={summary} config={config} onStarted={props.onStarted} />
+      <RunActions summary={summary} detail={detail} config={config} onStarted={props.onStarted} />
       <DeleteRun summary={summary} trainedFromIt={detail?.trained_from_it ?? []} onDeleted={props.onStarted} />
     </div>
   );
@@ -240,8 +240,8 @@ function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | 
   );
 }
 
-function RunActions(props: { summary: RunSummary; config: Config; onStarted: () => void }) {
-  const { summary, config } = props;
+function RunActions(props: { summary: RunSummary; detail?: RunDetail; config: Config; onStarted: () => void }) {
+  const { summary, detail, config } = props;
   const windowsReason = config.windows.reason ?? null;
   const noModel = summary.onnx ? null : "This run has no ONNX model to inspect with";
   const [folder, setFolder] = useState("");
@@ -251,7 +251,7 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
   const [commandId, setCommandId] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
 
-  const inspect = async (on: "test" | "folder") => {
+  const inspect = async (on: "test" | "test_reserve" | "folder") => {
     setProblem(null);
     const result = await started(
       api.POST("/api/commands/inspect", { body: { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes } }),
@@ -272,6 +272,9 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
   };
 
   const inspectReason = windowsReason ?? noModel;
+  // Two buttons only when they would show different images or Boxes (ADR 0027).
+  const trainedOn = detail?.tests.find((t) => t.by === "train")?.test_fingerprint ?? null;
+  const reserveChanged = !!detail?.from_pool && !!detail.current_fingerprint && trainedOn !== detail.current_fingerprint;
   return (
     <div className="run-actions">
       {summary.state === "running" ? (
@@ -285,10 +288,24 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
         </div>
       ) : (
         <>
+          {reserveChanged && (
+            <p className="hint">The Test reserve has changed since this run was trained: its images or Boxes differ from the run's test Split.</p>
+          )}
           <div className="button-row">
-            <button type="button" className="primary" onClick={() => inspect("test")} disabled={inspectReason !== null} title={inspectReason ?? "The images every run is scored on"}>
-              Inspect on the Test reserve
-            </button>
+            {reserveChanged ? (
+              <>
+                <button type="button" className="primary" onClick={() => inspect("test_reserve")} disabled={inspectReason !== null} title={inspectReason ?? "The Pool's Test reserve with its Boxes as they are now, as jdas test scores it"}>
+                  Inspect the Test reserve (now)
+                </button>
+                <button type="button" onClick={() => inspect("test")} disabled={inspectReason !== null} title={inspectReason ?? "The copy the run was trained and first tested with, Boxes as they were then"}>
+                  Inspect its test Split (as trained)
+                </button>
+              </>
+            ) : (
+              <button type="button" className="primary" onClick={() => inspect("test")} disabled={inspectReason !== null} title={inspectReason ?? "The images every run is scored on"}>
+                Inspect on the Test reserve
+              </button>
+            )}
             <button type="button" onClick={() => setChoosing(!choosing)} disabled={inspectReason !== null} title={inspectReason ?? undefined} aria-expanded={choosing}>
               Inspect a folder…
             </button>

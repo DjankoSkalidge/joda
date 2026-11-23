@@ -136,8 +136,15 @@ def run_summary(run_dir: Path) -> RunSummary:
     return RunSummary(**_summary_fields(run_dir, read_record(run_dir)))
 
 
-def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | None = None) -> RunDetail:
-    """`fingerprint` gives the current Test reserve's fingerprint for a list of Labels."""
+def trained_from_pool(record: dict, pool: Path) -> bool:
+    """Whether the run's Training set was made from `pool` (its structure record says so)."""
+    source = record.get("pool")
+    return isinstance(source, str) and Path(source) == pool.resolve()
+
+
+def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | None = None,
+               pool: Path | None = None) -> RunDetail:
+    """`fingerprint` gives the current Test reserve's fingerprint for a list of Labels; `pool` is the Project's."""
     record = read_record(run_dir)
     fields = _summary_fields(run_dir, record)
     record = record or {}
@@ -148,6 +155,7 @@ def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | N
         **fields,
         tests=tests,
         current_fingerprint=fingerprint(labels) if fingerprint and labels else None,
+        from_pool=pool is not None and trained_from_pool(record, pool),
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
         ultralytics_version=_str(record.get("ultralytics_version")),

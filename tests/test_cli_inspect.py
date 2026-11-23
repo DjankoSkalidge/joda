@@ -7,7 +7,7 @@ from conftest import make_image
 from jdas.cli import main
 from jdas.detector import ModelUnavailable, Prediction
 from jdas.inspection import ManualStatus
-from jdas.pool import Box, Pool
+from jdas.pool import Box, Pool, TestReserve
 
 
 class FakeDetector:
@@ -427,3 +427,61 @@ def test_the_command_to_continue_puts_its_options_before_a_double_dash(tmp_path,
 
     assert f"to continue: jdas inspect --mistakes --start-from a.jpg -- best.onnx {tmp_path}" in capsys.readouterr().err
 
+
+# --- --test-reserve (ADR 0027) ---------------------------------------------------------------
+
+
+def _pool_with_a_test_reserve(folder, labels=("cat", "dog")):
+    """t1 and t2 are reserved for Test, a is not; t2 is checked for cat only."""
+    for name in ["a.jpg", "t1.jpg", "t2.jpg"]:
+        make_image(folder, name)
+    return Pool.create(
+        folder, list(labels),
+        {"a.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)], "t1.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)],
+         "t2.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2), Box("bird", 0.2, 0.2, 0.1, 0.1)] if "bird" in labels
+         else [Box("cat", 0.5, 0.5, 0.2, 0.2)]},
+        checked={"t2.jpg": ["cat"]},
+        reserve=TestReserve(reserved={"t1.jpg", "t2.jpg"}, not_reserved={"a.jpg"}),
+    )
+
+
+def test_test_reserve_shows_only_the_reserved_images_usable_for_the_models_labels(tmp_path):
+    _pool_with_a_test_reserve(tmp_path)  # t2 is not checked for dog, which the model knows
+
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--test-reserve"])
+
+    assert code == 0
+    assert ui.session.images == ["t1.jpg"]
+
+
+def test_test_reserve_shows_the_boxes_as_they_are_now(tmp_path):
+    pool = _pool_with_a_test_reserve(tmp_path)
+    pool.save_annotation("t1.jpg", [Box("dog", 0.3, 0.3, 0.1, 0.1)])
+
+    _, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--test-reserve"])
+
+    ui.session.toggle_manual()
+    ui.session._index = 0
+    assert ui.session.manual_boxes == [Box("dog", 0.3, 0.3, 0.1, 0.1)]
+
+
+def test_test_reserve_needs_a_pool(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+
+    code, _, loaded = run(["inspect", "best.onnx", str(tmp_path), "--test-reserve"])
+
+    assert code == 1 and loaded == []
+    assert "--test-reserve needs a Pool" in capsys.readouterr().err
+
+
+def test_a_box_of_a_label_the_model_does_not_know_is_no_mistake(tmp_path):
+    # The model knows cat and dog; t2 also has a bird, a Label it was not trained on (ADR 0017).
+    _pool_with_a_test_reserve(tmp_path, labels=("cat", "dog", "bird"))
+    pool = Pool.open(tmp_path)
+    pool.save_annotation("t2.jpg", pool.annotation("t2.jpg"))  # saving checks it for every Label, dog too
+
+    _, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--test-reserve", "--mistakes"])
+
+    ui.session._index = ui.session.images.index("t2.jpg")
+    assert ui.session.manual_status is ManualStatus.ANNOTATED
+    assert ui.session.disagreement.missed == 0  # the bird is not counted against the model

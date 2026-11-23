@@ -469,7 +469,7 @@ def test_train_refuses_while_another_run_is_running(project, commands):
 # --- inspect ----------------------------------------------------------------------------------
 
 
-def exported_run(project, name="001-yolo26m", test_split=True):
+def exported_run(project, name="001-yolo26m", test_split=True, pool=None):
     run = project / "runs" / name
     training_set = run / "training_set"
     splits = ["train", "val", *(["test"] if test_split else [])]
@@ -482,7 +482,8 @@ def exported_run(project, name="001-yolo26m", test_split=True):
     (run / "weights").mkdir()
     onnx = run / "weights" / "best.onnx"
     onnx.write_bytes(b"onnx")
-    (run / "jdas_train.json").write_text(json.dumps({"training_set": str(training_set), "onnx": str(onnx)}))
+    record = {"training_set": str(training_set), "onnx": str(onnx), "pool": str(pool.resolve()) if pool else None}
+    (run / "jdas_train.json").write_text(json.dumps(record))
     return run
 
 
@@ -527,6 +528,36 @@ def test_inspect_can_show_only_the_mistakes(project, commands):
     detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name, "on": "pool", "mistakes": True}))
 
     assert args_of(detail) == ["inspect", "--mistakes", "--", str(run / "weights" / "best.onnx"), str(project / "pool")]
+
+
+def test_inspect_on_the_current_test_reserve_opens_the_pool(project, commands):
+    run = exported_run(project, pool=project / "pool")
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name, "on": "test_reserve",
+                                                                     "mistakes": True}))
+
+    assert args_of(detail) == ["inspect", "--test-reserve", "--mistakes", "--", str(run / "weights" / "best.onnx"),
+                               str(project / "pool")]
+
+
+def test_inspect_on_the_current_test_reserve_needs_a_run_trained_from_the_pool(project, commands, tmp_path):
+    run = exported_run(project, pool=tmp_path / "elsewhere")
+    c = client(project, commands)
+
+    response = post(c, "/api/commands/inspect", {"run": run.name, "on": "test_reserve"})
+
+    assert response.status_code == 409 and "not trained from this Project's Pool" in response.json()["detail"]
+    assert commands.list() == []
+
+
+def test_a_run_says_whether_it_was_trained_from_the_pool(project, commands, tmp_path):
+    exported_run(project, "001-from-pool", pool=project / "pool")
+    exported_run(project, "002-elsewhere", pool=tmp_path / "elsewhere")
+    c = client(project, commands)
+
+    assert c.get("/api/runs/001-from-pool").json()["from_pool"] is True
+    assert c.get("/api/runs/002-elsewhere").json()["from_pool"] is False
 
 
 def test_inspect_needs_an_onnx_model(project, commands):

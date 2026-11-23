@@ -15,6 +15,7 @@ from jdas.inspection import (
     MAX_THRESHOLD,
     MIN_THRESHOLD,
     InspectionSession,
+    ManualBoxes,
     JUDGED,
     STATUSES,
     PoolBoxes,
@@ -282,6 +283,11 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         "e.g. --status annotated negative; FOLDER must be a Pool (default: every image)",
     )
     parser.add_argument(
+        "--test-reserve", action="store_true",
+        help="show only the Pool's Test reserve: the images a run of MODEL's Labels is tested on, with their "
+        "Manual Boxes as they are now; FOLDER must be a Pool (default: every image)",
+    )
+    parser.add_argument(
         "--start-from", metavar="IMAGE",
         help="open at IMAGE, as printed when an earlier Inspection closed; the images before it "
         "stay reachable (default: the first image)",
@@ -494,18 +500,25 @@ def _inspect(
     images = find_images(args.folder)
     if not images:
         raise JdasError(f"no images in {args.folder} or its subfolders")
-    if args.status:
-        images = _images_with_status(args.folder, images, args.status)
-    if args.mistakes:
-        _count_judged(args.folder, images)
-    start = _start_index(args, images)
+    if (args.test_reserve or args.status) and not (args.folder / METADATA_FILENAME).exists():
+        flag = "--test-reserve" if args.test_reserve else "--status"
+        raise JdasError(f"{flag} needs a Pool, a folder with a {METADATA_FILENAME}; {args.folder} has none")
+    if args.mistakes and manual_boxes_for(args.folder, images, []) is None:  # refused before the model loads
+        _count_judged(args.folder, images, None)
 
     model = load_model(args.model, MIN_THRESHOLD)
     print(
         f"Model {args.model.name} on the {model.device}, Labels: {', '.join(model.labels)}",
         file=sys.stderr,
     )
+    if args.test_reserve:
+        images = _images_in_test_reserve(args.folder, images, model.labels)
+    if args.status:
+        images = _images_with_status(args.folder, images, args.status, model.labels)
     manual = manual_boxes_for(args.folder, images, model.labels)
+    if args.mistakes:
+        _count_judged(args.folder, images, manual)
+    start = _start_index(args, images)
     labels = list(model.labels)
     if isinstance(manual, PoolBoxes):
         labels += [label for label in manual.pool.labels if label not in labels]
@@ -516,7 +529,9 @@ def _inspect(
     threshold = args.min_confidence
     if threshold is None:
         threshold = starting_threshold(args.model)
-    session = InspectionSession(args.folder, images, model.predict, threshold, manual, start, args.mistakes)
+    session = InspectionSession(
+        args.folder, images, model.predict, threshold, manual, start, args.mistakes, labels=list(model.labels)
+    )
     ui(session, labels)
 
     marked = session.marked
@@ -576,9 +591,8 @@ def _continue_command(command_line: str, image: str, mistakes: bool) -> str:
     return shlex.join([*kept, *options])
 
 
-def _count_judged(folder: Path, images: list[str]) -> None:
+def _count_judged(folder: Path, images: list[str], manual: ManualBoxes | None) -> None:
     """Say how many of the images can be judged for Mistakes; refuse when none can (ADR 0025)."""
-    manual = manual_boxes_for(folder, images, [])
     if manual is None:
         raise JdasError(
             f"--mistakes needs Manual Boxes: a Pool, or a Training set with YOLO label files; {folder} has neither"
@@ -589,10 +603,25 @@ def _count_judged(folder: Path, images: list[str]) -> None:
     print(f"{judged} of {len(images)} images can be judged for Mistakes (annotated or negative)", file=sys.stderr)
 
 
-def _images_with_status(folder: Path, images: list[str], statuses: list[str]) -> list[str]:
-    if not (folder / METADATA_FILENAME).exists():
-        raise JdasError(f"--status needs a Pool, a folder with a {METADATA_FILENAME}; {folder} has none")
-    pool = PoolBoxes(Pool.open(folder))
+def _images_in_test_reserve(folder: Path, images: list[str], model_labels: list[str]) -> list[str]:
+    """The images a run on the model's Labels is tested on now: the Pool's Test reserve (ADR 0027)."""
+    from jdas.structure import test_split
+
+    pool = Pool.open(folder)
+    labels = [label for label in pool.labels if label in model_labels]
+    if not labels:
+        raise JdasError(f"none of the model's Labels ({', '.join(model_labels)}) is in the Pool's Label set "
+                        f"({', '.join(pool.labels)})")
+    reserved = set(test_split(pool, labels))
+    kept = [name for name in images if name in reserved]
+    if not kept:
+        raise JdasError(f"the Test reserve of {folder} has no usable images for {', '.join(labels)}")
+    print(f"{len(kept)} images in the Test reserve, as they are now", file=sys.stderr)
+    return kept
+
+
+def _images_with_status(folder: Path, images: list[str], statuses: list[str], model_labels: list[str]) -> list[str]:
+    pool = PoolBoxes(Pool.open(folder), model_labels or None)
     wanted = {STATUSES[s] for s in statuses}
     kept = [name for name in images if pool.lookup(name)[0] in wanted]
     if not kept:

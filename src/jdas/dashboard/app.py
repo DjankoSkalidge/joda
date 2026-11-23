@@ -203,7 +203,7 @@ def create_app(
     @app.get("/api/runs/{name}", name="getRun", dependencies=[Depends(signed_in)])
     def get_run(name: str) -> RunDetail:
         """One Training run: its record, its tests and scores per Label, and its epochs so far."""
-        return run_detail(find_run(name), fingerprint)
+        return run_detail(find_run(name), fingerprint, project / POOL_DIR)
 
     def fingerprint(labels: list[str] | None) -> str | None:
         """The current Test reserve's fingerprint for `labels`, kept while the Pool is unchanged."""

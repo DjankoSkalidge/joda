@@ -298,7 +298,8 @@ refuses while a run is tested.
 
 ```bash
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any folder of images
-jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test
+jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test   # as trained
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --test-reserve            # as it is now
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated negative incomplete
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --mistakes   # only where the model is wrong
@@ -313,6 +314,12 @@ folder is changed.
 `negative` (Negative samples), `incomplete`, `unannotated` and `lost`. It needs a Pool (a folder
 with `jdas_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
 or argparse takes them for statuses.
+
+`--test-reserve` shows only the Pool's Test reserve: the images a run on the model's Labels is
+tested on, with their Manual Boxes as they are in `jdas_metadata.json` now, the same images and
+Boxes `jdas test` scores. A run's own `training_set/images/test` is the copy it was trained and
+first tested with, and keeps the Boxes from then; after fixing Boxes, inspect with
+`--test-reserve` to see the model against the fixed ones (ADR 0027). It needs a Pool.
 
 Drag the slider to set the Confidence threshold (start value `--min-confidence`; by default where
 the run's F1 was best when MODEL is a Training run's export, otherwise 0.25);
@@ -330,7 +337,9 @@ In a Pool, images in the Test reserve carry a TEST RESERVE badge in the top-left
 
 **Mistakes** (`--mistakes`, or `W` in the window) shows only the annotated images and Negative
 samples where the Predictions at the Confidence threshold disagree with the Manual Boxes: a Manual
-Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). A
+Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). Only
+the model's Labels count: in a Pool, an image is judged once it is checked for those, and Boxes of
+other Labels (a run with `--only-labels`) are shown but never counted as missed. A
 Prediction matches a Manual Box with the same Label that it overlaps with an IoU of at least 0.5;
 a wrong Label is one missed and one extra. Incomplete, Unannotated and Lost images are never
 judged. `→`/`←` then run the model ahead until they reach the next Mistake ("checking 212 /

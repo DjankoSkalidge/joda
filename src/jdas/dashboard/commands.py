@@ -31,6 +31,7 @@ from jdas.dashboard.models import (
     InspectRequest,
     TrainRequest,
 )
+from jdas.dashboard.reading import trained_from_pool
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import JdasError
@@ -358,6 +359,11 @@ def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[
     status: list[str] = []
     if request.on == "test":
         folder = _test_images(run_dir.name, record)
+    elif request.on == "test_reserve":
+        folder = project / POOL_DIR
+        if not trained_from_pool(record, folder):
+            raise Refused(f"Training run {run_dir.name} was not trained from this Project's Pool, so it has no "
+                          "Test reserve to inspect now; inspect its test Split instead")
     elif request.on == "pool":
         folder = project / POOL_DIR
         status = list(request.status)
@@ -366,6 +372,8 @@ def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[
             raise BadRequest("inspecting a folder needs the folder")
         folder = _folder(request.folder, "the folder")
     args = [*_opt("min-confidence", request.min_confidence)]
+    if request.on == "test_reserve":
+        args.append("--test-reserve")
     if status:
         args += ["--status", *status]
     if request.mistakes:

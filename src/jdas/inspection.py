@@ -78,10 +78,16 @@ class ManualBoxes(Protocol):
 
 
 class PoolBoxes:
-    """Manual Boxes from the Metadata file in the folder's root."""
+    """Manual Boxes from the Metadata file in the folder's root.
 
-    def __init__(self, pool: Pool):
+    `labels` are the Labels an image is judged by, e.g. the model's: an image checked
+    for those is complete, and one with no Boxes of them is a Negative sample, as in a
+    Training set with only those Labels (ADR 0017). Every Box is still returned, to show.
+    """
+
+    def __init__(self, pool: Pool, labels: list[str] | None = None):
         self.pool = pool
+        self.labels = [label for label in pool.labels if labels is None or label in labels] or list(pool.labels)
 
     def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
         if self.pool.is_lost(name):
@@ -89,9 +95,10 @@ class PoolBoxes:
         boxes = self.pool.annotation(name)
         if boxes is None:
             return ManualStatus.UNANNOTATED, []
-        if self.pool.is_incomplete(name):
+        if not set(self.labels) <= set(self.pool.checked_labels(name) or []):
             return ManualStatus.INCOMPLETE, boxes
-        return (ManualStatus.ANNOTATED if boxes else ManualStatus.NEGATIVE), boxes
+        judged = any(box.label in self.labels for box in boxes)
+        return (ManualStatus.ANNOTATED if judged else ManualStatus.NEGATIVE), boxes
 
     def in_test_reserve(self, name: str) -> bool:
         return self.pool.is_reserved(name)
@@ -153,7 +160,7 @@ def manual_boxes_for(folder: Path, images: list[str], model_labels: list[str]) -
     used when at least one image has one.
     """
     if (folder / METADATA_FILENAME).exists():
-        return PoolBoxes(Pool.open(folder))
+        return PoolBoxes(Pool.open(folder), model_labels or None)
     source = YoloLabelBoxes(folder, model_labels)
     for name in images:
         path = yolo_label_path(source.folder / name)
@@ -267,6 +274,7 @@ class InspectionSession:
         manual: ManualBoxes | None = None,
         start: int = 0,
         only_mistakes: bool = False,
+        labels: list[str] | None = None,
     ):
         if not images:
             raise ValueError("an Inspection needs at least one image")
@@ -277,6 +285,7 @@ class InspectionSession:
         self._predict = predict
         self.threshold = threshold
         self.manual = manual
+        self.labels = None if labels is None else list(labels)  # the model's; only their Boxes are judged
         self.show_manual = False
         self.only_mistakes = only_mistakes and manual is not None
         self.notice: str | None = None  # what the last scan has to say, until the image changes
@@ -405,6 +414,8 @@ class InspectionSession:
         predictions = self.predictions
         if self.error:
             return None
+        if self.labels is not None:  # a Box of a Label the model does not know is no Mistake of the model's
+            boxes = [box for box in boxes if box.label in self.labels]
         return compare(predictions, boxes)
 
     def scan(self, direction: int, from_current: bool = False) -> Scan:

@@ -215,6 +215,8 @@ class RunDetail(RunSummary):
         description="the fingerprint of the current Test reserve for the run's Labels: when the newest test's "
         "differs, testing it again (jdas test) makes it comparable with runs tested on the current one"
     )
+    from_pool: bool = Field(
+        False, description="trained from the Project's Pool, so it can be inspected on the current Test reserve")
     split_counts: dict[str, int] | None = Field(
         description="images per Split of the run's Training set (train, val, test); null when it does not say"
     )
@@ -319,9 +321,11 @@ class InspectRequest(BaseModel):
     """`jdas inspect` with a Training run's ONNX model."""
 
     run: str = Field(description="the Training run whose model to inspect with; it must be exported to ONNX")
-    on: Literal["test", "pool", "folder"] = Field(
+    on: Literal["test", "test_reserve", "pool", "folder"] = Field(
         default="test",
-        description="test: the run's test Split (val when it has none); pool: the Pool; folder: `folder`",
+        description="test: the run's test Split as it was trained (val when it has none); test_reserve: the "
+        "Pool's Test reserve as it is now, for a run trained from the Pool (ADR 0027); pool: the Pool; "
+        "folder: `folder`",
     )
     folder: str | None = Field(default=None, description="with on=folder: the folder to inspect (an absolute path)")
     status: list[StatusName] = Field(default=[], description="with on=pool: only images with these statuses")
