@@ -40,7 +40,7 @@ from jdas.project_log import now as log_now
 log = logging.getLogger(__name__)
 
 DEFAULT_MIN_SIZE = 320  # pixels on the shorter side; half of YOLO's 640 training size
-MIN_VIDEO_SECONDS = 1.0
+MIN_VIDEO_FRAMES = 5
 VIDEO_WINDOW = (0.10, 0.90)  # frames are taken between these shares of a video's length
 MIN_FRAME_GAP = 0.10  # frames of one video lie at least this share of its length apart
 FRAME_TRIES = 3  # moments tried in a video before it is given up
@@ -336,8 +336,8 @@ class _Picker:
         """The video's info, or None when it is too short, too small or already given up."""
         if video not in self._videos:
             info = probe_video(video)
-            if info.duration is not None and info.duration < MIN_VIDEO_SECONDS:
-                log.debug("skipped %s: shorter than %g s", video, MIN_VIDEO_SECONDS)
+            if info.frames is not None and info.frames < MIN_VIDEO_FRAMES:
+                log.debug("skipped %s: fewer than %d frames", video, MIN_VIDEO_FRAMES)
                 info = None
             elif info.width and info.height and min(info.width, info.height) < self.min_size:
                 log.debug("skipped %s: smaller than %d px", video, self.min_size)

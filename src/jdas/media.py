@@ -88,25 +88,41 @@ class VideoInfo:
     duration: float | None  # seconds
     width: int | None
     height: int | None
+    frames: int | None = None
 
 
 def probe_video(video: Path) -> VideoInfo:
-    """Length and frame size of a video, from one ffprobe call."""
+    """Length, frame size and frame count of a video, from one ffprobe call."""
     try:
         result = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "format=duration:stream=width,height", "-of", "json", str(video)],
+             "-show_entries", "format=duration:stream=width,height,nb_frames,avg_frame_rate", "-of", "json", str(video)],
             capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECONDS, check=False,
         )
         data = json.loads(result.stdout or "{}")
     except (OSError, subprocess.SubprocessError, ValueError):
         return VideoInfo(None, None, None)
     stream = (data.get("streams") or [{}])[0]
+    duration = _number(data.get("format", {}).get("duration"), float)
     return VideoInfo(
-        duration=_number(data.get("format", {}).get("duration"), float),
+        duration=duration,
         width=_number(stream.get("width"), int),
         height=_number(stream.get("height"), int),
+        frames=_frame_count(stream, duration),
     )
+
+
+def _frame_count(stream: dict, duration: float | None) -> int | None:
+    """The stream's frame count, or its length times its frame rate when the container does not say."""
+    frames = _number(stream.get("nb_frames"), int)
+    if frames is not None:
+        return frames
+    numerator, _, denominator = str(stream.get("avg_frame_rate", "")).partition("/")
+    rate = _number(numerator, float)
+    per = _number(denominator or "1", float)
+    if duration is None or not rate or not per:
+        return None
+    return round(duration * rate / per)
 
 
 def _number(value, kind):

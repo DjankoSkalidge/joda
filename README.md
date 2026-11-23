@@ -97,7 +97,7 @@ would be read as its value.
   length. Only when every item has been used do videos give more frames, at least 10% of their
   length apart.
 - Skipped, and replaced by another pick from the same folder: unreadable files, images and videos
-  under `--min-size`, videos shorter than 1 second, and pictures that are too dark (mean
+  under `--min-size`, videos of fewer than 5 frames, and pictures that are too dark (mean
   brightness under 8%), too light (over 92%) or too flat (the 5th to 95th percentile brightness
   under 10% apart). A video gets 3 tries at other moments before it is given up.
 - Never picked: hidden files and folders, `profile.png` (written by another tool into media libraries),

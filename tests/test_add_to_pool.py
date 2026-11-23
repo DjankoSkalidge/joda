@@ -285,9 +285,15 @@ def test_videos_give_spread_out_frames_once_the_pool_runs_dry(tmp_path):
 
 @needs_ffmpeg
 def test_short_and_small_videos_are_skipped(tmp_path):
-    video(tmp_path / "src" / "short.mp4", seconds=0.5)
+    video(tmp_path / "src" / "short.mp4", seconds=0.4)  # 4 frames
     video(tmp_path / "src" / "small.mp4", seconds=5, size="160x120")
     assert add_to_pool(tmp_path / "src", tmp_path / "out", count=3).written == 0
+
+
+@needs_ffmpeg
+def test_a_video_of_five_frames_is_long_enough(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=0.5)  # 5 frames
+    assert add_to_pool(tmp_path / "src", tmp_path / "out", count=1).written == 1
 
 
 @needs_ffmpeg
