@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { api, problemOf, started, type Config, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
-import { Marked } from "./AnnotationsPanel";
+import { Marked, MistakesCheck } from "./AnnotationsPanel";
 import { CommandStatus } from "./CommandStatus";
 import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
@@ -246,6 +246,7 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
   const noModel = summary.onnx ? null : "This run has no ONNX model to inspect with";
   const [folder, setFolder] = useState("");
   const [choosing, setChoosing] = useState(false);
+  const [mistakes, setMistakes] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [commandId, setCommandId] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
@@ -253,7 +254,7 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
   const inspect = async (on: "test" | "folder") => {
     setProblem(null);
     const result = await started(
-      api.POST("/api/commands/inspect", { body: { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [] } }),
+      api.POST("/api/commands/inspect", { body: { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes } }),
     );
     if (!result.ok) return setProblem(result.detail);
     setCommandId(result.data.id);
@@ -292,6 +293,7 @@ function RunActions(props: { summary: RunSummary; config: Config; onStarted: () 
               Inspect a folder…
             </button>
           </div>
+          <MistakesCheck checked={mistakes} onChange={setMistakes} />
           {choosing && (
             <form
               className="form"

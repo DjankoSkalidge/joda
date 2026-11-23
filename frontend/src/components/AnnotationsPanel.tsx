@@ -169,6 +169,7 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
   const [run, setRun] = useState("");
   const [statuses, setStatuses] = useState<StatusName[]>(["unannotated"]);
   const [confidence, setConfidence] = useState("");
+  const [mistakes, setMistakes] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [commandId, setCommandId] = useState<string | null>(null);
   const inspect = props.config.inspect;
@@ -183,7 +184,7 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
     setProblem(null);
     const result = await started(
       api.POST("/api/commands/inspect", {
-        body: { run: chosen, on: "pool", status: statuses, min_confidence: floatOrNull(confidence) },
+        body: { run: chosen, on: "pool", status: statuses, min_confidence: floatOrNull(confidence), mistakes },
       }),
     );
     if (!result.ok) return setProblem(result.detail);
@@ -217,6 +218,7 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
         </div>
         <p className="hint">None ticked: every image.</p>
       </fieldset>
+      <MistakesCheck checked={mistakes} onChange={setMistakes} />
       <div className="field">
         <label htmlFor="confidence">Confidence threshold to start with</label>
         <input
@@ -237,6 +239,17 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
       <CommandStatus id={commandId} running="Inspect is open…" done="Inspection closed." onEnd={props.onStarted} />
       <Marked id={commandId} windowsReason={props.config.windows.reason ?? null} onStarted={props.onStarted} />
     </form>
+  );
+}
+
+/** "Only Mistakes" for an Inspection: W toggles it in the window too (ADR 0025). */
+export function MistakesCheck(props: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <div className="field">
+      <label className="check" title="Annotated images and Negative samples where the Predictions miss a Manual Box or add one, at the Confidence threshold">
+        <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} /> Only Mistakes (W in the window)
+      </label>
+    </div>
   );
 }
 

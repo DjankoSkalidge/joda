@@ -290,6 +290,7 @@ jdas inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any
 jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated negative incomplete
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --mistakes   # only where the model is wrong
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid
@@ -306,7 +307,7 @@ Drag the slider to set the Confidence threshold (start value `--min-confidence`;
 the run's F1 was best when MODEL is a Training run's export, otherwise 0.25);
 Predictions below it disappear as you drag. Keys: `→`/`←` next/previous image, `+`/`-` move
 the threshold by 0.05, hold `Space` to hide the Predictions, `B` show/hide
-Manual Boxes, `M` mark/unmark the image, `Esc` close.
+Manual Boxes, `W` only Mistakes on/off, `M` mark/unmark the image, `Esc` close.
 
 **Manual Boxes**, the Boxes you drew, are offered (button and `B`) when the folder has a
 `jdas_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
@@ -314,6 +315,17 @@ looks for them (`…/images/test/a.jpg` → `…/labels/test/a.txt`, named from 
 next to them). They are dashed, with the Label in italics below. The status line says whether
 the image is annotated, a Negative sample, Unannotated, Incomplete or Lost. Inspect the test
 Split rather than the Pool for an honest picture: the model has learned from the train images.
+In a Pool, images in the Test reserve carry a TEST RESERVE badge in the top-left corner.
+
+**Mistakes** (`--mistakes`, or `W` in the window) shows only the annotated images and Negative
+samples where the Predictions at the Confidence threshold disagree with the Manual Boxes: a Manual
+Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). A
+Prediction matches a Manual Box with the same Label that it overlaps with an IoU of at least 0.5;
+a wrong Label is one missed and one extra. Incomplete, Unannotated and Lost images are never
+judged. `→`/`←` then run the model ahead until they reach the next Mistake ("checking 212 /
+1830…"; `Esc` stops there), and the status line says "2 missed · 1 extra". Moving the threshold
+changes what counts from the next step on, never the image you are on. It needs Manual Boxes, and
+works with `--status`: `--status annotated incomplete --mistakes` judges the annotated ones (ADR 0025).
 
 **Marked images** are printed on stdout when the window closes, one per line, relative to the
 folder. For a Pool those are the names `annotate --redo` takes:
@@ -331,7 +343,8 @@ it never mixes with the Marked images:
 Stopped at 0412.jpg (412 of 1830); to continue: jdas inspect best.onnx /home/you/projects/cats/pool --start-from 0412.jpg
 ```
 
-`--start-from IMAGE` opens at that image; the images before it stay reachable with `←`. Nothing
+`--start-from IMAGE` opens at that image; the images before it stay reachable with `←`. The
+command has `--mistakes` when only Mistakes was on as the window closed. Nothing
 is stored for this: the printed command is all a later session needs.
 
 The model runs on each image the first time it is shown (about 0.1–0.3 s on a CPU) and the

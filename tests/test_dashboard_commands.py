@@ -516,6 +516,15 @@ def test_inspect_on_the_pool_by_status_or_on_any_folder(project, commands, tmp_p
     assert args_of(folder) == ["inspect", "--", onnx, str(tmp_path)]
 
 
+def test_inspect_can_show_only_the_mistakes(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name, "on": "pool", "mistakes": True}))
+
+    assert args_of(detail) == ["inspect", "--mistakes", "--", str(run / "weights" / "best.onnx"), str(project / "pool")]
+
+
 def test_inspect_needs_an_onnx_model(project, commands):
     run = exported_run(project)
     (run / "weights" / "best.onnx").unlink()

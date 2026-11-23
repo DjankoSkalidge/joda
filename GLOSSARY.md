@@ -136,6 +136,10 @@ _Avoid_: Score cut-off, min score
 The Boxes a person drew for an image, shown during an Inspection next to the Predictions. They come from the folder's Metadata file, or from the YOLO label files of a Training set.
 _Avoid_: Ground truth, labels (for Boxes)
 
+**Mistake**:
+An annotated image or Negative sample whose Predictions at the Confidence threshold disagree with its Manual Boxes: a Manual Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). Incomplete, Unannotated and Lost images are never Mistakes. See ADR 0025.
+_Avoid_: Error, failure, wrong image
+
 **Marked image**:
 An image flagged during an Inspection for later attention, such as fixing its Boxes or adding similar pictures. The marked images are listed when the Inspection ends.
 _Avoid_: Flagged, starred, selected

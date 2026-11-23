@@ -366,6 +366,8 @@ def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[
     args = [*_opt("min-confidence", request.min_confidence)]
     if status:
         args += ["--status", *status]
+    if request.mistakes:
+        args.append("--mistakes")
     return [*args, "--", onnx, str(folder)]
 
 

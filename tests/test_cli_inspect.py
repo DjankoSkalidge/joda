@@ -331,3 +331,99 @@ def test_start_from_an_image_left_out_by_status_says_so(tmp_path, capsys):
 
     assert code == 1
     assert "b.jpg is not one of the negative images" in capsys.readouterr().err
+
+
+# --- Mistakes (ADR 0025) ----------------------------------------------------------------
+
+
+def test_mistakes_starts_the_window_with_only_mistakes_on(tmp_path, capsys):
+    _pool_with_every_type(tmp_path)
+
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--mistakes"])
+
+    assert code == 0
+    assert ui.session.only_mistakes
+    assert ui.session.images == ["a.jpg", "i.jpg", "l.jpg", "n.jpg", "u.jpg"]  # W can switch it off
+    assert "2 of 5 images can be judged for Mistakes (annotated or negative)" in capsys.readouterr().err
+
+
+def test_without_mistakes_the_window_shows_every_image(tmp_path):
+    _pool_with_every_type(tmp_path)
+
+    _, ui, _ = run(["inspect", "best.onnx", str(tmp_path)])
+
+    assert not ui.session.only_mistakes
+
+
+def test_mistakes_is_refused_on_a_folder_without_manual_boxes(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+
+    code, ui, loaded = run(["inspect", "best.onnx", str(tmp_path), "--mistakes"])
+
+    assert code == 1
+    assert ui.session is None
+    assert loaded == []
+    assert "--mistakes needs Manual Boxes" in capsys.readouterr().err
+
+
+def test_mistakes_with_statuses_that_are_never_judged_is_refused(tmp_path, capsys):
+    _pool_with_every_type(tmp_path)
+
+    code, ui, loaded = run(["inspect", "best.onnx", str(tmp_path), "--status", "unannotated", "incomplete", "--mistakes"])
+
+    assert code == 1
+    assert loaded == []
+    assert "--mistakes judges only annotated and negative images" in capsys.readouterr().err
+
+
+def test_mistakes_with_status_counts_the_judged_images_among_those_shown(tmp_path, capsys):
+    _pool_with_every_type(tmp_path)
+
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--status", "annotated", "incomplete", "--mistakes"])
+
+    assert code == 0
+    assert ui.session.images == ["a.jpg", "i.jpg"]
+    assert "1 of 2 images can be judged for Mistakes" in capsys.readouterr().err
+
+
+def test_mistakes_on_a_pool_with_no_judged_image_is_refused(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+    Pool.create(tmp_path, ["cat"], {})
+
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--mistakes"])
+
+    assert code == 1
+    assert "no annotated or negative images" in capsys.readouterr().err
+
+
+class TogglingUI:
+    """Stands in for the window: toggles Only Mistakes, then closes."""
+
+    def __init__(self):
+        self.session = None
+
+    def __call__(self, session, labels):
+        self.session = session
+        session.toggle_only_mistakes()
+
+
+def test_the_command_to_continue_follows_whether_only_mistakes_was_on_at_the_end(tmp_path, capsys):
+    _pool_with_every_type(tmp_path)
+    load = lambda model, min_score: FakeDetector()
+
+    main(["inspect", "best.onnx", str(tmp_path)], inspect_ui=TogglingUI(), load_model=load)
+    assert f"to continue: jdas inspect best.onnx {tmp_path} --mistakes --start-from a.jpg" in capsys.readouterr().err
+
+    main(["inspect", "best.onnx", str(tmp_path), "--mistakes"], inspect_ui=TogglingUI(), load_model=load)
+    assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from a.jpg" in capsys.readouterr().err
+
+
+def test_the_command_to_continue_puts_its_options_before_a_double_dash(tmp_path, capsys):
+    # The Dashboard starts inspect as: jdas inspect [options] -- MODEL FOLDER
+    _pool_with_every_type(tmp_path)
+
+    main(["inspect", "--", "best.onnx", str(tmp_path)], inspect_ui=TogglingUI(),
+         load_model=lambda model, min_score: FakeDetector())
+
+    assert f"to continue: jdas inspect --mistakes --start-from a.jpg -- best.onnx {tmp_path}" in capsys.readouterr().err
+

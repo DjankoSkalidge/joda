@@ -7,16 +7,18 @@ from PIL import Image
 
 from jdas.detector import Prediction
 from jdas.inspection import (
+    Disagreement,
     InspectionSession,
     ManualStatus,
     PoolBoxes,
     YoloLabelBoxes,
+    compare,
     find_images,
     manual_boxes_for,
     read_data_yaml_names,
     yolo_label_path,
 )
-from jdas.pool import Box, Pool
+from jdas.pool import Box, Pool, TestReserve
 
 
 def prediction(confidence, label="cat"):
@@ -340,3 +342,257 @@ def test_an_image_too_large_to_decode_safely_shows_an_error(tmp_path, monkeypatc
 
     assert session.image is None
     assert "cannot read the image" in session.error
+
+
+# --- Mistakes (ADR 0025) ----------------------------------------------------------------
+
+CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
+
+
+def at(box, confidence=0.9, label=None):
+    return Prediction(Box(label or box.label, box.cx, box.cy, box.w, box.h), confidence)
+
+
+def test_predictions_matching_every_manual_box_are_no_mistake():
+    assert compare([at(CAT)], [CAT]) == Disagreement(missed=0, extra=0)
+    assert not compare([at(CAT)], [CAT]).is_mistake
+    assert not compare([], []).is_mistake
+
+
+def test_a_manual_box_without_a_prediction_is_missed_and_a_prediction_without_one_is_extra():
+    dog = Box("dog", 0.2, 0.2, 0.1, 0.1)
+
+    assert compare([], [CAT]) == Disagreement(missed=1, extra=0)
+    assert compare([at(CAT), at(dog)], [CAT]) == Disagreement(missed=0, extra=1)
+    assert compare([at(dog)], []).is_mistake  # any Prediction on a Negative sample
+
+
+def test_a_prediction_with_the_wrong_label_is_one_missed_and_one_extra():
+    assert compare([at(CAT, label="dog")], [CAT]) == Disagreement(missed=1, extra=1)
+
+
+def test_a_prediction_matches_from_an_iou_of_one_half():
+    # Same height; overlap 0.1 of widths 0.2 and 0.2 -> IoU 1/3; overlap 0.15 -> IoU 0.6
+    third = Box("cat", 0.6, 0.5, 0.2, 0.2)
+    sixty = Box("cat", 0.55, 0.5, 0.2, 0.2)
+
+    assert compare([at(third)], [CAT]) == Disagreement(missed=1, extra=1)
+    assert compare([at(sixty)], [CAT]) == Disagreement(missed=0, extra=0)
+
+
+def test_each_manual_box_matches_one_prediction_the_most_confident_first():
+    # Two Predictions on one cat: the second is a duplicate, so extra.
+    assert compare([at(CAT, 0.6), at(CAT, 0.9)], [CAT]) == Disagreement(missed=0, extra=1)
+
+
+def test_a_prediction_takes_the_manual_box_it_overlaps_most():
+    a = Box("cat", 0.50, 0.5, 0.2, 0.2)
+    b = Box("cat", 0.56, 0.5, 0.2, 0.2)
+    # The first Prediction sits on b and overlaps a too (IoU 0.54); the second overlaps only a.
+    predictions = [at(Box("cat", 0.56, 0.5, 0.2, 0.2), 0.9), at(Box("cat", 0.44, 0.5, 0.2, 0.2), 0.5)]
+
+    assert compare(predictions, [a, b]) == Disagreement(0, 0)
+
+
+class ModelBySize:
+    """Gives the Predictions listed for an image's width, and counts which widths it ran on."""
+
+    def __init__(self, by_width):
+        self.by_width = by_width
+        self.ran = []
+
+    def __call__(self, image):
+        self.ran.append(image.size[0])
+        return list(self.by_width.get(image.size[0], []))
+
+
+def mistakes_pool(tmp_path, predictions, annotations, lost=(), reserved=()):
+    """A Pool of images named by their width, e.g. 41.jpg, with a model giving `predictions` per width."""
+    names = sorted({*predictions, *annotations, *lost})
+    for width in names:
+        make_image(tmp_path, f"{width}.jpg", size=(width, 30))
+    Pool.create(
+        tmp_path, ["cat", "dog"], {f"{w}.jpg": boxes for w, boxes in annotations.items()},
+        reserve=TestReserve(reserved={f"{w}.jpg" for w in reserved}),
+    )
+    pool = Pool.open(tmp_path)
+    for width in lost:
+        pool.lose(f"{width}.jpg")
+    return ModelBySize(predictions)
+
+
+def mistakes_session(tmp_path, model, **kwargs):
+    images = find_images(tmp_path)
+    return InspectionSession(tmp_path, images, model, manual=manual_boxes_for(tmp_path, images, []), **kwargs)
+
+
+def test_the_current_image_says_how_its_predictions_disagree_at_the_threshold(tmp_path):
+    model = mistakes_pool(tmp_path, {41: [at(CAT, 0.3)]}, {41: [CAT]})
+    session = mistakes_session(tmp_path, model, threshold=0.25)
+
+    assert session.disagreement == Disagreement(0, 0)
+    session.set_threshold(0.4)
+    assert session.disagreement == Disagreement(missed=1, extra=0)
+
+
+def test_only_annotated_images_and_negative_samples_are_judged(tmp_path):
+    model = mistakes_pool(tmp_path, {}, {41: [CAT], 42: []}, lost=[43])
+    make_image(tmp_path, "44.jpg")  # Unannotated
+    session = mistakes_session(tmp_path, model)
+
+    judged = []
+    for _ in session.images:
+        judged.append(session.disagreement is not None)
+        session.next()
+    assert judged == [True, True, False, False]
+
+
+def test_an_incomplete_image_is_not_judged(tmp_path):
+    for name in ["a.jpg"]:
+        make_image(tmp_path, name)
+    Pool.create(tmp_path, ["cat", "dog"], {"a.jpg": [CAT]}, checked={"a.jpg": ["cat"]})
+    session = mistakes_session(tmp_path, FakeModel())
+
+    assert session.disagreement is None
+
+
+def test_an_image_the_model_failed_on_is_not_judged(tmp_path):
+    mistakes_pool(tmp_path, {}, {41: [CAT]})
+
+    def failing(image):
+        raise RuntimeError("out of memory")
+
+    assert mistakes_session(tmp_path, failing).disagreement is None
+
+
+def test_without_manual_boxes_there_is_no_mistakes_filter(tmp_path):
+    session = session_for(tmp_path, ["a.jpg"])
+
+    assert session.disagreement is None
+    session.toggle_only_mistakes()
+    assert not session.only_mistakes
+
+
+def scan_all(scan):
+    while not scan.step():
+        pass
+    return scan
+
+
+def test_scanning_forward_stops_at_the_next_mistake(tmp_path):
+    model = mistakes_pool(
+        tmp_path, {41: [at(CAT)], 42: [at(CAT)], 43: [], 44: [at(CAT)]},
+        {41: [CAT], 42: [CAT], 43: [CAT], 44: []},
+    )
+    session = mistakes_session(tmp_path, model)
+
+    scan = scan_all(session.scan(+1))
+
+    assert scan.found
+    assert session.image_name == "43.jpg"
+    assert session.disagreement == Disagreement(missed=1, extra=0)
+    scan_all(session.scan(+1))
+    assert session.image_name == "44.jpg"
+    scan_all(session.scan(-1))
+    assert session.image_name == "43.jpg"
+
+
+def test_a_scan_skips_images_that_are_not_judged(tmp_path):
+    model = mistakes_pool(tmp_path, {42: [at(CAT)], 43: [at(CAT)]}, {41: [CAT], 43: []}, lost=[42])
+    session = mistakes_session(tmp_path, model)
+
+    scan_all(session.scan(+1))
+
+    assert session.image_name == "43.jpg"
+
+
+def test_a_scan_from_the_current_image_stops_there_if_it_is_a_mistake(tmp_path):
+    model = mistakes_pool(tmp_path, {41: []}, {41: [CAT], 42: [CAT]})
+    session = mistakes_session(tmp_path, model)
+
+    assert scan_all(session.scan(+1, from_current=True)).found
+    assert session.image_name == "41.jpg"
+
+
+def test_a_scan_finding_nothing_stays_put_and_says_so(tmp_path):
+    model = mistakes_pool(tmp_path, {41: [], 42: [at(CAT)], 43: [at(CAT)]}, {41: [CAT], 42: [CAT], 43: [CAT]})
+    session = mistakes_session(tmp_path, model, threshold=0.3)
+
+    scan = scan_all(session.scan(+1))
+
+    assert not scan.found
+    assert session.image_name == "41.jpg"
+    assert session.notice == "no more Mistakes after this at threshold 0.30"
+    assert scan_all(session.scan(-1)).found is False
+    assert session.notice == "no more Mistakes before this at threshold 0.30"
+    session.next()
+    assert session.notice is None
+
+
+def test_a_scan_shows_its_progress_and_runs_the_model_once_per_image(tmp_path):
+    model = mistakes_pool(tmp_path, {41: [at(CAT)], 42: [at(CAT)], 43: []}, {41: [CAT], 42: [CAT], 43: [CAT]})
+    session = mistakes_session(tmp_path, model)
+    scan = session.scan(+1)
+
+    assert scan.progress == (2, 3)
+    assert not scan.step()
+    assert scan.progress == (3, 3)
+    assert scan.step() and scan.found
+    scan_all(session.scan(-1))
+
+    assert sorted(model.ran) == [41, 42, 43]
+
+
+def test_a_cancelled_scan_leaves_the_session_at_the_last_image_checked(tmp_path):
+    model = mistakes_pool(tmp_path, {}, {41: [], 42: [], 43: [], 44: [CAT]})
+    session = mistakes_session(tmp_path, model)
+    scan = session.scan(+1)
+    scan.step()
+    scan.step()
+
+    scan.cancel()
+
+    assert scan.done
+    assert not scan.found
+    assert session.image_name == "43.jpg"
+    assert session.notice is None
+
+
+def test_a_scan_judges_at_the_threshold_when_it_runs(tmp_path):
+    model = mistakes_pool(tmp_path, {42: [at(CAT, 0.3)]}, {41: [], 42: [CAT]})
+    session = mistakes_session(tmp_path, model, threshold=0.25)
+    assert not scan_all(session.scan(+1)).found
+
+    session.set_threshold(0.5)
+    assert scan_all(session.scan(+1)).found
+    assert session.image_name == "42.jpg"
+
+
+def test_the_mistakes_filter_toggles_and_can_start_on(tmp_path):
+    model = mistakes_pool(tmp_path, {}, {41: []})
+    session = mistakes_session(tmp_path, model, only_mistakes=True)
+
+    assert session.only_mistakes
+    session.toggle_only_mistakes()
+    assert not session.only_mistakes
+
+
+def test_images_in_the_test_reserve_are_known(tmp_path):
+    model = mistakes_pool(tmp_path, {}, {41: [CAT], 42: [CAT]}, reserved=[42])
+    session = mistakes_session(tmp_path, model)
+
+    assert not session.in_test_reserve
+    session.next()
+    assert session.in_test_reserve
+
+
+def test_a_training_set_has_no_test_reserve_to_show(tmp_path):
+    root = training_set(tmp_path)
+    folder = root / "images" / "test"
+    images = find_images(folder)
+    session = InspectionSession(
+        folder, images, FakeModel(), manual=manual_boxes_for(folder, images, []), start=images.index("boxed.jpg")
+    )
+
+    assert not session.in_test_reserve
+    assert session.disagreement is not None  # label files are judged too

@@ -10,7 +10,7 @@ import tkinter as tk
 
 from PIL import Image, ImageTk
 
-from jdas.inspection import MAX_THRESHOLD, MIN_THRESHOLD, InspectionSession
+from jdas.inspection import MAX_THRESHOLD, MIN_THRESHOLD, InspectionSession, Scan
 from jdas.pool import Box
 from jdas.annotate_ui import CANVAS_BG, PALETTE
 from jdas.viewport import Viewport
@@ -19,6 +19,7 @@ from jdas.viewport import Viewport
 # press follows within this many milliseconds.
 _KEY_REPEAT_MS = 80
 _MANUAL_DASH = (6, 4)
+_RESERVE_BADGE = "#d08000"
 
 
 class InspectionWindow:
@@ -30,6 +31,7 @@ class InspectionWindow:
         self._shown_key: tuple | None = None
         self.hide_predictions = False
         self._release_job: str | None = None
+        self.scan: Scan | None = None  # a search for the nearest Mistake, while it runs
 
         root.title("jdas inspect")
         root.geometry("1100x800")
@@ -42,8 +44,8 @@ class InspectionWindow:
 
         actions = tk.Frame(root)
         actions.pack(fill="x", padx=8, pady=(2, 8))
-        tk.Button(actions, text="◀ Previous (←)", command=self._do(session.previous)).pack(side="left")
-        tk.Button(actions, text="Next (→) ▶", command=self._do(session.next)).pack(side="left", padx=4)
+        tk.Button(actions, text="◀ Previous (←)", command=self._do(self.go(-1))).pack(side="left")
+        tk.Button(actions, text="Next (→) ▶", command=self._do(self.go(+1))).pack(side="left", padx=4)
         tk.Label(actions, text="Threshold (− / +)").pack(side="left", padx=(16, 4), anchor="s")
         self.threshold = tk.DoubleVar(value=session.threshold)
         tk.Scale(
@@ -52,6 +54,10 @@ class InspectionWindow:
             takefocus=0,  # with focus, a Scale would take the arrow keys meant for browsing
         ).pack(side="left")
         tk.Button(actions, text="Close (Esc)", command=root.destroy).pack(side="right")
+        self.mistakes_button = None
+        if session.has_manual:
+            self.mistakes_button = tk.Button(actions, command=self._do(self.toggle_mistakes))
+            self.mistakes_button.pack(side="right", padx=4)
         self.mark_button = tk.Button(actions, command=self._do(session.toggle_mark))
         self.mark_button.pack(side="right", padx=4)
         self.manual_button = None
@@ -62,12 +68,13 @@ class InspectionWindow:
         hint = "Hold Space to hide Predictions"
         if session.has_manual:
             hint += "    ·    Manual Boxes are dashed, with the Label in italics below"
+            hint += "    ·    W shows only the Mistakes"
         tk.Label(root, text=hint, fg="gray", anchor="w").pack(fill="x", padx=8, pady=(0, 6))
 
         self.canvas.bind("<Configure>", lambda _e: self.render())
         for key, action in [
-            ("<Right>", session.next),
-            ("<Left>", session.previous),
+            ("<Right>", self.go(+1)),
+            ("<Left>", self.go(-1)),
             ("<plus>", session.raise_threshold),
             ("<equal>", session.raise_threshold),
             ("<KP_Add>", session.raise_threshold),
@@ -75,20 +82,71 @@ class InspectionWindow:
             ("<KP_Subtract>", session.lower_threshold),
             ("<KeyPress-b>", session.toggle_manual),
             ("<KeyPress-m>", session.toggle_mark),
+            ("<KeyPress-w>", self.toggle_mistakes),
         ]:
             root.bind(key, lambda _e, action=action: self._do(action)())
         root.bind("<KeyPress-space>", self.on_space_press)
         root.bind("<KeyRelease-space>", self.on_space_release)
-        root.bind("<Escape>", lambda _e: root.destroy())
+        root.bind("<Escape>", lambda _e: self.on_escape())
+        if session.only_mistakes:
+            root.after_idle(lambda: self.start_scan(+1, from_current=True))
 
     def _do(self, action):
         def run():
+            if self.scan is not None:  # nothing else while a scan runs; Esc cancels it
+                return
             action()
             self.render()
 
         return run
 
+    def on_escape(self) -> None:
+        if self.scan is not None:
+            self.scan.cancel()
+            self.scan = None
+            self.render()
+        else:
+            self.root.destroy()
+
+    # --- Mistakes: Next and Previous scan for them when Only Mistakes is on
+
+    def go(self, direction: int):
+        def move():
+            if self.session.only_mistakes:
+                self.start_scan(direction)
+            elif direction > 0:
+                self.session.next()
+            else:
+                self.session.previous()
+
+        return move
+
+    def toggle_mistakes(self) -> None:
+        s = self.session
+        s.toggle_only_mistakes()
+        if s.only_mistakes and not (s.disagreement and s.disagreement.is_mistake):
+            self.start_scan(+1, from_current=True)
+
+    def start_scan(self, direction: int, from_current: bool = False) -> None:
+        self.scan = self.session.scan(direction, from_current)
+        self._scan_step()
+
+    def _scan_step(self) -> None:
+        scan = self.scan
+        if scan is None:  # cancelled
+            return
+        if scan.step():
+            self.scan = None
+            self.render()
+            return
+        index, total = scan.progress
+        self.status.config(text=f"checking {index} / {total} for Mistakes…    Esc stops", fg="black")
+        self.root.after(1, self._scan_step)
+
     def on_slider(self, value: str) -> None:
+        if self.scan is not None:
+            self.threshold.set(self.session.threshold)
+            return
         if float(value) != self.session.threshold:
             self.session.set_threshold(float(value))
             self.render()
@@ -114,6 +172,8 @@ class InspectionWindow:
     # --- state -> screen
 
     def render(self) -> None:
+        if self.scan is not None:  # the scan shows its progress until it is done
+            return
         s = self.session
         index, total = s.position
         predictions = s.predictions  # runs the model the first time an image is shown
@@ -121,10 +181,14 @@ class InspectionWindow:
                  f"{len(predictions)} Prediction{'' if len(predictions) == 1 else 's'}"]
         if s.manual_status is not None:
             parts.append(f"[{s.manual_status.value}]")
+        if s.only_mistakes:
+            parts.append(self._mistake_text())
         if s.is_marked:
             parts.append("MARKED")
         if s.error:
             parts.append(s.error)
+        if s.notice:
+            parts.append(s.notice)
         self.status.config(text="    ".join(parts), fg="#c03030" if s.error else "black")
         if self.threshold.get() != s.threshold:  # moved by a key: move the slider along
             self.threshold.set(s.threshold)
@@ -132,6 +196,8 @@ class InspectionWindow:
         if self.manual_button is not None:
             verb = "Hide" if s.show_manual else "Show"
             self.manual_button.config(text=f"{verb} manual bounding boxes (B)")
+        if self.mistakes_button is not None:
+            self.mistakes_button.config(text=f"Only Mistakes: {'on' if s.only_mistakes else 'off'} (W)")
 
         self.canvas.delete("all")
         image = s.image
@@ -153,6 +219,26 @@ class InspectionWindow:
             for prediction in reversed(predictions):  # best drawn last, on top
                 box = prediction.box
                 self._draw(view, box, f"{box.label} {prediction.confidence:.2f}")
+        if s.in_test_reserve:
+            self._badge(view, "TEST RESERVE")
+
+    def _mistake_text(self) -> str:
+        s = self.session
+        d = s.disagreement
+        if d is None:
+            return "not judged"
+        if not d.is_mistake:
+            return f"not a Mistake at {s.threshold:.2f}"
+        return f"{d.missed} missed · {d.extra} extra"
+
+    def _badge(self, view: Viewport, text: str) -> None:
+        left, top, _, _ = view.image_rect
+        item = self.canvas.create_text(
+            left + 8, top + 6, text=text, anchor="nw", fill="black", font=("TkDefaultFont", 11, "bold"),
+        )
+        x0, y0, x1, y1 = self.canvas.bbox(item)
+        self.canvas.create_rectangle(x0 - 5, y0 - 3, x1 + 5, y1 + 3, fill=_RESERVE_BADGE, outline=_RESERVE_BADGE)
+        self.canvas.tag_raise(item)
 
     def _draw(self, view: Viewport, box: Box, text: str, dash=None, tag_below=False) -> None:
         color = self.colors.get(box.label, "white")

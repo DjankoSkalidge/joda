@@ -705,6 +705,12 @@
             ],
             "title": "Min Confidence"
           },
+          "mistakes": {
+            "default": false,
+            "description": "start with only the Mistakes shown (ADR 0025)",
+            "title": "Mistakes",
+            "type": "boolean"
+          },
           "on": {
             "default": "test",
             "description": "test: the run's test Split (val when it has none); pool: the Pool; folder: `folder`",

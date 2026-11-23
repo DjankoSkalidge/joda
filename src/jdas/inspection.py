@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -62,9 +63,17 @@ STATUSES = {
 }
 
 
+# The statuses whose Manual Boxes are complete enough to judge Predictions by (ADR 0025).
+JUDGED = {ManualStatus.ANNOTATED, ManualStatus.NEGATIVE}
+
+
 class ManualBoxes(Protocol):
     def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
         """The status and Manual Boxes of an image, by its path relative to the folder."""
+        ...
+
+    def in_test_reserve(self, name: str) -> bool:
+        """Whether the image is reserved for Test; only a Pool knows."""
         ...
 
 
@@ -83,6 +92,9 @@ class PoolBoxes:
         if self.pool.is_incomplete(name):
             return ManualStatus.INCOMPLETE, boxes
         return (ManualStatus.ANNOTATED if boxes else ManualStatus.NEGATIVE), boxes
+
+    def in_test_reserve(self, name: str) -> bool:
+        return self.pool.is_reserved(name)
 
 
 def yolo_label_path(image: Path) -> Path | None:
@@ -123,6 +135,9 @@ class YoloLabelBoxes:
             return ManualStatus.UNREADABLE, []
         return (ManualStatus.ANNOTATED if boxes else ManualStatus.NEGATIVE), boxes
 
+    def in_test_reserve(self, name: str) -> bool:
+        return False
+
     def _names_for(self, label_path: Path) -> dict[int, str]:
         # The Training set root is the folder holding the `labels` folder.
         root = next(p for p in label_path.parents if p.name == "labels").parent
@@ -147,6 +162,98 @@ def manual_boxes_for(folder: Path, images: list[str], model_labels: list[str]) -
     return None
 
 
+# --- Mistakes (ADR 0025) ---------------------------------------------------------------
+
+MATCH_IOU = 0.5  # as mAP50
+
+
+@dataclass(frozen=True)
+class Disagreement:
+    """How an image's Predictions differ from its Manual Boxes."""
+
+    missed: int  # Manual Boxes no Prediction matches
+    extra: int  # Predictions matching no Manual Box
+
+    @property
+    def is_mistake(self) -> bool:
+        return bool(self.missed or self.extra)
+
+
+def iou(a: Box, b: Box) -> float:
+    """Intersection over union of two Boxes."""
+    w = min(a.cx + a.w / 2, b.cx + b.w / 2) - max(a.cx - a.w / 2, b.cx - b.w / 2)
+    h = min(a.cy + a.h / 2, b.cy + b.h / 2) - max(a.cy - a.h / 2, b.cy - b.h / 2)
+    if w <= 0 or h <= 0:
+        return 0.0
+    overlap = w * h
+    return overlap / (a.w * a.h + b.w * b.h - overlap)
+
+
+def compare(predictions: list[Prediction], manual: list[Box]) -> Disagreement:
+    """Match Predictions to Manual Boxes, the most confident Prediction first.
+
+    A Prediction takes the unmatched Manual Box with its Label that it overlaps most,
+    if their IoU is at least MATCH_IOU. A wrong Label is so one missed and one extra.
+    """
+    unmatched = list(manual)
+    extra = 0
+    for prediction in sorted(predictions, key=lambda p: p.confidence, reverse=True):
+        p = prediction.box
+        candidates = [(iou(p, box), i) for i, box in enumerate(unmatched) if box.label == p.label]
+        best = max(candidates, default=(0.0, -1))
+        if best[0] >= MATCH_IOU:
+            del unmatched[best[1]]
+        else:
+            extra += 1
+    return Disagreement(missed=len(unmatched), extra=extra)
+
+
+class Scan:
+    """A search for the nearest Mistake, one image per step so a window stays responsive.
+
+    The session moves along as images are checked. Found, it stays at the Mistake;
+    not found, it goes back to where the scan started; cancelled, it stays at the
+    last image checked.
+    """
+
+    def __init__(self, session: InspectionSession, direction: int, from_current: bool):
+        self._session = session
+        self._direction = direction
+        self._start = session._index
+        self._next = session._index if from_current else session._index + direction
+        self.found: bool | None = None
+
+    @property
+    def done(self) -> bool:
+        return self.found is not None
+
+    @property
+    def progress(self) -> tuple[int, int]:
+        """The image to check next, counted from 1, and how many there are."""
+        return self._next + 1, len(self._session.images)
+
+    def step(self) -> bool:
+        """Check one image; True when the scan is done."""
+        if self.done:
+            return True
+        s = self._session
+        if not 0 <= self._next < len(s.images):
+            s._move(self._start)
+            word = "after" if self._direction > 0 else "before"
+            s.notice = f"no more Mistakes {word} this at threshold {s.threshold:.2f}"
+            self.found = False
+            return True
+        s._move(self._next)
+        self._next += self._direction
+        if s.disagreement is not None and s.disagreement.is_mistake:
+            self.found = True
+        return self.done
+
+    def cancel(self) -> None:
+        if not self.done:
+            self.found = False
+
+
 # --- the session ---------------------------------------------------------------
 
 
@@ -159,6 +266,7 @@ class InspectionSession:
         threshold: float = DEFAULT_THRESHOLD,
         manual: ManualBoxes | None = None,
         start: int = 0,
+        only_mistakes: bool = False,
     ):
         if not images:
             raise ValueError("an Inspection needs at least one image")
@@ -170,6 +278,8 @@ class InspectionSession:
         self.threshold = threshold
         self.manual = manual
         self.show_manual = False
+        self.only_mistakes = only_mistakes and manual is not None
+        self.notice: str | None = None  # what the last scan has to say, until the image changes
         self._index = start
         self._marked: set[str] = set()
         self._predictions: dict[str, list[Prediction]] = {}
@@ -191,10 +301,15 @@ class InspectionSession:
         return self._index + 1, len(self.images)
 
     def next(self) -> None:
-        self._index = min(self._index + 1, len(self.images) - 1)
+        self._move(min(self._index + 1, len(self.images) - 1))
 
     def previous(self) -> None:
-        self._index = max(self._index - 1, 0)
+        self._move(max(self._index - 1, 0))
+
+    def _move(self, index: int) -> None:
+        if index != self._index:
+            self.notice = None
+        self._index = index
 
     # --- the current image and its Predictions
 
@@ -268,6 +383,37 @@ class InspectionSession:
         if self.manual is None or not self.show_manual:
             return []
         return self.manual.lookup(self.image_name)[1]
+
+    # --- Mistakes
+
+    def toggle_only_mistakes(self) -> None:
+        if self.has_manual:
+            self.only_mistakes = not self.only_mistakes
+
+    @property
+    def disagreement(self) -> Disagreement | None:
+        """How the current image's Predictions differ from its Manual Boxes at the threshold.
+
+        None when the image is not judged: it has no complete Manual Boxes, or the model
+        could not run on it.
+        """
+        if self.manual is None:
+            return None
+        status, boxes = self.manual.lookup(self.image_name)
+        if status not in JUDGED:
+            return None
+        predictions = self.predictions
+        if self.error:
+            return None
+        return compare(predictions, boxes)
+
+    def scan(self, direction: int, from_current: bool = False) -> Scan:
+        """A search for the nearest Mistake: forward (+1) or back (-1), from the next image or this one."""
+        return Scan(self, direction, from_current)
+
+    @property
+    def in_test_reserve(self) -> bool:
+        return self.manual is not None and self.manual.in_test_reserve(self.image_name)
 
     # --- Marked images
 

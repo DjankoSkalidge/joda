@@ -15,6 +15,7 @@ from jdas.inspection import (
     MAX_THRESHOLD,
     MIN_THRESHOLD,
     InspectionSession,
+    JUDGED,
     STATUSES,
     PoolBoxes,
     find_images,
@@ -294,6 +295,12 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         help="open at IMAGE, as printed when an earlier Inspection closed; the images before it "
         "stay reachable (default: the first image)",
     )
+    parser.add_argument(
+        "--mistakes", action="store_true",
+        help="show only the Mistakes: annotated and negative images where the Predictions at the "
+        "Confidence threshold miss a Manual Box or add one; toggle it in the window with W. "
+        "FOLDER needs Manual Boxes (default: every image)",
+    )
     parser.set_defaults(inspect_parser=parser)
 
 
@@ -489,11 +496,17 @@ def _inspect(
         args.inspect_parser.error(f"--min-confidence must be from {MIN_THRESHOLD} to {MAX_THRESHOLD}")
     if not args.folder.is_dir():
         raise JdasError(f"{args.folder} is not a folder")
+    if args.mistakes and args.status and not {STATUSES[s] for s in args.status} & JUDGED:
+        raise JdasError(
+            f"--mistakes judges only annotated and negative images; --status {' '.join(args.status)} has none"
+        )
     images = find_images(args.folder)
     if not images:
         raise JdasError(f"no images in {args.folder} or its subfolders")
     if args.status:
         images = _images_with_status(args.folder, images, args.status)
+    if args.mistakes:
+        _count_judged(args.folder, images)
     start = _start_index(args, images)
 
     model = load_model(args.model, MIN_THRESHOLD)
@@ -512,7 +525,7 @@ def _inspect(
     threshold = args.min_confidence
     if threshold is None:
         threshold = starting_threshold(args.model)
-    session = InspectionSession(args.folder, images, model.predict, threshold, manual, start)
+    session = InspectionSession(args.folder, images, model.predict, threshold, manual, start, args.mistakes)
     ui(session, labels)
 
     marked = session.marked
@@ -525,7 +538,7 @@ def _inspect(
     index, total = session.position
     print(
         f"Stopped at {session.image_name} ({index} of {total}); to continue: "
-        f"{_continue_command(command_line, session.image_name)}",
+        f"{_continue_command(command_line, session.image_name, session.only_mistakes)}",
         file=sys.stderr,
     )
     return 0
@@ -553,8 +566,8 @@ def _start_index(args: argparse.Namespace, images: list[str]) -> int:
     raise JdasError(f"--start-from {args.start_from} is not an image in {args.folder}")
 
 
-def _continue_command(command_line: str, image: str) -> str:
-    """The inspect command as typed, with --start-from set to `image`."""
+def _continue_command(command_line: str, image: str, mistakes: bool) -> str:
+    """The inspect command as typed, with --start-from set to `image` and --mistakes as it ended."""
     words = shlex.split(command_line)
     kept: list[str] = []
     skip = False
@@ -563,9 +576,26 @@ def _continue_command(command_line: str, image: str) -> str:
             skip = False
         elif word == "--start-from":
             skip = True
-        elif not word.startswith("--start-from="):
+        elif not word.startswith("--start-from=") and word != "--mistakes":
             kept.append(word)
-    return shlex.join([*kept, "--start-from", image])
+    options = [*(["--mistakes"] if mistakes else []), "--start-from", image]
+    if "--" in kept:  # as the Dashboard starts it: options go before the positionals
+        at = kept.index("--")
+        return shlex.join([*kept[:at], *options, *kept[at:]])
+    return shlex.join([*kept, *options])
+
+
+def _count_judged(folder: Path, images: list[str]) -> None:
+    """Say how many of the images can be judged for Mistakes; refuse when none can (ADR 0025)."""
+    manual = manual_boxes_for(folder, images, [])
+    if manual is None:
+        raise JdasError(
+            f"--mistakes needs Manual Boxes: a Pool, or a Training set with YOLO label files; {folder} has neither"
+        )
+    judged = sum(1 for name in images if manual.lookup(name)[0] in JUDGED)
+    if not judged:
+        raise JdasError(f"no annotated or negative images in {folder} to judge for Mistakes")
+    print(f"{judged} of {len(images)} images can be judged for Mistakes (annotated or negative)", file=sys.stderr)
 
 
 def _images_with_status(folder: Path, images: list[str], statuses: list[str]) -> list[str]:

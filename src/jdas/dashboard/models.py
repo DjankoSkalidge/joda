@@ -329,6 +329,7 @@ class InspectRequest(BaseModel):
     folder: str | None = Field(default=None, description="with on=folder: the folder to inspect (an absolute path)")
     status: list[StatusName] = Field(default=[], description="with on=pool: only images with these statuses")
     min_confidence: float | None = None
+    mistakes: bool = Field(default=False, description="start with only the Mistakes shown (ADR 0025)")
 
 
 class TestRequest(BaseModel):
