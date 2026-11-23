@@ -259,3 +259,70 @@ def test_an_image_too_large_to_decode_safely_is_unreadable(tmp_path, monkeypatch
 
     assert session.image is None
     assert session.error is not None
+
+
+def test_previous_shows_the_image_before_with_its_saved_boxes(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+    session.add_box(0.1, 0.2, 0.5, 0.4)
+    session.save_next()
+
+    session.previous()
+
+    assert session.image_name == "a.jpg"
+    assert session.position == (1, 2)
+    assert session.boxes == [Box("cat", 0.3, 0.3, 0.4, 0.2)]
+    assert not session.has_unsaved_changes
+
+
+def test_previous_on_the_first_image_does_nothing(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+
+    assert not session.can_go_back
+    session.previous()
+
+    assert session.image_name == "a.jpg"
+
+
+def test_saving_again_after_previous_replaces_the_annotation_and_counts_again(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+    session.add_box(0.1, 0.2, 0.5, 0.4)
+    session.save_next()
+
+    session.previous()
+    session.undo()
+    session.save_next()
+
+    assert session.image_name == "b.jpg"
+    assert Pool.open(tmp_path).annotation("a.jpg") == []
+    assert (session.summary.annotated, session.summary.negative) == (1, 1)
+
+
+def test_previous_reaches_skipped_and_lost_images(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg", "c.jpg"])
+    session.skip()
+    session.lose()
+
+    session.previous()
+    assert session.image_name == "b.jpg"
+    assert session.boxes == []
+    session.add_box(0.1, 0.1, 0.3, 0.3)
+    session.save_next()  # recovers the Lost image
+
+    pool = Pool.open(tmp_path)
+    assert not pool.is_lost("b.jpg")
+    assert pool.annotation("b.jpg") == [Box("cat", 0.2, 0.2, 0.2, 0.2)]
+
+    session.previous()
+    session.previous()
+    assert session.image_name == "a.jpg"
+    assert pool.annotation("a.jpg") is None
+
+
+def test_previous_from_the_end_returns_to_the_last_image(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+    session.save_next()
+    assert session.done
+
+    session.previous()
+
+    assert session.image_name == "a.jpg"

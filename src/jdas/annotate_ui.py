@@ -65,6 +65,8 @@ class AnnotationWindow:
 
         actions = tk.Frame(self.main)
         actions.pack(fill="x", padx=8, pady=(2, 8))
+        self.previous_button = tk.Button(actions, text="Previous (←)", command=self.previous)
+        self.previous_button.pack(side="left", padx=(0, 4))
         tk.Button(actions, text="Undo (Ctrl+Z)", command=self.undo).pack(side="left")
         tk.Label(actions, text="Right-click a box to delete it", fg="gray").pack(side="left", padx=12)
         self.save_button = tk.Button(actions, text="Save & Next (Enter / Space)", command=self.save_next)
@@ -82,6 +84,7 @@ class AnnotationWindow:
         root.bind("<KeyPress-s>", lambda _e: self.skip())
         root.bind("<KeyPress-l>", lambda _e: self.lose())
         root.bind("<Control-z>", lambda _e: self.undo())
+        root.bind("<Left>", lambda _e: self.previous())
         for n in range(1, 10):
             root.bind(f"<KeyPress-{n}>", lambda _e, n=n: self.select_label_number(n))
 
@@ -96,6 +99,7 @@ class AnnotationWindow:
         self.image = self.session.image
         # An unreadable image can only be Skipped or Lost.
         self.save_button.config(state="disabled" if self.session.error else "normal")
+        self.previous_button.config(state="normal" if self.session.can_go_back else "disabled")
         self.render()
 
     def render(self) -> None:
@@ -153,7 +157,7 @@ class AnnotationWindow:
         ]:
             tk.Label(frame, text=f"{name}: {count}", font=("TkDefaultFont", 12)).pack(anchor="center")
         tk.Button(frame, text="Close", command=self.root.destroy, width=12).pack(pady=(20, 0))
-        for key in ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-l>", "<Control-z>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
+        for key in ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-l>", "<Control-z>", "<Left>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
             self.root.unbind(key)
         self.root.bind("<Return>", lambda _e: self.root.destroy())
 
@@ -215,6 +219,16 @@ class AnnotationWindow:
 
     def lose(self) -> None:
         self._act(self.session.lose)
+
+    def previous(self) -> None:
+        if self.session.done or not self.session.can_go_back:
+            return
+        if self.session.has_unsaved_changes and not messagebox.askyesno(
+            "jdas", "This image has unsaved boxes. Go back anyway and lose them?"
+        ):
+            return
+        self.session.previous()
+        self.load_image()
 
     def _act(self, action) -> None:
         if self.session.done:

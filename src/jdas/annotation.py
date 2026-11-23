@@ -138,6 +138,20 @@ class AnnotationSession:
         self.summary.lost += 1
         self._advance()
 
+    @property
+    def can_go_back(self) -> bool:
+        return self._index > 0
+
+    def previous(self) -> None:
+        """Show the image before this one in the session, with its Annotation as saved now.
+
+        Unsaved Boxes on the current image are dropped. Saving it again replaces its
+        Annotation and counts in the Summary again.
+        """
+        if self.can_go_back:
+            self._index -= 1
+            self._load_current()
+
     def _advance(self) -> None:
         self._index += 1
         self._load_current()
