@@ -306,16 +306,13 @@ class TrainRequest(BaseModel):
     only_labels: list[str] | None = Field(
         default=None, description="train on these Labels only (ADR 0017); null: the whole Label set"
     )
-    epochs: int | None = Field(default=None, ge=1, description="train at most this many epochs")
-    patience: int | None = Field(default=None, ge=1, description="stop early after this many epochs without improving")
-    imgsz: int | None = Field(
-        default=None, ge=32, multiple_of=32,
-        description="the size images are scaled to; the run is tested and exported at this size too (ADR 0024)",
+    options: dict[str, int | float | str] = Field(
+        default={},
+        description="training settings this run changes, e.g. {\"epochs\": 200, \"lr0\": 0.001}; the keys and "
+        "their limits are GET /api/config's train.options (ADR 0024, 0026)",
     )
-    batch: float | None = Field(
-        default=None, gt=0,
-        description="images per batch (a whole number), or below 1 the share of GPU memory to fill",
-    )
+
+    model_config = {"extra": "forbid"}  # a setting sent outside `options` would otherwise be dropped unseen
 
 
 class InspectRequest(BaseModel):
@@ -376,11 +373,29 @@ class FamilyConfig(BaseModel):
         description="what this family trains with on top of the settings every run trains with")
 
 
+class OptionConfig(BaseModel):
+    """A training setting one run may change (train.OPTIONS), for a field of the Train dialog."""
+
+    key: str
+    label: str
+    kind: Literal["int", "float", "batch", "choice"] = Field(
+        description="batch: a whole number of images, or below 1 the share of GPU memory to fill")
+    help: str
+    low: float | None = Field(description="the least value; allowed unless `above`")
+    above: bool
+    high: float | None = Field(description="the largest value, allowed")
+    step: int | None = Field(description="the value must be a multiple of this")
+    choices: list[str]
+    default: int | float | str | None = Field(
+        description="Ultralytics' own value when no family sets it; null: Ultralytics picks one")
+
+
 class TrainConfig(BaseModel):
     families: list[FamilyConfig]
     val: float
     negatives: float
     settings: dict[str, str | int | float | bool] = Field(description="the settings every run trains with")
+    options: list[OptionConfig] = Field(description="the settings one run may change, in the order to show them")
 
 
 class InspectConfig(BaseModel):

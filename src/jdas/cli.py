@@ -222,39 +222,30 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_train_options(parser: argparse.ArgumentParser, settings: dict) -> None:
-    """--epochs, --patience, --imgsz and --batch: the settings one run may change (ADR 0024)."""
-    from jdas.train import IMGSZ_STEP
+    """--epochs, --lr0 and the rest: the settings one run may change, one flag per train.OPTIONS (ADR 0024, 0026)."""
+    from jdas.train import OPTIONS, option_default
 
     group = parser.add_argument_group("training settings", "change one of the settings above for this run only")
-    group.add_argument(
-        "--epochs", type=_option("epochs", int), metavar="N",
-        help=f"train at most N epochs (default {settings['epochs']})",
-    )
-    group.add_argument(
-        "--patience", type=_option("patience", int), metavar="N",
-        help=f"stop early after N epochs in a row without improving on val (default {settings['patience']})",
-    )
-    group.add_argument(
-        "--imgsz", type=_option("imgsz", int), metavar="PIXELS",
-        help=f"the size images are scaled to, a multiple of {IMGSZ_STEP}; larger finds smaller objects but needs "
-        f"more GPU memory and time. The run is tested and exported at this size too (default {settings['imgsz']})",
-    )
-    group.add_argument(
-        "--batch", type=_option("batch", float), metavar="B",
-        help="images per batch, or below 1 the share of GPU memory to fill, e.g. 0.7 "
-        f"(default {settings['batch']})",
-    )
+    for option in OPTIONS:
+        default = option_default(option.key, settings)
+        group.add_argument(
+            f"--{option.key.replace('_', '-')}", dest=option.key, type=_option(option.key, option.kind),
+            metavar=option.metavar if not option.choices else "{" + ",".join(option.choices) + "}",
+            help=f"{option.help} (default {'picked by Ultralytics' if default is None else default})",
+        )
 
 
-def _option(key: str, number: type) -> Callable[[str], int | float]:
+def _option(key: str, kind: str) -> Callable[[str], int | float | str]:
     """An argparse type for one of the training settings, checked as `jdas train` will use it."""
     from jdas.train import check_option
 
-    def parse(text: str) -> int | float:
-        try:
-            value = number(text)
-        except ValueError:
-            raise argparse.ArgumentTypeError(f"{text!r} is not a {'whole ' if number is int else ''}number") from None
+    def parse(text: str) -> int | float | str:
+        value: int | float | str = text
+        if kind != "choice":
+            try:
+                value = int(text) if kind == "int" else float(text)
+            except ValueError:
+                raise argparse.ArgumentTypeError(f"{text!r} is not a {'whole ' if kind == 'int' else ''}number") from None
         try:
             return check_option(key, value)
         except ValueError as e:
@@ -617,7 +608,7 @@ def _train(
     ask: Callable[[str], bool | None] | None,
 ) -> int:
     from jdas.project import resolve_pool
-    from jdas.train import FAMILIES, Ultralytics, ask_in_terminal, run_training
+    from jdas.train import FAMILIES, OPTIONS, Ultralytics, ask_in_terminal, run_training
 
     args.folder = resolve_pool(args.folder)
     outcome = run_training(
@@ -633,7 +624,7 @@ def _train(
         plan=_plan_for_training(args),
         note=args.note,
         log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
-        options={key: getattr(args, key) for key in ("epochs", "patience", "imgsz", "batch")},
+        options={option.key: getattr(args, option.key) for option in OPTIONS},
     )
     return 130 if outcome.interrupted else 0
 

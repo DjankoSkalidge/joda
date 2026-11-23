@@ -52,6 +52,7 @@ from jdas.dashboard.models import (
     FamilyConfig,
     InspectConfig,
     InspectRequest,
+    OptionConfig,
     LogEvent,
     Nudges,
     PickedFolder,
@@ -83,7 +84,7 @@ from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, JdasError, Pool
 from jdas.project import POOL_DIR
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
-from jdas.train import FAMILIES, SETTINGS
+from jdas.train import FAMILIES, OPTIONS, SETTINGS
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 log = logging.getLogger(__name__)
@@ -255,6 +256,9 @@ def create_app(
                                        models=list(f.models), settings=dict(f.own_settings))
                           for f in FAMILIES.values()],
                 val=DEFAULT_VAL, negatives=DEFAULT_NEGATIVE_RATIO, settings=SETTINGS,
+                options=[OptionConfig(key=o.key, label=o.label, kind=o.kind, help=o.help, low=o.low, above=o.above,
+                                      high=o.high, step=o.step, choices=list(o.choices), default=o.default)
+                         for o in OPTIONS],
             ),
             inspect=InspectConfig(
                 min_confidence=DEFAULT_THRESHOLD, min_confidence_lowest=MIN_THRESHOLD,

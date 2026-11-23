@@ -4,10 +4,11 @@ import pytest
 from conftest import make_image
 from test_yolo_folder import DATA_YAML, training_set
 
-from jdas.cli import main
+from jdas.cli import _build_parser, main
 from jdas.pool import Box, JdasError, Pool, TestReserve
 from jdas.train import (
     FAMILIES,
+    OPTIONS,
     SETTINGS,
     StopWithoutTesting,
     best_confidence,
@@ -15,6 +16,7 @@ from jdas.train import (
     imgsz_of,
     pretrained_weights,
     resolve_model,
+    run_settings,
     sha256_of,
     train_command,
     weights_cache,
@@ -271,7 +273,8 @@ def test_without_options_a_run_is_tested_and_exported_at_the_default_size(tmp_pa
 
 @pytest.mark.parametrize("option", [
     ["--imgsz", "650"], ["--imgsz", "0"], ["--batch", "1.5"], ["--batch", "0"], ["--epochs", "0"],
-    ["--patience", "2.5"], ["--epochs", "many"],
+    ["--patience", "2.5"], ["--epochs", "many"], ["--lr0", "0"], ["--lr0", "2"], ["--lrf", "0"],
+    ["--weight-decay", "-0.1"], ["--weight-decay", "0.5"], ["--optimizer", "adamw"],
 ])
 def test_a_training_setting_it_cannot_train_with_is_refused_before_anything_starts(tmp_path, capsys, option):
     folder = training_set(tmp_path / "set")
@@ -285,6 +288,7 @@ def test_a_training_setting_it_cannot_train_with_is_refused_before_anything_star
 
 @pytest.mark.parametrize(("key", "value", "expected"), [
     ("batch", 0.7, 0.7), ("batch", 16.0, 16), ("imgsz", 1280, 1280), ("epochs", 3.0, 3), ("patience", 1, 1),
+    ("lr0", 1, 1.0), ("lrf", 0.1, 0.1), ("weight_decay", 0, 0.0), ("optimizer", "AdamW", "AdamW"),
 ])
 def test_check_option_gives_the_value_as_ultralytics_takes_it(key, value, expected):
     checked = check_option(key, value)
@@ -293,11 +297,51 @@ def test_check_option_gives_the_value_as_ultralytics_takes_it(key, value, expect
 
 
 @pytest.mark.parametrize(("key", "value"), [
-    ("lr0", 0.01), ("batch", True), ("batch", float("nan")), ("imgsz", 640.5), ("imgsz", 16), ("epochs", "5"),
+    ("momentum", 0.9), ("batch", True), ("batch", float("nan")), ("imgsz", 640.5), ("imgsz", 16), ("epochs", "5"),
 ])
 def test_check_option_refuses_what_a_run_cannot_change_or_train_with(key, value):
     with pytest.raises(ValueError):
         check_option(key, value)
+
+
+def test_a_run_can_change_the_optimizer_and_its_learning_rates(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, _ = run(["yolo", str(folder), "--optimizer", "SGD", "--lr0", "0.005", "--lrf", "0.05",
+                         "--weight-decay", "0.001", "-y"])
+
+    changed = {"optimizer": "SGD", "lr0": 0.005, "lrf": 0.05, "weight_decay": 0.001}
+    assert trainer.settings == {**SETTINGS, **changed}
+
+
+def test_lr0_with_optimizer_auto_is_refused_before_anything_starts(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    code, _, _ = run(["yolo", str(folder), "--lr0", "0.001", "-y"])
+
+    assert code == 1 and "lr0 needs an optimizer other than auto" in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()
+
+
+def test_an_adam_optimizer_warms_the_biases_up_from_zero_as_auto_does():
+    assert run_settings(FAMILIES["yolo"], {"optimizer": "AdamW"})["warmup_bias_lr"] == 0.0
+    assert "warmup_bias_lr" not in run_settings(FAMILIES["yolo"], {"optimizer": "SGD"})
+
+
+def test_choosing_auto_drops_a_familys_own_lr0_which_auto_would_ignore():
+    settings = run_settings(FAMILIES["rt-detr"], {"optimizer": "auto"})
+
+    assert settings["optimizer"] == "auto" and "lr0" not in settings
+
+
+def test_rt_detr_takes_lr0_with_its_own_optimizer():
+    assert run_settings(FAMILIES["rt-detr"], {"lr0": 0.0002})["lr0"] == 0.0002
+
+
+def test_every_option_has_a_flag():
+    args = _build_parser().parse_args(["train", "yolo", "folder"])
+
+    assert all(getattr(args, option.key) is None for option in OPTIONS)
 
 
 @pytest.mark.parametrize(("record", "expected"), [

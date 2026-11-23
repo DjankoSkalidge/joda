@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, started, type Config, type TrainRequest } from "../api/client";
+import { api, started, type Config, type OptionConfig, type TrainRequest } from "../api/client";
 import { floatOrNull, formatPercent, intOrNull } from "../numbers";
 
 /**
@@ -25,10 +25,7 @@ export function TrainDialog(props: {
   const [count, setCount] = useState("");
   const [seed, setSeed] = useState("");
   const [name, setName] = useState("");
-  const [epochs, setEpochs] = useState("");
-  const [patience, setPatience] = useState("");
-  const [imgsz, setImgsz] = useState("");
-  const [batch, setBatch] = useState("");
+  const [typed, setTyped] = useState<Record<string, string>>({}); // the training settings' fields, by key
   const [leftOut, setLeftOut] = useState<string[]>([]); // Labels not trained on (ADR 0017)
   const labels = props.labels ?? [];
   const trained = labels.filter((label) => !leftOut.includes(label));
@@ -46,8 +43,11 @@ export function TrainDialog(props: {
 
   const chosen = families.find((f) => f.name === family) ?? families[0];
   const settings = config?.train.settings ?? {};
-  const trainsWith = { ...settings, ...chosen?.settings }; // the defaults the four fields below change
-  const fixed = Object.entries(settings).filter(([key]) => !(OPTIONS as readonly string[]).includes(key));
+  const options = config?.train.options ?? [];
+  const trainsWith: Record<string, unknown> = { ...settings, ...chosen?.settings }; // the defaults the fields below change
+  const fixed = Object.entries(settings).filter(([key]) => !options.some((o) => o.key === key));
+  const optimizer = typed.optimizer || String(trainsWith.optimizer ?? "auto");
+  const disabled = (option: OptionConfig) => option.key === "lr0" && optimizer === "auto"; // auto ignores lr0
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -63,10 +63,12 @@ export function TrainDialog(props: {
       count: intOrNull(count),
       seed: intOrNull(seed),
       only_labels: leftOut.length > 0 ? trained : null,
-      epochs: intOrNull(epochs),
-      patience: intOrNull(patience),
-      imgsz: intOrNull(imgsz),
-      batch: floatOrNull(batch),
+      options: Object.fromEntries(
+        options
+          .filter((o) => !disabled(o))
+          .map((o) => [o.key, valueOf(o, typed[o.key] ?? "")] as const)
+          .filter((entry): entry is readonly [string, number | string] => entry[1] !== null),
+      ),
     };
     setSending(true);
     const result = await started(api.POST("/api/commands/train", { body }));
@@ -183,31 +185,20 @@ export function TrainDialog(props: {
             </div>
           </div>
           <h4>Training</h4>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="train-epochs">Epochs</label>
-              <input id="train-epochs" type="number" min={1} value={epochs} onChange={(e) => setEpochs(e.target.value)} placeholder={String(trainsWith.epochs ?? "")} />
+          {pairs(options).map((pair) => (
+            <div key={pair.map((o) => o.key).join()} className="field-row">
+              {pair.map((option) => (
+                <OptionField
+                  key={option.key}
+                  option={option}
+                  value={typed[option.key] ?? ""}
+                  current={trainsWith[option.key] ?? option.default}
+                  disabled={disabled(option)}
+                  onChange={(value) => setTyped((now) => ({ ...now, [option.key]: value }))}
+                />
+              ))}
             </div>
-            <div className="field">
-              <label htmlFor="train-patience">Patience</label>
-              <input id="train-patience" type="number" min={1} value={patience} onChange={(e) => setPatience(e.target.value)} placeholder={String(trainsWith.patience ?? "")} />
-            </div>
-          </div>
-          <p className="hint">Patience: stop early after this many epochs in a row without improving on val.</p>
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="train-imgsz">Image size</label>
-              <input id="train-imgsz" type="number" min={32} step={32} value={imgsz} onChange={(e) => setImgsz(e.target.value)} placeholder={String(trainsWith.imgsz ?? "")} />
-            </div>
-            <div className="field">
-              <label htmlFor="train-batch">Batch</label>
-              <input id="train-batch" type="number" min={0.05} step="any" value={batch} onChange={(e) => setBatch(e.target.value)} placeholder={batchText(trainsWith.batch)} />
-            </div>
-          </div>
-          <p className="hint">
-            Image size, a multiple of 32: larger finds smaller objects, but needs more GPU memory and time; the run is
-            tested and exported at this size too. Batch: a number of images, or below 1 the share of GPU memory to fill.
-          </p>
+          ))}
           <div className="field">
             <label htmlFor="train-name">Run name</label>
             <input id="train-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="numbered on from the last run" spellCheck={false} />
@@ -245,8 +236,67 @@ function modelGroups(models: string[], title: string): [string, string[]][] {
 /** The model choice that shows a field to type any model name or .pt file in. */
 const OTHER = "other";
 
-/** The settings a run may change here (OPTIONS in jdas.train; ADR 0024). */
-const OPTIONS = ["epochs", "patience", "imgsz", "batch"] as const;
+/** One training setting a run may change (OPTIONS in jdas.train; ADR 0024, 0026); empty keeps `current`. */
+function OptionField(props: {
+  option: OptionConfig;
+  value: string;
+  current: unknown;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { option, current } = props;
+  const id = `train-${option.key}`;
+  const placeholder = props.disabled
+    ? "choose an Optimizer first"
+    : option.kind === "batch"
+      ? batchText(current)
+      : current === null || current === undefined
+        ? "picked by Ultralytics"
+        : String(current);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{option.label}</label>
+      {option.kind === "choice" ? (
+        <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+          <option value="">{String(current ?? "")} (default)</option>
+          {option.choices.filter((choice) => choice !== current).map((choice) => (
+            <option key={choice} value={choice}>{choice}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          id={id}
+          type="number"
+          min={option.low ?? undefined}
+          max={option.high ?? undefined}
+          step={option.step ?? (option.kind === "int" ? 1 : "any")}
+          value={props.value}
+          disabled={props.disabled}
+          onChange={(e) => props.onChange(e.target.value)}
+          placeholder={placeholder}
+        />
+      )}
+      <p className="hint">{capitalised(option.help)}.</p>
+    </div>
+  );
+}
+
+/** What a setting's field sends: null when empty, so train keeps its default. */
+function valueOf(option: OptionConfig, text: string): number | string | null {
+  if (option.kind === "choice") return text || null;
+  return option.kind === "int" ? intOrNull(text) : floatOrNull(text);
+}
+
+/** The settings two to a row, as the dialog lays them out. */
+function pairs<T>(items: T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
+  return rows;
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 /** batch 0.85 is "85% of GPU memory"; 16 is "16". */
 function batchText(value: unknown): string {

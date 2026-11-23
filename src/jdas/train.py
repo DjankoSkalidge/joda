@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, Literal, Protocol
 
 from jdas.atomic import atomic_replace
 from jdas.lock import Holder, LockHeld, hold, holder_of
@@ -53,41 +53,110 @@ _NUMBERED = re.compile(r"^(\d+)-")
 # Every family trains with these (see training101.md for why), plus its own (ADR 0021).
 SETTINGS = {"epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram"}
 
-# The settings one run may change, with --epochs and the like (ADR 0024).
-OPTIONS = ("epochs", "patience", "imgsz", "batch")
 IMGSZ_STEP = 32  # the largest stride of every YOLO and RT-DETR model; Ultralytics rounds other sizes
+ADAM_OPTIMIZERS = ("AdamW", "Adam")  # biases warm up from 0 with these, as optimizer=auto does
 
 
-def check_option(key: str, value: object) -> int | float:
-    """`value` as `key` trains with it, or ValueError saying why it cannot be.
+@dataclass(frozen=True)
+class Option:
+    """A setting one run may change (ADR 0024, 0026). The CLI's --flags, the Dashboard's
+    request and its Train dialog's fields are all made from this table, and `check_option`
+    checks a value against it, so adding a setting is one more `Option`."""
 
-    epochs and patience: 1 or more. imgsz: a multiple of 32, at least 32. batch: a whole number
-    of images, or a share of the GPU's memory between 0 and 1 (Ultralytics' AutoBatch).
-    """
-    if key not in OPTIONS:
-        raise ValueError(f"{key} is not a setting a run can change; one of: {', '.join(OPTIONS)}")
+    key: str  # Ultralytics' name; the flag is --key, with - for _
+    label: str  # its name in the Train dialog
+    kind: Literal["int", "float", "batch", "choice"]  # batch: a whole number, or a share between 0 and 1
+    help: str  # what it does, for --help and the Train dialog
+    metavar: str = "N"
+    low: float | None = None  # the least value, allowed unless `above`
+    above: bool = False
+    high: float | None = None  # the largest value, allowed
+    step: int | None = None  # the value must be a multiple of this
+    choices: tuple[str, ...] = ()
+    default: int | float | str | None = None  # Ultralytics' own, for when no family sets it; None: it picks one
+
+
+OPTIONS = (
+    Option("epochs", "Epochs", "int", "train at most N epochs", low=1),
+    Option("patience", "Patience", "int", "stop early after N epochs in a row without improving on val", low=1),
+    Option("imgsz", "Image size", "int",
+           f"the size images are scaled to, a multiple of {IMGSZ_STEP}; larger finds smaller objects but needs more "
+           "GPU memory and time. The run is tested and exported at this size too",
+           metavar="PIXELS", low=IMGSZ_STEP, step=IMGSZ_STEP),
+    Option("batch", "Batch", "batch", "images per batch, or below 1 the share of GPU memory to fill, e.g. 0.7",
+           metavar="B"),
+    Option("optimizer", "Optimizer", "choice",
+           "auto picks SGD or AdamW and its own learning rate from the Pool's size, ignoring lr0; "
+           "name one to choose lr0 yourself", metavar="NAME", choices=("auto", "SGD", "AdamW", "Adam"), default="auto"),
+    Option("lr0", "Learning rate (lr0)", "float",
+           "the learning rate at the start, after warmup; needs an optimizer other than auto. "
+           "Typical: 0.01 for SGD, 0.001 or less for AdamW",
+           metavar="LR", low=0, above=True, high=1),
+    Option("lrf", "Final learning rate (lrf)", "float",
+           "the learning rate at the last epoch, as a share of lr0", metavar="F", low=0, above=True, high=1,
+           default=0.01),
+    Option("weight_decay", "Weight decay", "float",
+           "how hard large weights are pulled back towards 0; more fights overfitting on a small Pool",
+           metavar="W", low=0, high=0.1, default=0.0005),
+)
+_OPTION = {option.key: option for option in OPTIONS}
+
+
+def check_option(key: str, value: object) -> int | float | str:
+    """`value` as `key` trains with it, or ValueError saying why it cannot be (see OPTIONS)."""
+    option = _OPTION.get(key)
+    if option is None:
+        raise ValueError(f"{key} is not a setting a run can change; one of: {', '.join(_OPTION)}")
+    if option.kind == "choice":
+        if value not in option.choices:
+            raise ValueError(f"{key} must be one of {', '.join(option.choices)}, not {value!r}")
+        return str(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{key} must be a number, not {value!r}")
-    if key == "batch":
+    if option.kind == "batch":
         if 0 < value < 1:
             return float(value)
         if value >= 1 and float(value).is_integer():
             return int(value)
         raise ValueError(f"batch must be a whole number of images, or a share of GPU memory between 0 and 1, not {value:g}")
-    if not float(value).is_integer():
-        raise ValueError(f"{key} must be a whole number, not {value:g}")
-    number = int(value)
-    if key == "imgsz" and (number < IMGSZ_STEP or number % IMGSZ_STEP):
-        raise ValueError(f"imgsz must be a multiple of {IMGSZ_STEP}, at least {IMGSZ_STEP}, not {number}")
-    if number < 1:
-        raise ValueError(f"{key} must be 1 or more, not {number}")
+    number: int | float
+    if option.kind == "int":
+        if not float(value).is_integer():
+            raise ValueError(f"{key} must be a whole number, not {value:g}")
+        number = int(value)
+    else:
+        number = float(value)
+    if option.step and (number % option.step or (option.low is not None and number < option.low)):
+        raise ValueError(f"{key} must be a multiple of {option.step}, at least {option.low:g}, not {number:g}")
+    if option.low is not None and (number <= option.low if option.above else number < option.low):
+        raise ValueError(f"{key} must be {'above' if option.above else 'at least'} {option.low:g}, not {number:g}")
+    if option.high is not None and number > option.high:
+        raise ValueError(f"{key} must be at most {option.high:g}, not {number:g}")
     return number
 
 
+def option_default(key: str, settings: dict) -> int | float | str | None:
+    """What `key` is when a run does not change it: the family's setting, else Ultralytics' own."""
+    return settings.get(key, _OPTION[key].default)
+
+
 def run_settings(family: Family, options: dict[str, object] | None = None) -> dict:
-    """What a run of `family` trains with: the family's settings, with the given `options` over them."""
+    """What a run of `family` trains with: the family's settings, with the given `options` over them.
+
+    Raises ValueError for a value it cannot train with, and for lr0 with optimizer auto, which
+    Ultralytics would ignore. Choosing auto drops a family's own lr0 for the same reason; choosing
+    an Adam optimizer warms the biases up from 0, as auto does (ADR 0021).
+    """
     chosen = {key: check_option(key, value) for key, value in (options or {}).items() if value is not None}
-    return {**family.settings, **chosen}
+    settings = {**family.settings, **chosen}
+    if settings.get("optimizer", "auto") == "auto":
+        if "lr0" in chosen:
+            raise ValueError("lr0 needs an optimizer other than auto, e.g. --optimizer AdamW: with optimizer auto, "
+                             "Ultralytics picks its own learning rate and ignores lr0")
+        settings.pop("lr0", None)
+    elif chosen.get("optimizer") in ADAM_OPTIMIZERS:
+        settings.setdefault("warmup_bias_lr", 0.0)
+    return settings
 
 
 def imgsz_of(record: dict | None) -> int:
@@ -463,7 +532,7 @@ def run_training(
     Training set is written into its folder first. `ask` puts a yes/no question
     to the user and returns None when nobody can answer. With `log`, everything
     the run prints, Ultralytics' output included, goes to its `jdas_train.log` too.
-    `options` change some of the family's settings for this run (OPTIONS; ADR 0024).
+    `options` change some of the family's settings for this run (OPTIONS; ADR 0024, 0026).
 
     Only one run trains at a time in a runs folder; the run holds its lock for as
     long as it trains, tests and exports (ADR 0013).

@@ -44,6 +44,7 @@ from jdas.train import (
     next_run_name,
     read_record,
     resolve_model,
+    run_settings,
     running_in,
 )
 from jdas.yolo_folder import check_yolo_folder
@@ -313,13 +314,14 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
     only = request.only_labels
     if only is not None and (not only or any(not label or "," in label for label in only)):
         raise BadRequest("--only-labels needs one or more Label names, without commas")
-    options = []
-    for key in OPTIONS:  # checked as train will, so a bad value is refused before anything starts
-        value = getattr(request, key)
-        try:
-            options += _opt(key, None if value is None else check_option(key, value))
-        except ValueError as e:
-            raise BadRequest(str(e)) from None
+    try:  # checked as train will, so a bad value is refused before anything starts
+        run_settings(family, request.options)
+    except ValueError as e:
+        raise BadRequest(str(e)) from None
+    options = [  # in the table's order, with the flag train takes
+        arg for option in OPTIONS if option.key in request.options
+        for arg in _opt(option.key.replace("_", "-"), check_option(option.key, request.options[option.key]))
+    ]
     args = [
         family.name,
         *_opt("model", request.model),

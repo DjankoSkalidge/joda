@@ -227,15 +227,26 @@ score the old model on the current test Split first.
 The settings are `epochs=150 patience=30 imgsz=640 batch=0.85 cache=ram`, on the GPU when
 `nvidia-smi` finds one (otherwise a warning, and the CPU). See training101.md for what they do.
 RT-DETR also trains with `optimizer=AdamW lr0=0.0001 warmup_bias_lr=0.0`, since Ultralytics'
-automatic choice is too high for it (ADR 0021). One run can change four of them (ADR 0024):
+automatic choice is too high for it (ADR 0021). One run can change some of them, and the
+optimizer and its learning rates (ADR 0024, 0026):
 
 ```bash
 jdas train rt-detr ~/projects/cats --epochs 200 --patience 50 --imgsz 960 --batch 8
+jdas train yolo ~/projects/cats --optimizer AdamW --lr0 0.001 --lrf 0.05 --weight-decay 0.001
 ```
 
-`--imgsz` must be a multiple of 32; the run is tested and exported at that size too, and so is
-every later `jdas test` of it. `--batch` is a number of images, or below 1 the share of GPU memory
-to fill. The run's `jdas_train.json` records what it trained with. The rest stays fixed.
+| Option | Default | |
+|---|---|---|
+| `--epochs N`, `--patience N` | 150, 30 | Train at most N epochs; stop early after N without improving on val |
+| `--imgsz PIXELS` | 640 | A multiple of 32. The run is tested and exported at that size too, and so is every later `jdas test` of it |
+| `--batch B` | 0.85 | A number of images, or below 1 the share of GPU memory to fill |
+| `--optimizer` | `auto` (RT-DETR: `AdamW`) | `auto`, `SGD`, `AdamW` or `Adam`. `auto` picks one and its learning rate itself, from the Pool's size |
+| `--lr0 LR` | picked by `auto` (RT-DETR: 0.0001) | The starting learning rate. Refused with `--optimizer auto`, which would ignore it |
+| `--lrf F` | 0.01 | The last epoch's learning rate, as a share of `lr0` |
+| `--weight-decay W` | 0.0005 | 0 to 0.1; more fights overfitting on a small Pool |
+
+Naming `AdamW` or `Adam` also sets `warmup_bias_lr=0.0`, as `auto` does. The run's
+`jdas_train.json` records what it trained with. The rest stays fixed.
 
 **Checked before training:** `data.yaml` exists, has `names` numbered from 0, lists `train:` and
 `val:` folders with images, lists `test:` if `images/test` exists, and has no `path:` pointing

@@ -408,22 +408,26 @@ def test_train_passes_the_training_settings_a_run_may_change(project, commands):
     c = client(project, commands)
 
     detail = finished(c, commands, post(c, "/api/commands/train", {
-        "family": "rt-detr", "epochs": 200, "patience": 50, "imgsz": 960, "batch": 16}))
+        "family": "rt-detr", "options": {"lr0": 0.0002, "batch": 16, "epochs": 200, "patience": 50, "imgsz": 960,
+                                         "weight_decay": 0.001}}))
 
-    assert args_of(detail)[-7:-3] == ["--epochs=200", "--patience=50", "--imgsz=960", "--batch=16"]
+    assert args_of(detail)[-9:-3] == ["--epochs=200", "--patience=50", "--imgsz=960", "--batch=16", "--lr0=0.0002",
+                                      "--weight-decay=0.001"]
 
 
 def test_train_passes_a_batch_below_one_as_a_share_of_gpu_memory(project, commands):
     c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "batch": 0.7}))
+    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "options": {"batch": 0.7}}))
 
     assert "--batch=0.7" in args_of(detail)
 
 
 @pytest.mark.parametrize(("body", "status"), [
-    ({"family": "yolo", "batch": 1.5}, 400), ({"family": "yolo", "imgsz": 650}, 422),
-    ({"family": "yolo", "epochs": 0}, 422), ({"family": "yolo", "batch": 0}, 422),
+    ({"family": "yolo", "options": {"batch": 1.5}}, 400), ({"family": "yolo", "options": {"imgsz": 650}}, 400),
+    ({"family": "yolo", "options": {"epochs": 0}}, 400), ({"family": "yolo", "options": {"batch": 0}}, 400),
+    ({"family": "yolo", "options": {"lr0": 0.001}}, 400), ({"family": "yolo", "options": {"momentum": 0.9}}, 400),
+    ({"family": "yolo", "options": {"optimizer": "Lion"}}, 400), ({"family": "yolo", "epochs": 200}, 422),
 ])
 def test_train_refuses_a_training_setting_it_cannot_train_with(project, commands, body, status):
     response = post(client(project, commands), "/api/commands/train", body)
