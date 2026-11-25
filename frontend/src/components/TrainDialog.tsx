@@ -10,6 +10,9 @@ export function TrainDialog(props: {
   open: boolean;
   config?: Config;
   labels?: string[];
+  withoutFolders: string[] | null; // Source folders switched off in the Pool panel (ADR 0028)
+  folderCount: number;
+  onShowFolders: () => void;
   onClose: () => void;
   onStarted: (run: string | null) => void;
 }) {
@@ -63,6 +66,7 @@ export function TrainDialog(props: {
       count: intOrNull(count),
       seed: intOrNull(seed),
       only_labels: leftOut.length > 0 ? trained : null,
+      without_folders: props.withoutFolders,
       options: Object.fromEntries(
         options
           .filter((o) => !disabled(o))
@@ -98,6 +102,13 @@ export function TrainDialog(props: {
           Trains on the Pool's annotated images; its Test reserve is the test Split, so the scores compare with
           earlier runs.
         </p>
+        {props.withoutFolders && (
+          <p className="notice">
+            Without {props.withoutFolders.length} of {props.folderCount} Source folders: their pictures stay out of train
+            and val.{" "}
+            <button type="button" className="link" onClick={props.onShowFolders}>Change in the Pool</button>
+          </p>
+        )}
         <fieldset className="field">
           <legend>Model family</legend>
           <div className="choice-cards">

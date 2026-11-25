@@ -13,6 +13,7 @@ import logging
 import secrets
 import shutil
 import threading
+import zlib
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
@@ -71,6 +72,7 @@ from jdas.dashboard.models import (
 )
 from jdas.dashboard.reading import (
     log_events,
+    newest_choice,
     nudges,
     pool_holder,
     pool_version,
@@ -117,6 +119,8 @@ def create_app(
     # Cookies are shared between ports, so each server's has its own name.
     cookie = f"jdas_token_{port}"
     started = datetime.now().isoformat(timespec="seconds")
+    # In every ETag, so a browser never keeps an answer from another server, maybe an older jdas with other fields.
+    server_id = secrets.token_hex(4)
     app = FastAPI(
         title="jdas Dashboard", version=_jdas_version(), responses=_ERRORS, redoc_url=None,
         docs_url="/docs" if api_docs else None, openapi_url="/openapi.json" if api_docs else None,
@@ -188,11 +192,14 @@ def create_app(
             raise JdasError(f"cannot read the Pool of {project}: {e}") from e
         # Who has the Pool open changes without the Pool changing, so it is looked up every time.
         holder = pool_holder(project / POOL_DIR)
-        etag = f'"{key}-{holder.pid}-{holder.started}"' if holder else f'"{key}"'
+        # The Source folders start from the newest run's choice, which changes without the Pool changing.
+        choice = newest_choice(project)
+        key = f"{key}-{zlib.crc32(repr(choice).encode()):x}" if choice.run else key
+        etag = f'"{server_id}-{key}-{holder.pid}-{holder.started}"' if holder else f'"{server_id}-{key}"'
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})  # type: ignore[return-value]
         response.headers["ETag"] = etag
-        summary = pool_cache.get(key, lambda: project_summary(project))
+        summary = pool_cache.get(key, lambda: project_summary(project, choice))
         return summary.model_copy(update={"pool": summary.pool.model_copy(update={"open_in": holder})})
 
     @app.get("/api/runs", name="listRuns", dependencies=[Depends(signed_in)])

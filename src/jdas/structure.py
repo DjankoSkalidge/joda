@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jdas.pool import Box, JdasError, Pool
+from jdas.source_folders import left_out_images, normalize, source_folders
 from jdas.yolo_folder import DATA_YAML
 
 SPLITS = ("train", "val", "test")
@@ -57,13 +58,15 @@ def plan_training_set(
     seed: int | None = None,
     count: int | None = None,
     only_labels: list[str] | None = None,
+    without_folders: list[str] | None = None,
 ) -> Plan:
     """Divide the usable images: test is the Test reserve, the rest go to train and val.
 
     Only reads the Pool: annotate decides the Test reserve (ADR 0008), so every
     usable image must be decided already. With `only_labels`, only those Labels are
     trained on: Boxes of others are left out, and an image needs to be checked for
-    those Labels only (ADR 0017).
+    those Labels only (ADR 0017). With `without_folders`, images from those Source
+    folders are left out of train and val, but stay in test (ADR 0028).
     """
     labels = _chosen_labels(pool, only_labels)
     if count is not None and count < 1:
@@ -80,6 +83,12 @@ def plan_training_set(
 
     warnings: list[str] = []
     names = _usable_images(pool, labels, warnings)
+    if without_folders is not None:
+        without_folders = [normalize(folder) for folder in without_folders]
+        left_out = left_out_images(source_folders(pool), without_folders) - pool.reserved()
+        if left_out & set(names):
+            warnings.append(f"{len(left_out & set(names))} annotated images in left-out Source folders are left out")
+        names = [n for n in names if n not in left_out]
     undecided = [n for n in names if not pool.is_decided(n)]
     if undecided:
         raise JdasError(
@@ -134,6 +143,8 @@ def plan_training_set(
     }
     if labels != pool.labels:
         options["only_labels"] = labels
+    if without_folders:
+        options["without_folders"] = without_folders
     return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings, labels)
 
 

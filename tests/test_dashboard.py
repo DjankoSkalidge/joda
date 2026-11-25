@@ -584,7 +584,7 @@ def test_the_pool_summary_has_an_etag_and_is_not_read_again_while_unchanged(tmp_
     folder = project(tmp_path)
     reads = []
     real = app_module.project_summary
-    monkeypatch.setattr(app_module, "project_summary", lambda p: reads.append(p) or real(p))
+    monkeypatch.setattr(app_module, "project_summary", lambda p, choice=None: reads.append(p) or real(p, choice))
     c = client(folder)
 
     first = c.get("/api/project")
@@ -602,6 +602,40 @@ def test_the_pool_summary_has_an_etag_and_is_not_read_again_while_unchanged(tmp_
     assert changed.json()["pool"]["images"]["total"] == 6
     assert changed.headers["etag"] != first.headers["etag"]
     assert len(reads) == 2
+
+
+def test_a_restarted_server_never_answers_304_to_an_etag_of_the_server_before(tmp_path):
+    folder = project(tmp_path)
+    first = client(folder).get("/api/project")
+
+    again = client(folder).get("/api/project", headers={"If-None-Match": first.headers["etag"]})
+
+    assert again.status_code == 200  # the old answer may lack fields this server has
+
+
+def test_the_pool_lists_its_source_folders_from_the_newest_runs_choice(tmp_path):
+    folder = project(tmp_path)
+    pool_dir = folder / "pool"
+    (pool_dir / "manifest.txt").write_text("# dataset-picker run 2026-11-25\n"
+                                           "a.jpg\t/media/x/1.jpg\nb.jpg\t/media/y/2.jpg\nd.jpg\tupload:3.jpg\n")
+    c = client(folder)
+
+    before = c.get("/api/project")
+    assert [(f["path"], f["left_out"]) for f in before.json()["pool"]["source_folders"]] == [
+        ("/media/x", False), ("/media/y", False), ("by-hand", False)]
+    assert before.json()["pool"]["source_folders_from"] is None
+
+    run_folder(folder, "001-yolo26m", record(pool=str(pool_dir.resolve()), without_folders=["/media/y"]))
+    run_folder(folder, "002-yolo26m", record(pool="/elsewhere", without_folders=["/media/x"]))  # not this Pool
+    after = c.get("/api/project", headers={"If-None-Match": before.headers["etag"]})
+
+    assert after.status_code == 200
+    folders = {f["path"]: f for f in after.json()["pool"]["source_folders"]}
+    assert (folders["/media/x"]["left_out"], folders["/media/y"]["left_out"]) == (False, True)
+    assert folders["by-hand"]["name"] == "Added by hand" and folders["by-hand"]["images"] == 2  # d.jpg, e.jpg
+    assert after.json()["pool"]["source_folders_from"] == "001-yolo26m"
+    runs = c.get("/api/runs").json()
+    assert [r["without_folders"] for r in runs] == [["/media/y"], ["/media/x"]]
 
 
 def test_the_session_says_when_the_server_started(tmp_path):

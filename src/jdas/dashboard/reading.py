@@ -14,6 +14,7 @@ import math
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 from jdas.dashboard.models import (
     FIRST_MODEL_STEPS,
@@ -32,6 +33,7 @@ from jdas.dashboard.models import (
     RunSummary,
     RunTest,
     Scores,
+    SourceFolder,
     TestReserveSummary,
     TrainNudge,
 )
@@ -41,6 +43,7 @@ from jdas.pool import METADATA_FILENAME, JdasError, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
 from jdas.reserve_test import testing, tests_of
+from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
 from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
 
@@ -63,11 +66,29 @@ def pool_version(project: Path) -> str:
     return f"{metadata.st_mtime_ns:x}-{metadata.st_size:x}-{folder.st_mtime_ns:x}"
 
 
-def project_summary(project: Path) -> ProjectSummary:
-    return ProjectSummary(name=project.name, path=str(project), pool=pool_summary(project / POOL_DIR))
+def project_summary(project: Path, choice: NewestChoice | None = None) -> ProjectSummary:
+    """`choice`: the newest run from the Pool and the Source folders it left out (`newest_choice`)."""
+    return ProjectSummary(name=project.name, path=str(project), pool=pool_summary(project / POOL_DIR, choice))
 
 
-def pool_summary(pool_dir: Path) -> PoolSummary:
+class NewestChoice(NamedTuple):
+    """Where the Dashboard's Source folder switches start (ADR 0028)."""
+
+    run: str | None  # the newest Training run from the Pool, finished or not; None: no run from it yet
+    left_out: list[str]  # the Source folders that run left out
+
+
+def newest_choice(project: Path) -> NewestChoice:
+    """The newest Training run from the Project's Pool, whatever its state, and the Source folders it left out."""
+    pool = project / POOL_DIR
+    for run in reversed(run_folders(project)):
+        record = read_record(run)
+        if record and trained_from_pool(record, pool):
+            return NewestChoice(run.name, _labels(record.get("without_folders")) or [])
+    return NewestChoice(None, [])
+
+
+def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSummary:
     pool = Pool.open(pool_dir)
     lookup = PoolBoxes(pool).lookup
     counts = {status: 0 for status in ManualStatus}
@@ -115,6 +136,8 @@ def pool_summary(pool_dir: Path) -> PoolSummary:
             reserved_negatives=reserved_negatives,
             undecided=len(pool.undecided()),
         ),
+        source_folders=[SourceFolder(**vars(entry)) for entry in folder_list(pool, choice.left_out if choice else None)],
+        source_folders_from=choice.run if choice else None,
     )
 
 
@@ -273,6 +296,7 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "testing": testing(run_dir) is not None,
         "onnx": bool(_str(record.get("onnx"))),
         "labels": _labels(record.get("labels")),
+        "without_folders": _labels(record.get("without_folders")),
         "pid": holder.pid if holder else None,
     }
 

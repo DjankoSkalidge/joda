@@ -404,3 +404,48 @@ def test_the_current_test_fingerprint_is_the_one_a_training_set_records(tmp_path
     assert current_test_fingerprint(pool, only) == recorded
     pool.save_annotation("p009.jpg", [CAT, CAT])  # a reserved image's Boxes change
     assert current_test_fingerprint(pool, only) != recorded
+
+
+def with_sources(pool, folder_of):
+    """Write a Manifest giving each image of `pool` the source folder `folder_of(name)`."""
+    from jdas.manifest import MANIFEST_FILENAME, MANIFEST_MARKER
+    lines = [f"{MANIFEST_MARKER} run 2026-11-25"]
+    lines += [f"{n}\t{folder_of(n)}/{n}" for n in pool.images() if folder_of(n)]
+    (pool.folder / MANIFEST_FILENAME).write_text("\n".join(lines) + "\n")
+    return pool
+
+
+def test_left_out_folders_leave_train_and_val_but_not_test(tmp_path):
+    pool = with_sources(pool_with(tmp_path, positives=40, negatives=5),
+                        lambda n: "/media/a" if n < "p020" else "/media/b")
+    whole = plan_training_set(pool, seed=1)
+
+    plan = plan_training_set(pool, seed=1, without_folders=["/media/a/"])
+
+    used = set(plan.splits["train"] + plan.splits["val"])
+    assert used and not any(n < "p020" for n in used)
+    assert plan.splits["test"] == whole.splits["test"]
+    assert "p009.jpg" in plan.splits["test"]
+    assert plan.options["without_folders"] == ["/media/a"]
+    assert "without_folders" not in whole.options
+    assert any("left-out Source folders" in w for w in plan.warnings)
+    write_yolo(whole, tmp_path / "whole")
+    write_yolo(plan, tmp_path / "part")
+    fingerprints = [json.loads((tmp_path / s / "jdas_structure.json").read_text())["test_fingerprint"]
+                    for s in ("whole", "part")]
+    assert fingerprints[0] == fingerprints[1]
+
+
+def test_by_hand_names_the_images_without_a_manifest_line(tmp_path):
+    pool = with_sources(pool_with(tmp_path, positives=30), lambda n: "/media/a" if n < "p020" else None)
+
+    plan = plan_training_set(pool, seed=1, without_folders=["by-hand"])
+
+    assert not any(n >= "p020" for n in plan.splits["train"] + plan.splits["val"])
+
+
+def test_a_folder_without_pictures_of_the_pool_is_refused(tmp_path):
+    pool = with_sources(pool_with(tmp_path, positives=10), lambda n: "/media/a")
+
+    with pytest.raises(JdasError, match="no picture of the Pool comes from /media/ab"):
+        plan_training_set(pool, seed=1, without_folders=["/media/ab"])

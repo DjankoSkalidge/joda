@@ -33,6 +33,7 @@ from jdas.project_log import append_event
 from jdas.project_log import now as log_now
 from jdas.annotation import AnnotationSession, Summary
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
+from jdas.source_folders import BY_HAND
 from jdas.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
@@ -41,6 +42,14 @@ if TYPE_CHECKING:
 
 def _parse_labels(value: str) -> list[str]:
     return [label.strip() for label in value.split(",")]
+
+
+def _parse_folders(value: str) -> list[str]:
+    """Source folders as typed: `by-hand` as it is, any other folder made absolute like add-to-pool's."""
+    folders = [folder.strip() for folder in value.split(",") if folder.strip()]
+    if not folders:
+        raise argparse.ArgumentTypeError("needs one or more folders")
+    return [f if f == BY_HAND else str(Path(f).expanduser().resolve()) for f in folders]
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -202,6 +211,12 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             help="train on these Labels only, comma-separated, e.g. pigeon,sparrow; Boxes of other Labels "
             "are left out, so an image with only those is a Negative sample, and images need only be "
             "checked for these (default: the whole Label set)",
+        )
+        pool.add_argument(
+            "--without-folders", type=_parse_folders, metavar="FOLDERS",
+            help="leave out the pictures picked from these Source folders, comma-separated, with everything "
+            f"under them; '{BY_HAND}' names the pictures added by hand. Only train and val lose them: the "
+            "test Split is still the whole Test reserve (default: every Source folder)",
         )
         parser.add_argument(
             "--model", metavar="MODEL",
@@ -694,7 +709,8 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
     if folder.is_dir() and not is_pool and not is_set:
         raise JdasError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'jdas annotate' "
                         f"on it first) nor a Training set (it has no {DATA_YAML})")
-    pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "negatives", "count", "seed", "only_labels")
+    pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "negatives", "count", "seed", "only_labels",
+                                                                     "without_folders")
                     if getattr(args, name) is not None]
     if not is_pool:
         if pool_options:
@@ -708,6 +724,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         seed=args.seed,
         count=args.count,
         only_labels=args.only_labels,
+        without_folders=args.without_folders,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)

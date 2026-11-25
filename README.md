@@ -209,6 +209,7 @@ is shown as it runs.
 | `--count N` | Pool only: use N images for train and val instead of all of them, with the Negative ratio inside the N |
 | `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
 | `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Negative sample, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
+| `--without-folders FOLDERS` | Pool only: leave out the pictures picked from these Source folders (as add-to-pool recorded them in the Manifest), comma-separated, with everything under them; `by-hand` names the pictures added by hand or dropped on the Dashboard. Only train and val lose them: the test Split is still the whole Test reserve, so the scores compare with every run (ADR 0028) |
 
 **From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its
 folder: the annotated images as hard links to the Pool's (so it takes no extra space and keeps

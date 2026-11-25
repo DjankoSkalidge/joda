@@ -10,6 +10,7 @@ export const api = createClient<paths>({ baseUrl: window.location.origin, header
 type Schemas = components["schemas"];
 export type ProjectSummary = Schemas["ProjectSummary"];
 export type PoolSummary = Schemas["PoolSummary"];
+export type SourceFolder = Schemas["SourceFolder"];
 export type RunSummary = Schemas["RunSummary"];
 export type RunDetail = Schemas["RunDetail"];
 export type RunTest = Schemas["RunTest"];

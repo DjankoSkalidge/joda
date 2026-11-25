@@ -58,6 +58,10 @@ _Avoid_: Lost image, excluded image, skipped image, rejected, deleted
 The photos and videos in the folder tree that pictures are picked from to add to a Pool.
 _Avoid_: Library, input, originals
 
+**Source folder**:
+A folder in the Source Media tree, together with everything under it, as a part of the Pool: the pictures picked from it. Pictures with no recorded source (added by hand or dropped on the Dashboard) together form one more, "Added by hand". A Training run can leave Source folders out (ADR 0028).
+_Avoid_: Active pool, inactive path, excluded folder, source group
+
 **Share Type**:
 How a pick's count is divided among the folders that directly hold Source Media: `equal`, `square` (square root of a folder's size) or `random` (all Source Media together, no division).
 _Avoid_: Weighting, distribution
@@ -103,7 +107,7 @@ Scoring a Training run's model once more, on the Test reserve as it is now, so i
 _Avoid_: Re-evaluate, retest (as a word in the docs)
 
 **Training run**:
-One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`). It can be deleted from the Dashboard once it is not running, folder and all, leaving no trace (ADR 0020).
+One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`). It can be deleted from the Dashboard once it is not running, folder and all, leaving no trace (ADR 0020). From a Pool, it can train on a subset of the Label set (ADR 0017) and leave out Source folders (ADR 0028).
 _Avoid_: Experiment, job, training (for the result)
 
 **Model family**:

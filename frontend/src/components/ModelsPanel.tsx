@@ -61,6 +61,11 @@ export function ModelsPanel(props: {
                   {props.poolLabels && run.labels && run.labels.length < props.poolLabels.length && (
                     <span className="subset-tag" title="trained on these Labels only">{run.labels.join(", ")}</span>
                   )}
+                  {run.without_folders && (
+                    <span className="subset-tag" title={`left out: ${run.without_folders.join(", ")}`}>
+                      without {run.without_folders.length} {run.without_folders.length === 1 ? "folder" : "folders"}
+                    </span>
+                  )}
                   {run.note}
                 </span>
                 <span className="run-score" title="mAP50-95 on the test Split">
@@ -122,6 +127,12 @@ function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: stri
                 <span className="muted"> (of {props.poolLabels.length})</span>
               )}
             </dd>
+          </div>
+        )}
+        {summary.without_folders && (
+          <div>
+            <dt>Left out</dt>
+            <dd>{summary.without_folders.map((f) => (f === "by-hand" ? "Added by hand" : f)).join(", ")}</dd>
           </div>
         )}
         {summary.stopped_during && (

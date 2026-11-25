@@ -1,6 +1,6 @@
 // The Dashboard: three circles (Pool → Annotations → Models) with the steps between them, project
 // details and log below, and an overlay per circle (dashboard_design/design.md).
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
 import { AnnotationsPanel } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
@@ -12,6 +12,17 @@ import { PoolPanel } from "./components/PoolPanel";
 import { Stage, type Circle } from "./components/Stage";
 import { Terminology } from "./components/Terminology";
 import { TrainDialog } from "./components/TrainDialog";
+import {
+  type Draft,
+  forgetDraft,
+  isDraftEvent,
+  leftOutByNewestRun,
+  loadDraft,
+  sameFolders,
+  saveDraft,
+  stillListed,
+  withoutFolders,
+} from "./sourceFolders";
 import { usePoll } from "./usePoll";
 
 async function loadProject() {
@@ -62,6 +73,8 @@ export function App() {
   const [terms, setTerms] = useState(false);
   const [annotateId, setAnnotateId] = useState<string | null>(null);
   const [annotateProblem, setAnnotateProblem] = useState<string | null>(null);
+  // Source folders switched off for the next run, kept in this browser; null follows the newest run's choice (ADR 0028).
+  const [draft, setDraft] = useState<Draft | null>(null);
 
   const { refresh: refreshProject } = project;
   const { refresh: refreshRuns } = runs;
@@ -76,6 +89,26 @@ export function App() {
     refreshNudge();
   }, [refreshProject, refreshRuns, refreshCommands, refreshLog, refreshNudge]);
 
+  // Load this browser's draft once the Project is known, and follow other tabs that change it.
+  const knownPath = project.data?.path ?? null;
+  useEffect(() => {
+    if (!knownPath) return;
+    setDraft(loadDraft(knownPath));
+    const follow = (event: StorageEvent) => {
+      if (isDraftEvent(event, knownPath)) setDraft(loadDraft(knownPath));
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, [knownPath]);
+  // A newer run from the Pool (from here or the CLI) replaces the draft: its choice is the new start.
+  const knownFrom = project.data ? (project.data.pool.source_folders_from ?? null) : undefined;
+  useEffect(() => {
+    if (knownPath && knownFrom !== undefined && draft && draft.project === knownPath && draft.basedOn !== knownFrom) {
+      forgetDraft(knownPath);
+      setDraft(null);
+    }
+  }, [knownPath, knownFrom, draft]);
+
   const close = useCallback(() => setOpen(null), []);
   const closeTerms = useCallback(() => setTerms(false), []);
   const openCircle = (circle: Circle) => {
@@ -85,6 +118,26 @@ export function App() {
   };
 
   const pool = project.data?.pool;
+  const folders = pool?.source_folders ?? [];
+  const projectPath = project.data?.path ?? null;
+  const basedOn = pool?.source_folders_from ?? null;
+  const runChoice = leftOutByNewestRun(folders);
+  // A draft counts only while the run it started from is still the newest run from the Pool, finished or not.
+  const current = pool && draft && draft.project === projectPath && draft.basedOn === basedOn ? draft : null;
+  const off = current ? stillListed(current.off, folders) : runChoice;
+  const changed = current !== null && !sameFolders(off, runChoice);
+  const switchFolders = (next: string[]) => {
+    if (!projectPath) return;
+    if (sameFolders(next, runChoice)) {
+      forgetDraft(projectPath);
+      setDraft(null);
+    } else {
+      const saved = { project: projectPath, basedOn, off: next };
+      saveDraft(saved);
+      setDraft(saved);
+    }
+  };
+  const resetFolders = () => switchFolders(runChoice);
   const windowsReason = config.data?.windows.reason ?? null;
   const running = (runs.data ?? []).find((run) => run.state === "running");
   const annotating = (commands.data ?? []).find((c) => c.command === "annotate" && c.exit_code === null);
@@ -158,7 +211,17 @@ export function App() {
           onClose={close}
           onExpand={setExpanded}
         >
-          {circle === "pool" && <PoolPanel pool={pool} config={config.data} onStarted={refresh} />}
+          {circle === "pool" && (
+            <PoolPanel
+              pool={pool}
+              config={config.data}
+              onStarted={refresh}
+              switchedOff={off}
+              changed={changed}
+              onSwitch={switchFolders}
+              onReset={resetFolders}
+            />
+          )}
           {circle === "annotations" && (
             <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onStarted={refresh} />
           )}
@@ -187,9 +250,15 @@ export function App() {
         open={training}
         config={config.data}
         labels={pool?.labels}
+        withoutFolders={withoutFolders(folders, off)}
+        folderCount={folders.length}
+        onShowFolders={() => {
+          setTraining(false);
+          openCircle("pool");
+        }}
         onClose={() => setTraining(false)}
         onStarted={() => {
-          setTraining(false);
+          setTraining(false); // the draft goes once the new run shows up as the newest run from the Pool
           refresh();
           openCircle("models");
         }}

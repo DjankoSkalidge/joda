@@ -1254,6 +1254,26 @@
             ],
             "description": "the command that has the Pool open (annotate, add-to-pool, init); null when none (ADR 0014)"
           },
+          "source_folders": {
+            "description": "the Source folders, as a short list that splits the biggest first; the folders the newest run from this Pool left out are always listed, with left_out set (ADR 0028)",
+            "items": {
+              "$ref": "#/components/schemas/SourceFolder"
+            },
+            "title": "Source Folders",
+            "type": "array"
+          },
+          "source_folders_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest Training run from this Pool, finished or not, whose choice `left_out` shows; null when no run was made from it yet",
+            "title": "Source Folders From"
+          },
           "test_reserve": {
             "$ref": "#/components/schemas/TestReserveSummary"
           }
@@ -1264,7 +1284,8 @@
           "images",
           "missing",
           "label_counts",
-          "test_reserve"
+          "test_reserve",
+          "source_folders"
         ],
         "title": "PoolSummary",
         "type": "object"
@@ -1607,6 +1628,21 @@
               }
             ],
             "title": "Ultralytics Version"
+          },
+          "without_folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Source folders it left out of train and val (ADR 0028); null: none",
+            "title": "Without Folders"
           }
         },
         "required": [
@@ -1827,6 +1863,21 @@
             "description": "jdas test is testing the run now (ADR 0023)",
             "title": "Testing",
             "type": "boolean"
+          },
+          "without_folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Source folders it left out of train and val (ADR 0028); null: none",
+            "title": "Without Folders"
           }
         },
         "required": [
@@ -2044,6 +2095,57 @@
         ],
         "title": "ShareType",
         "type": "string"
+      },
+      "SourceFolder": {
+        "properties": {
+          "annotated": {
+            "description": "of those, the annotated ones (with Boxes or Negative samples)",
+            "title": "Annotated",
+            "type": "integer"
+          },
+          "images": {
+            "description": "pictures in it, not Discarded, that no folder listed under it counts",
+            "title": "Images",
+            "type": "integer"
+          },
+          "left_out": {
+            "description": "the newest Training run from this Pool left it out",
+            "title": "Left Out",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "how to show it: relative to `parent`, or to the folder above them all",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the listed folder it lies in; switching that one off leaves it out too",
+            "title": "Parent"
+          },
+          "path": {
+            "description": "the folder, as recorded in the Manifest; 'by-hand' for pictures added by hand",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "parent",
+          "images",
+          "annotated",
+          "left_out"
+        ],
+        "title": "SourceFolder",
+        "type": "object"
       },
       "StopRequest": {
         "properties": {
@@ -2399,6 +2501,21 @@
               }
             ],
             "title": "Val"
+          },
+          "without_folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "leave out these Source folders, paths or 'by-hand' (ADR 0028); null: none",
+            "title": "Without Folders"
           }
         },
         "required": [

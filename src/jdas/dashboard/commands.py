@@ -315,6 +315,9 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
     only = request.only_labels
     if only is not None and (not only or any(not label or "," in label for label in only)):
         raise BadRequest("--only-labels needs one or more Label names, without commas")
+    without = request.without_folders
+    if without is not None and (not without or any(not f.strip() or "," in f for f in without)):
+        raise BadRequest("--without-folders needs one or more Source folders, without commas")
     try:  # checked as train will, so a bad value is refused before anything starts
         run_settings(family, request.options)
     except ValueError as e:
@@ -333,6 +336,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         *_opt("count", request.count),
         *_opt("seed", request.seed),
         *_opt("only-labels", ",".join(only) if only is not None else None),
+        *_opt("without-folders", ",".join(without) if without is not None else None),
         *options,
         "-y",  # nobody is at a terminal to answer (ADR 0013)
         "--", str(project),

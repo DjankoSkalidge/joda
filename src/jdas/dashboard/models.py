@@ -67,6 +67,15 @@ class LockHolder(BaseModel):
     command: str | None
 
 
+class SourceFolder(BaseModel):
+    path: str = Field(description="the folder, as recorded in the Manifest; 'by-hand' for pictures added by hand")
+    name: str = Field(description="how to show it: relative to `parent`, or to the folder above them all")
+    parent: str | None = Field(description="the listed folder it lies in; switching that one off leaves it out too")
+    images: int = Field(description="pictures in it, not Discarded, that no folder listed under it counts")
+    annotated: int = Field(description="of those, the annotated ones (with Boxes or Negative samples)")
+    left_out: bool = Field(description="the newest Training run from this Pool left it out")
+
+
 class PoolSummary(BaseModel):
     labels: list[str] = Field(description="the Label set, in class-ID order")
     open_in: LockHolder | None = Field(
@@ -76,6 +85,14 @@ class PoolSummary(BaseModel):
     missing: int = Field(description="images recorded in the Metadata file but no longer in the folder")
     label_counts: list[LabelCount]
     test_reserve: TestReserveSummary
+    source_folders: list[SourceFolder] = Field(
+        description="the Source folders, as a short list that splits the biggest first; the folders the newest "
+        "run from this Pool left out are always listed, with left_out set (ADR 0028)"
+    )
+    source_folders_from: str | None = Field(
+        None, description="the newest Training run from this Pool, finished or not, whose choice `left_out` shows; "
+        "null when no run was made from it yet"
+    )
 
 
 class ProjectSummary(BaseModel):
@@ -186,6 +203,9 @@ class RunSummary(BaseModel):
     testing: bool = Field(False, description="jdas test is testing the run now (ADR 0023)")
     onnx: bool = Field(description="whether the model was exported to ONNX")
     labels: list[str] | None = Field(description="the Labels it trains on, by class ID; null when not recorded")
+    without_folders: list[str] | None = Field(
+        None, description="the Source folders it left out of train and val (ADR 0028); null: none"
+    )
     pid: int | None = Field(description="the train process, while running")
 
 
@@ -307,6 +327,9 @@ class TrainRequest(BaseModel):
     seed: int | None = None
     only_labels: list[str] | None = Field(
         default=None, description="train on these Labels only (ADR 0017); null: the whole Label set"
+    )
+    without_folders: list[str] | None = Field(
+        default=None, description="leave out these Source folders, paths or 'by-hand' (ADR 0028); null: none"
     )
     options: dict[str, int | float | str] = Field(
         default={},

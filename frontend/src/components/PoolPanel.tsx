@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, started, type AddToPoolRequest, type Config, type PoolSummary } from "../api/client";
 import { floatOrNull, formatPercent, intOrNull, listOf, usableImages } from "../numbers";
+import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
 import { FolderField } from "./FolderField";
 import { UploadZone, useUploadToPool } from "./UploadDrop";
@@ -8,7 +9,15 @@ import { UploadZone, useUploadToPool } from "./UploadDrop";
 /** Pool details, and the form that adds pictures to it (every add-to-pool option, defaults shown).
 
 One photo or video dropped anywhere on the panel is added as it is (ADR 0019). */
-export function PoolPanel(props: { pool?: PoolSummary; config?: Config; onStarted: () => void }) {
+export function PoolPanel(props: {
+  pool?: PoolSummary;
+  config?: Config;
+  onStarted: () => void;
+  switchedOff: string[];
+  changed: boolean; // the switches differ from the newest run's choice (a draft kept in this browser)
+  onSwitch: (off: string[]) => void;
+  onReset: () => void;
+}) {
   const { pool, config, onStarted } = props;
   const upload = useUploadToPool(pool, onStarted);
   return (
@@ -16,6 +25,15 @@ export function PoolPanel(props: { pool?: PoolSummary; config?: Config; onStarte
       <section>
         <h3>Pool details</h3>
         {pool ? <PoolDetails pool={pool} /> : <p className="muted">…</p>}
+        {pool && pool.source_folders.length > 1 && (
+          <SourceFolders
+            pool={pool}
+            off={props.switchedOff}
+            changed={props.changed}
+            onSwitch={props.onSwitch}
+            onReset={props.onReset}
+          />
+        )}
       </section>
       <section>
         <h3>Add to Pool</h3>
@@ -81,6 +99,66 @@ function PoolDetails({ pool }: { pool: PoolSummary }) {
         </p>
       )}
       <p className="muted small">{usableImages(pool).toLocaleString()} usable images.</p>
+    </>
+  );
+}
+
+/** The Source folders, each switched on or off for the next Training run (ADR 0028). */
+function SourceFolders(props: {
+  pool: PoolSummary;
+  off: string[];
+  changed: boolean;
+  onSwitch: (off: string[]) => void;
+  onReset: () => void;
+}) {
+  const folders = props.pool.source_folders;
+  const from = props.pool.source_folders_from ?? null;
+  const { off } = props;
+  const leftOut = folders.filter((f) => isLeftOut(f, folders, off));
+  const toggle = (path: string) => props.onSwitch(off.includes(path) ? off.filter((p) => p !== path) : [...off, path]);
+  return (
+    <>
+      <h4>Source folders</h4>
+      {props.changed ? (
+        <p className="hint" title="Kept in this browser until the next Training run from the Pool starts">
+          {from ? <>Changed since run <code>{from}</code></> : "Changed"}, kept in this browser.{" "}
+          <button type="button" className="link" onClick={props.onReset}>Reset</button>
+        </p>
+      ) : (
+        from && (
+          <p className="hint">
+            Starting from run <code>{from}</code>'s choice.
+          </p>
+        )
+      )}
+      <ul className="source-folders">
+        {folders.map((folder) => {
+          const depth = ancestors(folder, folders).length;
+          const inOff = !off.includes(folder.path) && isLeftOut(folder, folders, off);
+          return (
+            <li key={folder.path} style={{ paddingLeft: `${depth * 1.1}rem` }}>
+              <label className="check" title={inOff ? "Left out with the folder it is in" : folder.path}>
+                <input
+                  type="checkbox"
+                  checked={!isLeftOut(folder, folders, off)}
+                  disabled={inOff}
+                  onChange={() => toggle(folder.path)}
+                />
+                <span className="source-folder-name">{folder.name}</span>
+              </label>
+              <span className="muted small">
+                {folder.images.toLocaleString()} · {folder.annotated.toLocaleString()} annotated
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="hint">
+        {leftOut.length === 0
+          ? "The next Training run trains on all of them. Untick one to leave its pictures out of train and val."
+          : `The next Training run leaves out ${leftOut.length} of ${folders.length}: their pictures stay out of train and ` +
+            "val, but those reserved for Test still score it, so the scores compare with every run."}
+      </p>
     </>
   );
 }

@@ -835,13 +835,14 @@ def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluati
 
 def _record(family, model, training_set: YoloFolder, device, command_line, note, settings: dict) -> dict:
     """The run's record as it starts; the steps fill in the rest."""
-    pool = seed = fingerprint = None
+    pool = seed = fingerprint = without_folders = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
         try:
             structured = json.loads(structure.read_text())
             pool, seed = structured.get("source"), structured.get("seed")
             fingerprint = structured.get("test_fingerprint")
+            without_folders = (structured.get("options") or {}).get("without_folders")
         except (OSError, ValueError, AttributeError):
             pass
     return {
@@ -857,6 +858,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
         "pool": pool,
         "training_set": str(training_set.root),
         "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
+        "without_folders": without_folders,  # the Source folders left out of train and val (ADR 0028)
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
         "settings": {**settings, "device": device},  # what it trained with; imgsz is also what it is tested at

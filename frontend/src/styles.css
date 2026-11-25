@@ -662,3 +662,10 @@ button.ghost:hover { color: var(--fg); }
 .panel-columns.is-drop-target { outline: 1.5px dashed var(--pool); outline-offset: 0.6rem; border-radius: var(--radius); }
 .run-tests { display: grid; gap: 0.6rem; margin-top: 0.4rem; }
 .test-again { display: grid; gap: 0.5rem; justify-items: start; }
+
+/* Source folders in the Pool panel (ADR 0028) */
+.source-folders { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.3rem; }
+.source-folders li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; min-width: 0; }
+.source-folders .check { min-width: 0; }
+.source-folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-folders li .muted { flex: none; font-variant-numeric: tabular-nums; }

@@ -558,7 +558,7 @@ def test_runs_are_numbered_on_from_the_highest_numbered_run(tmp_path):
 
 
 @pytest.mark.parametrize("option", [["--val", "0.3"], ["--negatives", "0.2"], ["--count", "5"], ["--seed", "3"],
-                                    ["--only-labels", "cat"]])
+                                    ["--only-labels", "cat"], ["--without-folders", "by-hand"]])
 def test_pool_options_are_refused_for_a_training_set(tmp_path, capsys, option):
     folder = training_set(tmp_path / "set")
 
@@ -932,6 +932,23 @@ def test_only_labels_refuses_a_label_outside_the_label_set(tmp_path, capsys):
 
     assert code == 1 and trainer.calls == []
     assert "wolf not in the Label set" in capsys.readouterr().err
+
+
+def test_without_folders_leaves_out_a_source_folder_and_records_it(tmp_path):
+    pool = a_pool(tmp_path)
+    media = tmp_path / "media"
+    (pool / "manifest.txt").write_text("# dataset-picker run 2026-11-25\n" + "".join(
+        f"p{i:03d}.jpg\t{media / ('a' if i < 50 else 'b')}/IMG_{i}.jpg\n" for i in range(90)))
+
+    code, _, _ = run(["yolo", str(pool), "--without-folders", f"{media}/a/,by-hand", "-y"])
+
+    assert code == 0
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    record = json.loads((run_dir / "jdas_train.json").read_text())
+    assert record["without_folders"] == [str(media / "a"), "by-hand"]
+    trained = {p.name for split in ("train", "val") for p in (run_dir / "training_set" / "images" / split).iterdir()}
+    assert trained and all(name >= "p050" for name in trained)
+    assert len(list((run_dir / "training_set" / "images" / "test").iterdir())) == 10  # the whole Test reserve
 
 
 # --- the Weights cache (ADR 0018) ---------------------------------------------------------------

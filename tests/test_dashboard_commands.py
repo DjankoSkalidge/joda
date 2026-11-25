@@ -444,10 +444,20 @@ def test_train_passes_only_labels(project, commands):
     assert "--only-labels=dog,cat" in args_of(detail)
 
 
+def test_train_passes_without_folders(project, commands):
+    c = client(project, commands)
+
+    body = {"family": "yolo", "without_folders": ["/media/a", "by-hand"]}
+    detail = finished(c, commands, post(c, "/api/commands/train", body))
+
+    assert "--without-folders=/media/a,by-hand" in args_of(detail)
+
+
 @pytest.mark.parametrize("body", [
     {"family": "detr"}, {"family": "yolo", "name": "a/b"}, {"family": "yolo", "name": "taken"},
     {"family": "yolo", "model": "/no/such/model.pt"}, {"family": "yolo", "only_labels": []},
-    {"family": "yolo", "only_labels": ["a,b"]},
+    {"family": "yolo", "only_labels": ["a,b"]}, {"family": "yolo", "without_folders": []},
+    {"family": "yolo", "without_folders": ["/a,/b"]},
 ])
 def test_train_refuses_a_request_it_cannot_carry_out(project, commands, body):
     (project / "runs" / "taken").mkdir()
