@@ -40,7 +40,7 @@ export function Stage(props: {
               <span className="big">{pool.images.total.toLocaleString()}</span>
               <span>images</span>
               <span className="small">
-                {pool.images.unannotated.toLocaleString()} to annotate · {pool.images.lost} lost
+                {pool.images.unannotated.toLocaleString()} to annotate · {pool.images.discarded} discarded
               </span>
             </span>
           ) : (

@@ -161,7 +161,7 @@ const STATUS_WORDS: Record<StatusName, string> = {
   negative: "Negative samples",
   incomplete: "Incomplete",
   unannotated: "unannotated",
-  lost: "Lost",
+  discarded: "Discarded",
 };
 
 function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () => void }) {

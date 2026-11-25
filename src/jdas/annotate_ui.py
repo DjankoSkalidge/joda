@@ -72,7 +72,7 @@ class AnnotationWindow:
         self.save_button = tk.Button(actions, text="Save & Next (Enter / Space)", command=self.save_next)
         self.save_button.pack(side="right")
         tk.Button(actions, text="Skip (S)", command=self.skip).pack(side="right", padx=4)
-        tk.Button(actions, text="Lose (L)", command=self.lose).pack(side="right", padx=4)
+        tk.Button(actions, text="Discard (D)", command=self.discard).pack(side="right", padx=4)
 
         self.canvas.bind("<Configure>", lambda _e: self.render())
         self.canvas.bind("<ButtonPress-1>", self.on_press)
@@ -82,7 +82,7 @@ class AnnotationWindow:
         root.bind("<Return>", lambda _e: self.save_next())
         root.bind("<KeyPress-space>", lambda _e: self.save_next())
         root.bind("<KeyPress-s>", lambda _e: self.skip())
-        root.bind("<KeyPress-l>", lambda _e: self.lose())
+        root.bind("<KeyPress-d>", lambda _e: self.discard())
         root.bind("<Control-z>", lambda _e: self.undo())
         root.bind("<Left>", lambda _e: self.previous())
         for n in range(1, 10):
@@ -97,7 +97,7 @@ class AnnotationWindow:
             self.show_summary()
             return
         self.image = self.session.image
-        # An unreadable image can only be Skipped or Lost.
+        # An unreadable image can only be Skipped or Discarded.
         self.save_button.config(state="disabled" if self.session.error else "normal")
         self.previous_button.config(state="normal" if self.session.can_go_back else "disabled")
         self.render()
@@ -122,7 +122,7 @@ class AnnotationWindow:
             self.canvas.delete("all")
             self.canvas.create_text(
                 cw / 2, ch / 2, width=cw - 40, fill="white", font=("TkDefaultFont", 12),
-                text=f"{self.session.error}\n\nSkip (S) to leave it for later, or Lose (L) to never use it.",
+                text=f"{self.session.error}\n\nSkip (S) to leave it for later, or Discard (D) to never use it.",
             )
             return
         self.view = Viewport.fit(self.image.size, (cw, ch))
@@ -152,12 +152,12 @@ class AnnotationWindow:
         for name, count in [
             ("Annotated", s.annotated),
             ("Negative samples", s.negative),
-            ("Lost", s.lost),
+            ("Discarded", s.discarded),
             ("Skipped", s.skipped),
         ]:
             tk.Label(frame, text=f"{name}: {count}", font=("TkDefaultFont", 12)).pack(anchor="center")
         tk.Button(frame, text="Close", command=self.root.destroy, width=12).pack(pady=(20, 0))
-        for key in ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-l>", "<Control-z>", "<Left>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
+        for key in ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-d>", "<Control-z>", "<Left>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
             self.root.unbind(key)
         self.root.bind("<Return>", lambda _e: self.root.destroy())
 
@@ -217,8 +217,8 @@ class AnnotationWindow:
     def skip(self) -> None:
         self._act(self.session.skip)
 
-    def lose(self) -> None:
-        self._act(self.session.lose)
+    def discard(self) -> None:
+        self._act(self.session.discard)
 
     def previous(self) -> None:
         if self.session.done or not self.session.can_go_back:

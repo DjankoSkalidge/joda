@@ -35,7 +35,7 @@ def project(tmp_path):
     pool.set_reserve_settings(0.99, 0.0)
     pool.save_annotation("a.jpg", [Box("cat", .5, .5, .2, .2), Box("cat", .2, .2, .1, .1), Box("dog", .7, .7, .1, .1)])
     pool.save_annotation("b.jpg", [])
-    pool.lose("c.jpg")
+    pool.discard("c.jpg")
     pool = Pool.open(pool_dir, labels=["cat", "dog", "bird"])  # a.jpg and b.jpg are Incomplete now...
     pool.save_annotation("b.jpg", [])  # ...until checked again
     return folder
@@ -120,7 +120,7 @@ def test_the_project_summary_counts_the_pool(tmp_path):
     assert project_["name"] == "cats"
     assert summary["labels"] == ["cat", "dog", "bird"]
     assert summary["images"] == {"total": 5, "annotated": 0, "negative": 1, "incomplete": 1,
-                                 "unannotated": 2, "lost": 1}
+                                 "unannotated": 2, "discarded": 1}
     # a.jpg was checked for cat and dog before bird was added; b.jpg for all three
     assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1, "checked": 2},
                                        {"label": "dog", "boxes": 1, "images": 1, "checked": 2},
@@ -250,9 +250,9 @@ def with_model(folder, name, **changes):
 
 def log(folder, *events):
     with open(folder / "jdas_log.jsonl", "a") as f:
-        for ended, annotated, negative, lost in events:
+        for ended, annotated, negative, discarded in events:
             f.write(json.dumps({"event": "annotate", "started": ended, "ended": ended, "command": "jdas annotate",
-                                "annotated": annotated, "negative": negative, "lost": lost, "skipped": 0,
+                                "annotated": annotated, "negative": negative, "discarded": discarded, "skipped": 0,
                                 "added_labels": []}) + "\n")
 
 
@@ -296,7 +296,7 @@ def test_a_failed_newer_run_does_not_silence_the_nudge(tmp_path):
 @pytest.mark.parametrize("events", [
     [],
     [("2026-11-20T09:00:00", 30, 2, 0)],  # before the run began
-    [("2026-11-21T09:00:00", 0, 0, 4)],  # only Lost images
+    [("2026-11-21T09:00:00", 0, 0, 4)],  # only Discarded images
 ])
 def test_no_new_annotations_no_nudge(tmp_path, events):
     folder = project(tmp_path)

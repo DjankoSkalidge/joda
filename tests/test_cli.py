@@ -120,7 +120,7 @@ def test_annotate_first_decides_annotated_images_of_an_older_pool_for_the_test_r
     for name in annotated:
         make_image(tmp_path, name)
     (tmp_path / "jdas_metadata.json").write_text(
-        json.dumps({"version": 1, "labels": ["cat"], "annotations": annotated, "lost": []})
+        json.dumps({"version": 1, "labels": ["cat"], "annotations": annotated, "discarded": []})
     )
 
     code, session = run(["annotate", str(tmp_path)])

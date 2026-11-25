@@ -607,13 +607,14 @@
             "title": "Annotated",
             "type": "integer"
           },
+          "discarded": {
+            "description": "never part of a Training set",
+            "title": "Discarded",
+            "type": "integer"
+          },
           "incomplete": {
             "description": "annotated, but not checked for every Label",
             "title": "Incomplete",
-            "type": "integer"
-          },
-          "lost": {
-            "title": "Lost",
             "type": "integer"
           },
           "negative": {
@@ -636,7 +637,7 @@
           "negative",
           "incomplete",
           "unannotated",
-          "lost"
+          "discarded"
         ],
         "title": "ImageCounts",
         "type": "object"
@@ -662,7 +663,7 @@
                 "negative",
                 "incomplete",
                 "unannotated",
-                "lost"
+                "discarded"
               ],
               "type": "string"
             },
@@ -737,7 +738,7 @@
                 "negative",
                 "incomplete",
                 "unannotated",
-                "lost"
+                "discarded"
               ],
               "type": "string"
             },
@@ -860,6 +861,18 @@
             ],
             "title": "Command"
           },
+          "discarded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: images Discarded",
+            "title": "Discarded"
+          },
           "ended": {
             "anyOf": [
               {
@@ -891,18 +904,6 @@
             ],
             "title": "Event",
             "type": "string"
-          },
-          "lost": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "annotate: images Lost",
-            "title": "Lost"
           },
           "negative": {
             "anyOf": [
@@ -996,7 +997,7 @@
           "command",
           "annotated",
           "negative",
-          "lost",
+          "discarded",
           "skipped",
           "added_labels",
           "source",

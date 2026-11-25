@@ -138,7 +138,7 @@ function EventLine({ event }: { event: LogEvent }) {
   const parts = [
     saved > 0 && plural(saved, "picture"),
     (event.negative ?? 0) > 0 && `${event.negative} of them Negative`,
-    (event.lost ?? 0) > 0 && `${event.lost} Lost`,
+    (event.discarded ?? 0) > 0 && `${event.discarded} Discarded`,
   ].filter(Boolean);
   return (
     <>
@@ -147,7 +147,7 @@ function EventLine({ event }: { event: LogEvent }) {
           Added the Label{event.added_labels.length === 1 ? "" : "s"} <strong>{event.added_labels.join(", ")}</strong>
         </div>
       )}
-      {saved > 0 || (event.lost ?? 0) > 0 ? (
+      {saved > 0 || (event.discarded ?? 0) > 0 ? (
         <span>
           Annotated <strong>{saved > 0 ? plural(saved, "picture") : "nothing new"}</strong>
           {parts.length > 1 && <span className="muted"> · {parts.slice(1).join(", ")}</span>}

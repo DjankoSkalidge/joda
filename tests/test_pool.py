@@ -53,14 +53,14 @@ def test_unannotated_image_has_no_annotation(tmp_path):
     assert Pool.open(tmp_path, labels=["cat"]).annotation("a.jpg") is None
 
 
-def test_lost_image_leaves_queue_for_good(tmp_path):
+def test_discarded_image_leaves_queue_for_good(tmp_path):
     make_image(tmp_path, "a.jpg")
     make_image(tmp_path, "b.jpg")
 
-    Pool.open(tmp_path, labels=["cat"]).lose("a.jpg")
+    Pool.open(tmp_path, labels=["cat"]).discard("a.jpg")
 
     reopened = Pool.open(tmp_path)
-    assert reopened.is_lost("a.jpg")
+    assert reopened.is_discarded("a.jpg")
     assert reopened.queue() == ["b.jpg"]
 
 
@@ -69,22 +69,22 @@ def test_losing_an_annotated_image_discards_its_boxes(tmp_path):
     pool = Pool.open(tmp_path, labels=["cat"])
     pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
 
-    pool.lose("a.jpg")
+    pool.discard("a.jpg")
 
     reopened = Pool.open(tmp_path)
     assert reopened.annotation("a.jpg") is None
-    assert reopened.is_lost("a.jpg")
+    assert reopened.is_discarded("a.jpg")
 
 
-def test_annotating_a_lost_image_recovers_it(tmp_path):
+def test_annotating_a_discarded_image_recovers_it(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.open(tmp_path, labels=["cat"])
-    pool.lose("a.jpg")
+    pool.discard("a.jpg")
 
     pool.save_annotation("a.jpg", [])
 
     reopened = Pool.open(tmp_path)
-    assert not reopened.is_lost("a.jpg")
+    assert not reopened.is_discarded("a.jpg")
     assert reopened.annotation("a.jpg") == []
 
 
@@ -128,7 +128,7 @@ def test_duplicate_or_blank_labels_are_rejected(tmp_path):
         Pool.open(tmp_path, labels=["cat", " "])
 
 
-V2 = '{"version": 2, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": %s}'
+V2 = '{"version": 2, "labels": ["cat"], "annotations": {}, "discarded": [], "test_reserve": %s}'
 R = '"fraction": 0.1, "negative_ratio": 0.1'
 
 
@@ -138,21 +138,21 @@ R = '"fraction": 0.1, "negative_ratio": 0.1'
         "{not json",
         "[]",
         '{"version": 1, "labels": ["cat"]}',
-        '{"version": 99, "labels": ["cat"], "annotations": {}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": ["a.jpg"]}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "lost": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "lost": []}',
+        '{"version": 99, "labels": ["cat"], "annotations": {}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": ["a.jpg"]}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "discarded": []}',
         V2 % ('{' + R + ', "reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}'),
         V2 % ('{' + R + ', "reserved": "a.jpg", "not_reserved": []}'),
         V2 % '{"fraction": 1.0, "negative_ratio": 0.1, "reserved": [], "not_reserved": []}',
         V2 % '{"fraction": 0.1, "negative_ratio": -0.5, "reserved": [], "not_reserved": []}',
         V2 % '{"fraction": 0.1, "reserved": [], "not_reserved": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {}, "lost": [], "test_reserve": {' + R + ', "reserved": [], "not_reserved": []}}',
+        '{"version": 1, "labels": ["cat"], "annotations": {}, "discarded": [], "test_reserve": {' + R + ', "reserved": [], "not_reserved": []}}',
     ],
     ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
-         "unknown-label", "annotated-and-lost", "old-layout", "unknown-checked-label",
+         "unknown-label", "annotated-and-discarded", "old-layout", "unknown-checked-label",
          "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "negative-ratio-below-zero",
          "no-negative-ratio", "reserve-in-version-1"],
 )
@@ -171,7 +171,7 @@ def test_redo_queue_holds_exactly_the_named_images_whatever_their_status(tmp_pat
         make_image(tmp_path, name)
     pool = Pool.open(tmp_path, labels=["cat"])
     pool.save_annotation("a.jpg", [])
-    pool.lose("c.jpg")
+    pool.discard("c.jpg")
 
     assert pool.queue(redo=["c.jpg", "a.jpg", "b.jpg"]) == ["c.jpg", "a.jpg", "b.jpg"]
 
@@ -190,7 +190,7 @@ def test_missing_images_lists_recorded_images_whose_file_is_gone(tmp_path):
     pool = Pool.open(tmp_path, labels=["cat"])
     pool.save_annotation("a.jpg", [])
     pool.save_annotation("b.jpg", [])
-    pool.lose("c.jpg")
+    pool.discard("c.jpg")
     (tmp_path / "a.jpg").unlink()
     (tmp_path / "c.jpg").unlink()
 
@@ -207,7 +207,7 @@ def test_metadata_file_layout(tmp_path):
     pool = Pool.open(tmp_path, labels=["cat", "dog"])
     pool.save_annotation("b.jpg", [Box("dog", 0.5, 0.25, 0.2, 0.1)])
     pool.save_annotation("a.jpg", [])
-    pool.lose("c.jpg")
+    pool.discard("c.jpg")
     reserve = json.loads((tmp_path / "jdas_metadata.json").read_text())["test_reserve"]
     assert sorted(reserve["reserved"] + reserve["not_reserved"]) == ["a.jpg", "b.jpg"]
 
@@ -221,26 +221,27 @@ def test_metadata_file_layout(tmp_path):
                 "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.25, "w": 0.2, "h": 0.1}],
             },
         },
-        "lost": ["c.jpg"],
+        "discarded": ["c.jpg"],
         "test_reserve": {"fraction": 0.1, "negative_ratio": 0.1, **{k: reserve[k] for k in ("reserved", "not_reserved")}},
     }
 
 
-def test_metadata_written_before_the_rename_to_lost_is_still_read(tmp_path):
-    """Lost images used to be stored under "excluded"; they are rewritten as "lost"."""
+@pytest.mark.parametrize("old_key", ["lost", "excluded"])
+def test_metadata_written_before_the_rename_to_discarded_is_still_read(tmp_path, old_key):
+    """Discarded images used to be stored under "lost", and before that "excluded"; they are rewritten as "discarded"."""
     make_image(tmp_path, "a.jpg")
     make_image(tmp_path, "b.jpg")
     (tmp_path / "jdas_metadata.json").write_text(
-        '{"version": 1, "labels": ["cat"], "annotations": {}, "excluded": ["a.jpg"]}'
+        '{"version": 1, "labels": ["cat"], "annotations": {}, "%s": ["a.jpg"]}' % old_key
     )
 
     pool = Pool.open(tmp_path)
-    assert pool.is_lost("a.jpg")
+    assert pool.is_discarded("a.jpg")
     pool.save_annotation("b.jpg", [])
 
     data = json.loads((tmp_path / "jdas_metadata.json").read_text())
-    assert data["lost"] == ["a.jpg"]
-    assert "excluded" not in data
+    assert data["discarded"] == ["a.jpg"]
+    assert old_key not in data
 
 
 def test_saved_annotation_is_checked_for_the_whole_label_set(tmp_path):
@@ -258,13 +259,13 @@ def test_adding_a_label_makes_annotated_images_incomplete_and_queues_them_in_fil
     pool = Pool.open(tmp_path, labels=["cat"])
     pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
     pool.save_annotation("c.jpg", [])  # a Negative sample was only checked for cat
-    pool.lose("d.jpg")
+    pool.discard("d.jpg")
 
     widened = Pool.open(tmp_path, labels=["cat", "dog"])
 
     assert widened.is_incomplete("a.jpg") and widened.is_incomplete("c.jpg")
     assert widened.checked_labels("c.jpg") == ["cat"]
-    assert widened.queue() == ["a.jpg", "b.jpg", "c.jpg"]  # b is Unannotated, d is Lost
+    assert widened.queue() == ["a.jpg", "b.jpg", "c.jpg"]  # b is Unannotated, d is Discarded
 
 
 def test_saving_an_incomplete_image_completes_it(tmp_path):
@@ -280,7 +281,7 @@ def test_saving_an_incomplete_image_completes_it(tmp_path):
 def test_metadata_of_version_1_has_no_test_reserve_decisions_and_is_rewritten_as_version_2(tmp_path):
     make_image(tmp_path, "a.jpg")
     (tmp_path / "jdas_metadata.json").write_text(
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "lost": []}'
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": []}'
     )
 
     pool = Pool.open(tmp_path)
@@ -311,18 +312,18 @@ def test_the_first_save_decides_an_image_and_later_changes_never_do(tmp_path):
     assert Pool.open(tmp_path).is_decided("a.jpg")
     reserved = pool.is_reserved("a.jpg")
 
-    for change in (lambda: pool.save_annotation("a.jpg", [CAT]), lambda: pool.lose("a.jpg"),
+    for change in (lambda: pool.save_annotation("a.jpg", [CAT]), lambda: pool.discard("a.jpg"),
                    lambda: pool.save_annotation("a.jpg", [])):
         change()
         assert Pool.open(tmp_path).is_reserved("a.jpg") == reserved
         assert Pool.open(tmp_path).is_decided("a.jpg")
 
 
-def test_an_image_lost_without_being_annotated_is_never_decided(tmp_path):
+def test_an_image_discarded_without_being_annotated_is_never_decided(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.open(tmp_path, labels=["cat"])
 
-    pool.lose("a.jpg")
+    pool.discard("a.jpg")
 
     assert not Pool.open(tmp_path).is_decided("a.jpg")
 
@@ -365,11 +366,11 @@ def test_no_negative_samples_are_reserved_at_a_zero_negative_ratio(tmp_path):
     assert not any(n.startswith("n") for n in pool.reserved())
 
 
-def test_a_lost_image_reserved_for_test_stays_reserved(tmp_path):
+def test_a_discarded_image_reserved_for_test_stays_reserved(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.create(tmp_path, ["cat"], {"a.jpg": [CAT]}, reserve=TestReserve(reserved={"a.jpg"}))
 
-    pool.lose("a.jpg")
+    pool.discard("a.jpg")
     assert Pool.open(tmp_path).is_reserved("a.jpg")
     pool.save_annotation("a.jpg", [])
     assert Pool.open(tmp_path).is_reserved("a.jpg")

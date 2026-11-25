@@ -84,7 +84,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "Project), and record its Boxes in jdas_metadata.json. The first time an image is saved, it is also reserved for "
             "Test or not, for good (about 1 in 10); annotated images an older Pool has not "
             "decided yet are decided when annotate starts. Images with an EXIF rotation tag "
-            "are rewritten upright when saved or lost."
+            "are rewritten upright when saved or discarded."
         ),
     )
     annotate.add_argument("folder", type=Path, help="the Pool, or its Project")
@@ -98,7 +98,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--redo",
         nargs="+",
         metavar="IMAGE",
-        help="re-open only these images (annotated, lost or not) for editing",
+        help="re-open only these images (annotated, discarded or not) for editing",
     )
 
     _add_add_to_pool(sub)
@@ -460,7 +460,7 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
 
         queue = pool.queue(redo=args.redo)
         if not queue:
-            print("Nothing to annotate: every image is annotated for every Label, or Lost.")
+            print("Nothing to annotate: every image is annotated for every Label, or Discarded.")
             _log_annotate(folder, started, command_line, Summary(), added)
             return 0
 
@@ -474,11 +474,11 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
 
 def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str]) -> None:
     """One line in the Project log, unless the session changed nothing (ADR 0016)."""
-    if not (summary.annotated or summary.negative or summary.lost or added):
+    if not (summary.annotated or summary.negative or summary.discarded or added):
         return
     append_event(folder, {
         "event": "annotate", "started": started, "ended": log_now(), "command": command_line,
-        "annotated": summary.annotated, "negative": summary.negative, "lost": summary.lost,
+        "annotated": summary.annotated, "negative": summary.negative, "discarded": summary.discarded,
         "skipped": summary.skipped, "added_labels": added,
     })
 

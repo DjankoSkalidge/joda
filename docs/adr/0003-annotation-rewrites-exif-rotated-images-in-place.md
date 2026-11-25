@@ -1,6 +1,6 @@
 # Annotation tool rewrites EXIF-rotated source images in place
 
-Box coordinates are relative to the image as displayed with its EXIF orientation applied. To guarantee the Metadata file and the files on disk never disagree, the annotation tool physically rotates any image with a non-identity EXIF orientation tag and removes the tag — in place, on Save & Next or Lose, before writing the Annotation. Images without a rotating tag are never touched; Skip never modifies files.
+Box coordinates are relative to the image as displayed with its EXIF orientation applied. To guarantee the Metadata file and the files on disk never disagree, the annotation tool physically rotates any image with a non-identity EXIF orientation tag and removes the tag — in place, on Save & Next or Discard, before writing the Annotation. Images without a rotating tag are never touched; Skip never modifies files.
 
 ## Considered Options
 

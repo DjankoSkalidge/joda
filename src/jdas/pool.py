@@ -54,7 +54,7 @@ class Pool:
         folder: Path,
         labels: list[str],
         annotations: dict[str, list[Box]],
-        lost: set[str],
+        discarded: set[str],
         checked: dict[str, list[str]] | None = None,
         reserve: TestReserve | None = None,
         rng: random.Random | None = None,
@@ -62,7 +62,7 @@ class Pool:
         self.folder = folder
         self.labels = labels
         self._annotations = annotations
-        self._lost = lost
+        self._discarded = discarded
         self._reserve = reserve or TestReserve()
         self._rng = rng or random.Random()  # decides the Test reserve; seeded in tests
         # Checked Labels per annotated image; missing means the whole Label set.
@@ -87,8 +87,8 @@ class Pool:
                     "pass the Label set with --labels on the first run"
                 )
             return cls(folder, list(labels), {}, set(), rng=rng)
-        stored_labels, annotations, lost, checked, reserve = _parse_metadata(path)
-        return cls(folder, _merge_labels(stored_labels, labels), annotations, lost, checked, reserve, rng)
+        stored_labels, annotations, discarded, checked, reserve = _parse_metadata(path)
+        return cls(folder, _merge_labels(stored_labels, labels), annotations, discarded, checked, reserve, rng)
 
     @classmethod
     def create(
@@ -127,13 +127,13 @@ class Pool:
         return [
             name
             for name in images
-            if (name not in self._annotations and name not in self._lost) or self.is_incomplete(name)
+            if (name not in self._annotations and name not in self._discarded) or self.is_incomplete(name)
         ]
 
     def missing_images(self, images: list[str] | None = None) -> list[str]:
-        """Annotated or Lost images whose file is no longer in the folder (or not in `images`, its listing)."""
+        """Annotated or Discarded images whose file is no longer in the folder (or not in `images`, its listing)."""
         present = set(self.images() if images is None else images)
-        return sorted((self._annotations.keys() | self._lost) - present)
+        return sorted((self._annotations.keys() | self._discarded) - present)
 
     def annotation(self, name: str) -> list[Box] | None:
         boxes = self._annotations.get(name)
@@ -150,8 +150,8 @@ class Pool:
         checked = self.checked_labels(name)
         return checked is not None and len(checked) < len(self.labels)
 
-    def is_lost(self, name: str) -> bool:
-        return name in self._lost
+    def is_discarded(self, name: str) -> bool:
+        return name in self._discarded
 
     @property
     def reserve_fraction(self) -> float:
@@ -236,22 +236,22 @@ class Pool:
         tally.add(bool(self._annotations[name]), reserved)
 
     def save_annotation(self, name: str, boxes: list[Box]) -> None:
-        """Record `name`'s Annotation, checked for the whole Label set; recovers a Lost image.
+        """Record `name`'s Annotation, checked for the whole Label set; recovers a Discarded image.
 
         The first time, `name` is also decided for the Test reserve; that never changes.
         """
-        self._lost.discard(name)
+        self._discarded.discard(name)
         self._annotations[name] = list(boxes)
         self._checked[name] = list(self.labels)
         if not self.is_decided(name):
             self._decide(name, _ReserveTally(self))
         self._write()
 
-    def lose(self, name: str) -> None:
-        """Mark `name` as a Lost image, discarding any Annotation."""
+    def discard(self, name: str) -> None:
+        """Mark `name` as a Discarded image, dropping any Annotation."""
         self._annotations.pop(name, None)
         self._checked.pop(name, None)
-        self._lost.add(name)
+        self._discarded.add(name)
         self._write()
 
     def _write(self) -> None:
@@ -265,7 +265,7 @@ class Pool:
                 }
                 for name, boxes in sorted(self._annotations.items())
             },
-            "lost": sorted(self._lost),
+            "discarded": sorted(self._discarded),
             "test_reserve": {
                 "fraction": self._reserve.fraction,
                 "negative_ratio": self._reserve.negative_ratio,
@@ -330,11 +330,12 @@ def _parse_metadata(
         raise damaged(f"unreadable: {e}") from e
     if not isinstance(data, dict):
         raise damaged("not a JSON object")
-    if "lost" not in data and "excluded" in data:
-        # Lost images were called "excluded" before the rename; the next write
-        # stores them under "lost".
-        data["lost"] = data.pop("excluded")
-    missing ={"version", "labels", "annotations", "lost"} - data.keys()
+    for old in ("lost", "excluded"):
+        if "discarded" not in data and old in data:
+            # Discarded images were called "lost", and before that "excluded"; the next
+            # write stores them under "discarded".
+            data["discarded"] = data.pop(old)
+    missing = {"version", "labels", "annotations", "discarded"} - data.keys()
     if missing:
         raise damaged(f"missing keys: {', '.join(sorted(missing))}")
     if data["version"] not in (1, FORMAT_VERSION):
@@ -345,9 +346,9 @@ def _parse_metadata(
     labels = data["labels"]
     if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
         raise damaged("'labels' must be a list of strings")
-    lost = data["lost"]
-    if not isinstance(lost, list) or not all(isinstance(x, str) for x in lost):
-        raise damaged("'lost' must be a list of filenames")
+    discarded = data["discarded"]
+    if not isinstance(discarded, list) or not all(isinstance(x, str) for x in discarded):
+        raise damaged("'discarded' must be a list of filenames")
     if not isinstance(data["annotations"], dict):
         raise damaged("'annotations' must be an object")
 
@@ -378,10 +379,10 @@ def _parse_metadata(
                 raise damaged(f"box in {name} has label {box.label!r}, which is not in the Label set")
             annotations[name].append(box)
 
-    both = sorted(set(lost) & annotations.keys())
+    both = sorted(set(discarded) & annotations.keys())
     if both:
-        raise damaged(f"images both annotated and lost: {', '.join(both)}")
-    return list(labels), annotations, set(lost), checked, _parse_reserve(data.get("test_reserve"), damaged)
+        raise damaged(f"images both annotated and discarded: {', '.join(both)}")
+    return list(labels), annotations, set(discarded), checked, _parse_reserve(data.get("test_reserve"), damaged)
 
 
 def _is_share(value: object) -> bool:

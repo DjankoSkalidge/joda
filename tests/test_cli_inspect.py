@@ -192,7 +192,7 @@ def _pool_with_every_type(folder):
         {"a.jpg": [Box("cat", 0.5, 0.5, 0.1, 0.1)], "i.jpg": [Box("cat", 0.5, 0.5, 0.1, 0.1)], "n.jpg": []},
         checked={"i.jpg": ["cat"]},  # annotated before 'dog' was added
     )
-    pool.lose("l.jpg")
+    pool.discard("l.jpg")
 
 
 @pytest.mark.parametrize(
@@ -202,7 +202,7 @@ def _pool_with_every_type(folder):
         (["negative"], ["n.jpg"]),
         (["incomplete"], ["i.jpg"]),
         (["unannotated"], ["u.jpg"]),
-        (["lost"], ["l.jpg"]),
+        (["discarded"], ["l.jpg"]),
         (["annotated", "negative", "incomplete"], ["a.jpg", "i.jpg", "n.jpg"]),
     ],
 )
@@ -230,11 +230,11 @@ def test_status_matching_no_image_is_an_error(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
     Pool.create(tmp_path, ["cat"], {"a.jpg": [Box("cat", 0.5, 0.5, 0.1, 0.1)]})
 
-    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--status", "lost"])
+    code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--status", "discarded"])
 
     assert code == 1
     assert ui.session is None
-    assert "no lost images" in capsys.readouterr().err
+    assert "no discarded images" in capsys.readouterr().err
 
 
 def test_an_unknown_type_is_refused(tmp_path, capsys):

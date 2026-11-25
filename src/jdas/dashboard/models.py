@@ -38,7 +38,7 @@ class ImageCounts(BaseModel):
     negative: int = Field(description="Negative samples: annotated with zero Boxes")
     incomplete: int = Field(description="annotated, but not checked for every Label")
     unannotated: int
-    lost: int
+    discarded: int = Field(description="never part of a Training set")
 
 
 class LabelCount(BaseModel):
@@ -239,7 +239,7 @@ class LogEvent(BaseModel):
     command: str | None
     annotated: int | None = Field(description="annotate: images saved with Boxes")
     negative: int | None = Field(description="annotate: images saved as Negative samples")
-    lost: int | None = Field(description="annotate: images Lost")
+    discarded: int | None = Field(description="annotate: images Discarded")
     skipped: int | None = Field(description="annotate: images Skipped")
     added_labels: list[str] = Field(description="annotate: Labels added to the Label set")
     source: str | None = Field(description="add-to-pool: the folder picked from")
@@ -252,7 +252,7 @@ class LogEvent(BaseModel):
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
 CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test"]
-StatusName = Literal["annotated", "negative", "incomplete", "unannotated", "lost"]
+StatusName = Literal["annotated", "negative", "incomplete", "unannotated", "discarded"]
 
 
 class Command(BaseModel):

@@ -33,7 +33,7 @@ _Avoid_: Done labels, reviewed labels
 ### Image status
 
 **Unannotated image**:
-An image in the Pool that has neither an Annotation nor been Lost.
+An image in the Pool that has neither an Annotation nor been Discarded.
 _Avoid_: Skipped image, negative sample
 
 **Incomplete image**:
@@ -42,15 +42,15 @@ _Avoid_: Partially annotated, outdated, stale
 
 **Skip**:
 Deferring an image without recording anything; it remains an Unannotated image.
-_Avoid_: Lose, ignore
+_Avoid_: Discard, ignore
 
-**Lose**:
-Deciding an image must never be part of a Training set (e.g. blurry or irrelevant), making it a Lost image.
-_Avoid_: Exclude, Skip, reject, delete
+**Discard**:
+Deciding an image must never be part of a Training set (e.g. blurry or irrelevant), making it a Discarded image. It stays in the Pool's folder.
+_Avoid_: Lose, Exclude, Skip, reject, delete
 
-**Lost image**:
-An image that has been Lost. It has no Annotation and does not count as unannotated.
-_Avoid_: Excluded image, skipped image, rejected, deleted
+**Discarded image**:
+An image that has been Discarded. It has no Annotation and does not count as unannotated.
+_Avoid_: Lost image, excluded image, skipped image, rejected, deleted
 
 ### Gathering
 
@@ -73,7 +73,7 @@ The folder that holds one Pool together with the Training runs made from it, and
 _Avoid_: Workspace, dataset, repo
 
 **Metadata file**:
-The `jdas_metadata.json` file in a Pool's root; the single source of truth for the Label set, every Annotation, and every Lost image.
+The `jdas_metadata.json` file in a Pool's root; the single source of truth for the Label set, every Annotation, and every Discarded image.
 _Avoid_: Labels file, annotation file
 
 **Manifest**:
@@ -137,7 +137,7 @@ The Boxes a person drew for an image, shown during an Inspection next to the Pre
 _Avoid_: Ground truth, labels (for Boxes)
 
 **Mistake**:
-An annotated image or Negative sample whose Predictions at the Confidence threshold disagree with its Manual Boxes: a Manual Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). Incomplete, Unannotated and Lost images are never Mistakes. See ADR 0025.
+An annotated image or Negative sample whose Predictions at the Confidence threshold disagree with its Manual Boxes: a Manual Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). Incomplete, Unannotated and Discarded images are never Mistakes. See ADR 0025.
 _Avoid_: Error, failure, wrong image
 
 **Marked image**:

@@ -160,7 +160,7 @@ jdas annotate ~/projects/cats --redo 0007.jpg         # re-open specific images 
 ```
 
 Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` or `Space` Save & Next,
-`S` Skip (image returns next session), `L` Lose (keeps the image out of every Training set for
+`S` Skip (image returns next session), `D` Discard (keeps the image out of every Training set for
 good), `←` Previous (back to the image before in this session, to change it and save again),
 `Ctrl+Z` undo; right-click deletes a Box. Everything is stored in `jdas_metadata.json`
 in the Pool.
@@ -179,7 +179,7 @@ new Label preselected and `check: dog` in the status line. Save & Next marks it 
 Label. You can stop and resume as usual; `train` leaves Incomplete images out until then.
 
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
-> lost, so Box coordinates always match the pixels on disk (ADR 0003).
+> discarded, so Box coordinates always match the pixels on disk (ADR 0003).
 
 ## Train
 
@@ -213,7 +213,7 @@ is shown as it runs.
 **From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its
 folder: the annotated images as hard links to the Pool's (so it takes no extra space and keeps
 the exact pixels it was trained on; copies when the runs folder is on another disk), their label
-files and a `data.yaml` without a `path:` line. Lost, Unannotated and Incomplete images are left
+files and a `data.yaml` without a `path:` line. Discarded, Unannotated and Incomplete images are left
 out. The test Split is the Pool's whole Test reserve (see Annotate), never trimmed, so every
 Training run is tested on the same images and the test Split only grows as the Pool does; train
 and val are drawn afresh from the other images for each run. Frames from one video are divided
@@ -311,7 +311,7 @@ the same file another tool uses; YOLO and RT-DETR exports both work. Nothing in 
 folder is changed.
 
 `--status` shows only the Pool images with the given statuses, one or more of: `annotated`,
-`negative` (Negative samples), `incomplete`, `unannotated` and `lost`. It needs a Pool (a folder
+`negative` (Negative samples), `incomplete`, `unannotated` and `discarded`. It needs a Pool (a folder
 with `jdas_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
 or argparse takes them for statuses.
 
@@ -331,7 +331,7 @@ Manual Boxes, `W` only Mistakes on/off, `M` mark/unmark the image, `Esc` close.
 `jdas_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
 looks for them (`…/images/test/a.jpg` → `…/labels/test/a.txt`, named from the `data.yaml`
 next to them). They are dashed, with the Label in italics below. The status line says whether
-the image is annotated, a Negative sample, Unannotated, Incomplete or Lost. Inspect the test
+the image is annotated, a Negative sample, Unannotated, Incomplete or Discarded. Inspect the test
 Split rather than the Pool for an honest picture: the model has learned from the train images.
 In a Pool, images in the Test reserve carry a TEST RESERVE badge in the top-left corner.
 
@@ -341,7 +341,7 @@ Box no Prediction matches (missed), or a Prediction that matches no Manual Box (
 the model's Labels count: in a Pool, an image is judged once it is checked for those, and Boxes of
 other Labels (a run with `--only-labels`) are shown but never counted as missed. A
 Prediction matches a Manual Box with the same Label that it overlaps with an IoU of at least 0.5;
-a wrong Label is one missed and one extra. Incomplete, Unannotated and Lost images are never
+a wrong Label is one missed and one extra. Incomplete, Unannotated and Discarded images are never
 judged. `→`/`←` then run the model ahead until they reach the next Mistake ("checking 212 /
 1830…"; `Esc` stops there), and the status line says "2 missed · 1 extra". Moving the threshold
 changes what counts from the next step on, never the image you are on. It needs Manual Boxes, and
@@ -386,7 +386,7 @@ and its Training runs (running, finished, stopped, failed or crashed, with their
 epochs so far), and the Project log. It stores nothing of its own in the Project (ADR 0012).
 
 `annotate` and `add-to-pool` append a line to the Project log, `jdas_log.jsonl` in the Project's
-folder, when they end: how many images a session annotated, Lost or Skipped, which Labels it added,
+folder, when they end: how many images a session annotated, Discarded or Skipped, which Labels it added,
 and how many pictures add-to-pool added from where (ADR 0016). Pools outside a Project have none.
 
 Its API can also start commands: `add-to-pool`, `annotate` (also to add a Label), `train` and

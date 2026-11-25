@@ -185,7 +185,7 @@ def test_marking_again_unmarks(tmp_path):
 
 
 def pool_folder(tmp_path):
-    for name in ["boxed.jpg", "empty.jpg", "lost.jpg", "new.jpg", "old.jpg"]:
+    for name in ["boxed.jpg", "empty.jpg", "discarded.jpg", "new.jpg", "old.jpg"]:
         make_image(tmp_path, name)
     cat = Box("cat", 0.5, 0.5, 0.2, 0.2)
     Pool.create(
@@ -194,7 +194,7 @@ def pool_folder(tmp_path):
         checked={"old.jpg": ["cat"]},
     )
     pool = Pool.open(tmp_path)
-    pool.lose("lost.jpg")
+    pool.discard("discarded.jpg")
     return cat
 
 
@@ -206,7 +206,7 @@ def test_a_metadata_file_gives_manual_boxes_and_the_status_of_each_image(tmp_pat
     assert manual.lookup("boxed.jpg") == (ManualStatus.ANNOTATED, [cat])
     assert manual.lookup("empty.jpg") == (ManualStatus.NEGATIVE, [])
     assert manual.lookup("old.jpg") == (ManualStatus.INCOMPLETE, [cat])
-    assert manual.lookup("lost.jpg") == (ManualStatus.LOST, [])
+    assert manual.lookup("discarded.jpg") == (ManualStatus.DISCARDED, [])
     assert manual.lookup("new.jpg") == (ManualStatus.UNANNOTATED, [])
 
 
@@ -406,9 +406,9 @@ class ModelBySize:
         return list(self.by_width.get(image.size[0], []))
 
 
-def mistakes_pool(tmp_path, predictions, annotations, lost=(), reserved=()):
+def mistakes_pool(tmp_path, predictions, annotations, discarded=(), reserved=()):
     """A Pool of images named by their width, e.g. 41.jpg, with a model giving `predictions` per width."""
-    names = sorted({*predictions, *annotations, *lost})
+    names = sorted({*predictions, *annotations, *discarded})
     for width in names:
         make_image(tmp_path, f"{width}.jpg", size=(width, 30))
     Pool.create(
@@ -416,8 +416,8 @@ def mistakes_pool(tmp_path, predictions, annotations, lost=(), reserved=()):
         reserve=TestReserve(reserved={f"{w}.jpg" for w in reserved}),
     )
     pool = Pool.open(tmp_path)
-    for width in lost:
-        pool.lose(f"{width}.jpg")
+    for width in discarded:
+        pool.discard(f"{width}.jpg")
     return ModelBySize(predictions)
 
 
@@ -436,7 +436,7 @@ def test_the_current_image_says_how_its_predictions_disagree_at_the_threshold(tm
 
 
 def test_only_annotated_images_and_negative_samples_are_judged(tmp_path):
-    model = mistakes_pool(tmp_path, {}, {41: [CAT], 42: []}, lost=[43])
+    model = mistakes_pool(tmp_path, {}, {41: [CAT], 42: []}, discarded=[43])
     make_image(tmp_path, "44.jpg")  # Unannotated
     session = mistakes_session(tmp_path, model)
 
@@ -498,7 +498,7 @@ def test_scanning_forward_stops_at_the_next_mistake(tmp_path):
 
 
 def test_a_scan_skips_images_that_are_not_judged(tmp_path):
-    model = mistakes_pool(tmp_path, {42: [at(CAT)], 43: [at(CAT)]}, {41: [CAT], 43: []}, lost=[42])
+    model = mistakes_pool(tmp_path, {42: [at(CAT)], 43: [at(CAT)]}, {41: [CAT], 43: []}, discarded=[42])
     session = mistakes_session(tmp_path, model)
 
     scan_all(session.scan(+1))

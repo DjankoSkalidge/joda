@@ -89,9 +89,9 @@ def test_count_never_shrinks_the_test_split(tmp_path):
     assert len(small.splits["train"]) + len(small.splits["val"]) == 20
 
 
-def test_a_lost_image_reserved_for_test_leaves_the_test_split_but_stays_reserved(tmp_path):
+def test_a_discarded_image_reserved_for_test_leaves_the_test_split_but_stays_reserved(tmp_path):
     pool = pool_with(tmp_path, positives=30)
-    pool.lose("p009.jpg")
+    pool.discard("p009.jpg")
 
     plan = plan_training_set(pool, seed=2)
 
@@ -186,10 +186,10 @@ def test_impossible_negative_ratio_is_refused(tmp_path, ratio):
         plan_training_set(pool, negatives=ratio, seed=1)
 
 
-def test_lost_images_are_left_out_without_a_warning(tmp_path):
+def test_discarded_images_are_left_out_without_a_warning(tmp_path):
     pool = pool_with(tmp_path, positives=10)
     make_image(tmp_path, "blurry.jpg")
-    pool.lose("blurry.jpg")
+    pool.discard("blurry.jpg")
 
     plan = plan_training_set(pool, negatives=0.0, seed=1)
 

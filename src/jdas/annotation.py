@@ -34,14 +34,14 @@ class Summary:
     annotated: int = 0  # saved with at least one Box
     negative: int = 0  # saved with no Boxes
     skipped: int = 0
-    lost: int = 0
+    discarded: int = 0
 
 
 class AnnotationSession:
     """Annotating a queue of Pool images one at a time.
 
     `image` is the current image, upright. When it cannot be read, `image` is None and
-    `error` says why: the image can then be Skipped or Lost, but not saved.
+    `error` says why: the image can then be Skipped or Discarded, but not saved.
     """
 
     image: Image.Image | None
@@ -130,12 +130,12 @@ class AnnotationSession:
         self.summary.skipped += 1
         self._advance()
 
-    def lose(self) -> None:
-        # An unreadable image has no pixels to make upright; it is only recorded as Lost.
+    def discard(self) -> None:
+        # An unreadable image has no pixels to make upright; it is only recorded as Discarded.
         if self.error is None:
             normalize_orientation(self.image_path)
-        self.pool.lose(self.image_name)
-        self.summary.lost += 1
+        self.pool.discard(self.image_name)
+        self.summary.discarded += 1
         self._advance()
 
     @property

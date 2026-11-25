@@ -100,7 +100,7 @@ def pool_summary(pool_dir: Path) -> PoolSummary:
             negative=counts[ManualStatus.NEGATIVE],
             incomplete=counts[ManualStatus.INCOMPLETE],
             unannotated=counts[ManualStatus.UNANNOTATED],
-            lost=counts[ManualStatus.LOST],
+            discarded=counts[ManualStatus.DISCARDED],
         ),
         missing=len(pool.missing_images(names)),
         label_counts=[
@@ -326,7 +326,7 @@ def log_events(project: Path) -> list[LogEvent]:
             command=_str(raw.get("command")),
             annotated=_int(raw.get("annotated")),
             negative=_int(raw.get("negative")),
-            lost=_int(raw.get("lost")),
+            discarded=_int(raw.get("discarded", raw.get("lost"))),  # "lost" in lines written before the rename
             skipped=_int(raw.get("skipped")),
             added_labels=[x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [],
             source=_str(raw.get("source")),
@@ -397,7 +397,7 @@ def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> Train
     annotated = sum(e.annotated or 0 for e in since)
     negative = sum(e.negative or 0 for e in since)
     if not annotated + negative:
-        return None  # only Lost or Skipped images, or Labels added: no new data
+        return None  # only Discarded or Skipped images, or Labels added: no new data
     try:
         changed = test_fingerprint(_labels(record.get("labels"))) != _str(record.get("test_fingerprint"))
     except (JdasError, OSError):

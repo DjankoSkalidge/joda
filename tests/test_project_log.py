@@ -105,13 +105,13 @@ def test_annotate_logs_what_the_session_did(tmp_path):
         session.save_next()
         session.save_next()  # no Boxes: a Negative sample
         session.skip()
-        session.lose()
+        session.discard()
 
     annotate([str(folder)], work)
 
     [event] = events(folder)
     assert event["event"] == "annotate"
-    assert (event["annotated"], event["negative"], event["skipped"], event["lost"]) == (1, 1, 1, 1)
+    assert (event["annotated"], event["negative"], event["skipped"], event["discarded"]) == (1, 1, 1, 1)
     assert event["added_labels"] == []
     assert event["command"].startswith("jdas annotate")
 
@@ -191,3 +191,18 @@ def test_the_dashboard_serves_the_log_with_wrong_fields_left_empty(tmp_path):
     assert (log[0]["written"], log[0]["wanted"], log[0]["seed"]) == (5, None, None)
     assert log[1]["added_labels"] == ["bird"]
     assert json.dumps(log)  # plain JSON all the way
+
+
+def test_the_dashboard_reads_lines_written_before_lost_was_renamed_discarded(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from jdas.dashboard.app import create_app
+
+    folder = project(tmp_path)
+    append_event(folder / "pool", {"event": "annotate", "annotated": 2, "lost": 3, "added_labels": []})
+    append_event(folder / "pool", {"event": "annotate", "annotated": 1, "discarded": 4, "added_labels": []})
+    c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
+    c.cookies.set("jdas_token_8359", "t")
+
+    assert [e["discarded"] for e in c.get("/api/log").json()] == [3, 4]

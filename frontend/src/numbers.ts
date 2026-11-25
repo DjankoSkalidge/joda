@@ -1,8 +1,8 @@
 import type { PoolSummary } from "./api/client";
 
-/** Images that can be annotated: every image but the Lost ones. */
+/** Images that can be annotated: every image but the Discarded ones. */
 export function usableImages(pool: PoolSummary): number {
-  return pool.images.total - pool.images.lost;
+  return pool.images.total - pool.images.discarded;
 }
 
 /** The share of usable images annotated for the whole Label set, with or without Boxes. */

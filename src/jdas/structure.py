@@ -167,7 +167,7 @@ def _check_reserve_negatives(pool: Pool, reserved: set[str], negative: set[str],
 
 def _usable_images(pool: Pool, labels: list[str], warnings: list[str]) -> list[str]:
     """Annotated images present in the folder, checked for `labels`, at most one per file stem."""
-    unannotated = sum(1 for n in pool.images() if pool.annotation(n) is None and not pool.is_lost(n))
+    unannotated = sum(1 for n in pool.images() if pool.annotation(n) is None and not pool.is_discarded(n))
     if unannotated:
         warnings.append(f"{unannotated} Unannotated images are left out")
 

@@ -34,7 +34,7 @@ function PoolDetails({ pool }: { pool: PoolSummary }) {
     ["Negative samples", images.negative, "annotated with zero Boxes"],
     ["Incomplete", images.incomplete, "not checked for every Label yet"],
     ["Unannotated", images.unannotated],
-    ["Lost", images.lost, "never part of a Training set"],
+    ["Discarded", images.discarded, "never part of a Training set"],
   ];
   return (
     <>

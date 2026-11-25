@@ -58,7 +58,7 @@ def test_runs(
         raise JdasError(f"{project} is not a Project (it has no {PROJECT_FILENAME})")
     runs = project / RUNS_DIR
     pool = Pool.open(project / POOL_DIR)
-    if undecided := [n for n in pool.undecided() if not pool.is_lost(n)]:
+    if undecided := [n for n in pool.undecided() if not pool.is_discarded(n)]:
         raise JdasError(f"{len(undecided)} annotated images are not decided for the Test reserve yet; "
                         "run 'jdas annotate' once to decide them")
     if busy := running_in(runs):

@@ -68,13 +68,13 @@ def test_skip_records_nothing_and_image_returns_next_session(tmp_path):
     assert Pool.open(tmp_path, labels=["cat", "dog"]).queue() == ["a.jpg", "b.jpg"]
 
 
-def test_lose_marks_image_lost_and_moves_on(tmp_path):
+def test_discard_marks_image_discarded_and_moves_on(tmp_path):
     session = start(tmp_path, ["a.jpg", "b.jpg"])
 
-    session.lose()
+    session.discard()
 
     assert session.image_name == "b.jpg"
-    assert Pool.open(tmp_path).is_lost("a.jpg")
+    assert Pool.open(tmp_path).is_discarded("a.jpg")
 
 
 def test_summary_counts_what_happened_this_session(tmp_path):
@@ -83,12 +83,12 @@ def test_summary_counts_what_happened_this_session(tmp_path):
     session.save_next()  # annotated
     session.save_next()  # negative sample
     session.skip()
-    session.lose()
+    session.discard()
     session.add_box(0.1, 0.1, 0.2, 0.2)
     session.save_next()  # annotated
 
     summary = session.summary
-    assert (summary.annotated, summary.negative, summary.skipped, summary.lost) == (2, 1, 1, 1)
+    assert (summary.annotated, summary.negative, summary.skipped, summary.discarded) == (2, 1, 1, 1)
 
 
 def test_undo_removes_the_most_recent_box(tmp_path):
@@ -144,7 +144,7 @@ def make_rotated_jpeg(path):
     Image.new("RGB", (40, 20), "white").save(path, "JPEG", exif=exif.tobytes())
 
 
-@pytest.mark.parametrize("action", ["save_next", "lose"])
+@pytest.mark.parametrize("action", ["save_next", "discard"])
 def test_saving_or_losing_makes_a_rotated_image_upright(tmp_path, action):
     make_rotated_jpeg(tmp_path / "a.jpg")
     session = start(tmp_path, ["a.jpg"])
@@ -230,15 +230,15 @@ def test_an_unreadable_image_cannot_be_saved(tmp_path):
     assert session.pool.annotation("a.jpg") is None
 
 
-def test_an_unreadable_image_can_be_lost_without_touching_the_file(tmp_path):
+def test_an_unreadable_image_can_be_discarded_without_touching_the_file(tmp_path):
     session = start_with_broken(tmp_path)
 
-    session.lose()
+    session.discard()
 
     assert session.image_name == "b.jpg"
     assert session.error is None
     assert (tmp_path / "a.jpg").read_bytes() == b"not a jpeg"
-    assert Pool.open(tmp_path).is_lost("a.jpg")
+    assert Pool.open(tmp_path).is_discarded("a.jpg")
 
 
 def test_an_unreadable_image_can_be_skipped_and_returns_next_session(tmp_path):
@@ -297,19 +297,19 @@ def test_saving_again_after_previous_replaces_the_annotation_and_counts_again(tm
     assert (session.summary.annotated, session.summary.negative) == (1, 1)
 
 
-def test_previous_reaches_skipped_and_lost_images(tmp_path):
+def test_previous_reaches_skipped_and_discarded_images(tmp_path):
     session = start(tmp_path, ["a.jpg", "b.jpg", "c.jpg"])
     session.skip()
-    session.lose()
+    session.discard()
 
     session.previous()
     assert session.image_name == "b.jpg"
     assert session.boxes == []
     session.add_box(0.1, 0.1, 0.3, 0.3)
-    session.save_next()  # recovers the Lost image
+    session.save_next()  # recovers the Discarded image
 
     pool = Pool.open(tmp_path)
-    assert not pool.is_lost("b.jpg")
+    assert not pool.is_discarded("b.jpg")
     assert pool.annotation("b.jpg") == [Box("cat", 0.2, 0.2, 0.2, 0.2)]
 
     session.previous()

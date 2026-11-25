@@ -48,7 +48,7 @@ class ManualStatus(enum.Enum):
     NEGATIVE = "Negative sample"
     INCOMPLETE = "Incomplete"
     UNANNOTATED = "Unannotated"
-    LOST = "Lost"
+    DISCARDED = "Discarded"
     NO_LABEL_FILE = "no label file"
     UNREADABLE = "unreadable label file"
 
@@ -59,7 +59,7 @@ STATUSES = {
     "negative": ManualStatus.NEGATIVE,
     "incomplete": ManualStatus.INCOMPLETE,
     "unannotated": ManualStatus.UNANNOTATED,
-    "lost": ManualStatus.LOST,
+    "discarded": ManualStatus.DISCARDED,
 }
 
 
@@ -90,8 +90,8 @@ class PoolBoxes:
         self.labels = [label for label in pool.labels if labels is None or label in labels] or list(pool.labels)
 
     def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
-        if self.pool.is_lost(name):
-            return ManualStatus.LOST, []
+        if self.pool.is_discarded(name):
+            return ManualStatus.DISCARDED, []
         boxes = self.pool.annotation(name)
         if boxes is None:
             return ManualStatus.UNANNOTATED, []

@@ -12,4 +12,4 @@ Deprecated by ADR 0011: merge has been removed.
 ## Consequences
 
 - There is no record of an image's original name; the Manifest's source path is the only link back, and only for inputs that had one.
-- Lost images are not copied, and their Manifest lines are dropped, so add-to-pool may pick those sources again in the merged folder.
+- Discarded images are not copied, and their Manifest lines are dropped, so add-to-pool may pick those sources again in the merged folder.
