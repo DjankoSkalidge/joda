@@ -618,7 +618,7 @@ def test_a_restarted_server_never_answers_304_to_an_etag_of_the_server_before(tm
 def test_the_pool_lists_its_source_folders_from_the_newest_runs_choice(tmp_path):
     folder = project(tmp_path)
     pool_dir = folder / "pool"
-    (pool_dir / "manifest.txt").write_text("# dataset-picker run 2026-11-25\n"
+    (pool_dir / "manifest.txt").write_text("# jdas-pool-manifest run 2026-11-25\n"
                                            "a.jpg\t/media/x/1.jpg\nb.jpg\t/media/y/2.jpg\nd.jpg\tupload:3.jpg\n")
     c = client(folder)
 

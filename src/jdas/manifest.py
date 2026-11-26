@@ -2,9 +2,8 @@
 
 add-to-pool reads it so it never picks a source twice.
 
-Format: blocks of `#` comment lines (the first starting with `# dataset-picker`,
-kept from the tool's old name so existing Manifests stay valid), and one
-`<image name>\t<source>` line per picture, where a video frame's source is
+Format: blocks of `#` comment lines (the first starting with `# jdas-pool-manifest`;
+see ADR 0004), and one `<image name>\t<source>` line per picture, where a video frame's source is
 `<path>@<seconds>`.
 """
 
@@ -16,13 +15,13 @@ from pathlib import Path
 from typing import TextIO
 
 MANIFEST_FILENAME = "manifest.txt"
-MANIFEST_MARKER = "# dataset-picker"
+MANIFEST_MARKER = "# jdas-pool-manifest"
 _VIDEO_MOMENT = re.compile(r"^(.*)@(\d+\.\d{3})$")
 _NUMBERED_NAME = re.compile(r"^(\d+)\.[A-Za-z0-9]+$")
 
 
 class ForeignManifest(Exception):
-    """A manifest.txt that was not written by add-to-pool or dataset-picker."""
+    """A manifest.txt that was not written by add-to-pool."""
 
 
 @dataclass(frozen=True)

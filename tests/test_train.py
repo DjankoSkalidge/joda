@@ -958,7 +958,7 @@ def test_only_labels_refuses_a_label_outside_the_label_set(tmp_path, capsys):
 def test_without_folders_leaves_out_a_source_folder_and_records_it(tmp_path):
     pool = a_pool(tmp_path)
     media = tmp_path / "media"
-    (pool / "manifest.txt").write_text("# dataset-picker run 2026-11-25\n" + "".join(
+    (pool / "manifest.txt").write_text("# jdas-pool-manifest run 2026-11-25\n" + "".join(
         f"p{i:03d}.jpg\t{media / ('a' if i < 50 else 'b')}/IMG_{i}.jpg\n" for i in range(90)))
 
     code, _, _ = run(["yolo", str(pool), "--without-folders", f"{media}/a/,by-hand", "-y"])

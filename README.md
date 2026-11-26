@@ -137,7 +137,7 @@ Every run adds a block to the Pool's `manifest.txt`: the date, the command, the 
 the seed and every option, then one line per picture, then the number written:
 
 ```
-# dataset-picker run 2026-11-16T14:39:22
+# jdas-pool-manifest run 2026-11-16T14:39:22
 # command: jdas add-to-pool /media/Cars /home/you/yolo-training/pool --count 300
 # source: /media/Cars
 # seed: 1234567
@@ -149,8 +149,10 @@ the seed and every option, then one line per picture, then the number written:
 ```
 
 Picture and source are separated by a tab. `@83.250` is the moment, in seconds, a video frame was
-taken from. The first line still says `dataset-picker`, the tool's name before it moved here from
-dataset-picker, so Manifests written by either work. Adding again never picks a source listed in the
+taken from. The first line must start with `# jdas-pool-manifest`: a `manifest.txt` that does not
+is not a Manifest, and add-to-pool refuses to add to its Pool. Older Manifests begin with
+`# dataset-picker`, the tool's name before it moved here from another tool; change that first line by
+hand to keep using them. Adding again never picks a source listed in the
 Manifest: no image twice, and no second frame from a video until fresh Source Media runs out. A
 Pool without a Manifest (e.g. filled by hand) gets one, with a warning that its existing images
 have no recorded source.

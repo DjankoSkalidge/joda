@@ -132,7 +132,7 @@ def test_writes_numbered_jpegs_and_a_manifest(tmp_path):
         assert picture.format == "JPEG"
         assert picture.size == (400, 400)  # never resized
     text = (tmp_path / "out" / MANIFEST_FILENAME).read_text()
-    assert text.startswith("# dataset-picker run ")
+    assert text.startswith("# jdas-pool-manifest run ")
     assert "# seed: 7\n" in text and "# command: jdas x\n" in text
     assert "--count 3 --types both --share-type equal --min-size 320 --filter-blur off" in text
     assert text.endswith("# written: 3 of 3\n")
@@ -389,7 +389,7 @@ def test_adding_again_continues_the_numbering_and_never_repeats_a_source(tmp_pat
     names = sorted(p.name for p in (tmp_path / "pool").glob("*.jpg"))
     assert names == [f"{n:04d}.jpg" for n in range(1, 6)]
     text = (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
-    assert text.count("# dataset-picker run ") == 2
+    assert text.count("# jdas-pool-manifest run ") == 2
     assert "# written: 2 of 3\n" in text
 
 
@@ -423,7 +423,7 @@ def test_add_to_pool_never_starts_a_pool_and_points_to_init(tmp_path, made):
     if made != "missing":
         (tmp_path / "pool").mkdir()
     if made == "manifest only":  # a Pool from before init that was never annotated
-        (tmp_path / "pool" / MANIFEST_FILENAME).write_text("# dataset-picker run 2026-01-01\n")
+        (tmp_path / "pool" / MANIFEST_FILENAME).write_text("# jdas-pool-manifest run 2026-01-01\n")
 
     with pytest.raises(JdasError, match="jdas init"):
         tool.add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
