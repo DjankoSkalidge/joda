@@ -28,6 +28,8 @@ MODEL_CLASSES = {
     "rf-detr-medium": "RFDETRMedium", "rf-detr-large-2026": "RFDETRLarge",
 }
 IMAGES_PER_STEP = 16  # what batch=auto aims for; a number of images gets gradient accumulation to match
+# What rfdetr writes to resume training from, which jdas never does: 670 MB a run for RF-DETR Medium.
+RESUME_ONLY = ("last.ckpt", "last_ema.pth")
 
 
 def model_class(model: str | Path) -> str:
@@ -51,7 +53,7 @@ def train_settings(settings: dict) -> dict:
         "warmup_epochs": settings["warmup_epochs"],
         "early_stopping": True,
         "early_stopping_patience": settings["patience"],
-        # rfdetr keeps a 0.5 GB checkpoint every 10 epochs by default; last.ckpt is enough to resume.
+        # rfdetr keeps a 0.5 GB checkpoint every 10 epochs by default, to resume from (see RESUME_ONLY).
         "checkpoint_interval": settings["epochs"] + 1,
     }
 
@@ -84,7 +86,11 @@ class RFDETR(Trainer):
             "action": "train", "model_class": model_class(model), "weights": model, "device": _device(device),
             "dataset_dir": str(data.parent), "output_dir": str(weights), "train": train_settings(settings),
         }
-        return run_side(RFDETR_COMMAND, SIDE, args, cwd=run_dir, attach=attach)
+        try:
+            return run_side(RFDETR_COMMAND, SIDE, args, cwd=run_dir, attach=attach)
+        finally:  # rfdetr has ended by now, however it ended (run_process waits for it)
+            for name in RESUME_ONLY:
+                (weights / name).unlink(missing_ok=True)
 
     def predict(self, weights: Path, images: list[Path], labels: list[str], family: Family, imgsz: int,
                 device: str, cwd: Path, attach: Attach = Attach()) -> Predicted:

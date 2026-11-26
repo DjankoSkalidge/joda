@@ -207,6 +207,30 @@ def test_rfdetr_runs_pinned_and_isolated_through_uvx(tmp_path, monkeypatch):
     assert commands[0][5].endswith("rfdetr_side.py")
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+def test_the_files_to_resume_from_are_deleted_when_training_ends(tmp_path, monkeypatch, stopped):
+    folder = training_set(tmp_path / "set")
+    weights = tmp_path / "run" / "weights"
+
+    def rfdetr_trains(command, cwd, attach):
+        for name in ("checkpoint_best_ema.pth", "checkpoint_best_total.pth", "last.ckpt", "last_ema.pth",
+                     "metrics.csv"):
+            (weights / name).write_bytes(b"x")
+        if stopped:
+            raise KeyboardInterrupt
+        return 0
+
+    monkeypatch.setattr("jdas.trainers.sides.run_process", rfdetr_trains)
+    try:
+        RFDETR().train("rf-detr-medium.pth", folder / "data.yaml", tmp_path / "run", "0", RF,
+                       run_settings(RF, model="rf-detr-medium.pth"))
+    except KeyboardInterrupt:
+        assert stopped
+
+    assert sorted(p.name for p in weights.iterdir()) == [
+        "checkpoint_best_ema.pth", "checkpoint_best_total.pth", "metrics.csv"]
+
+
 def test_training_needs_a_val_split(tmp_path):
     folder = training_set(tmp_path / "set", DATA_YAML.replace("val: images/val\n", ""), splits=("train", "test"))
 
