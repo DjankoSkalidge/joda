@@ -126,17 +126,18 @@ export const TERM_GROUPS: TermGroup[] = [
     title: "Results",
     terms: [
       {
-        term: "best.pt",
-        text: "The model's weights from the epoch that scored best on val. This is the model that is tested, exported and inspected.",
+        term: "Best weights",
+        also: "best.pt",
+        text: "The model's weights from the epoch that scored best on val: best.pt for YOLO and RT-DETR, checkpoint_best_total.pth for RF-DETR. This is the model that is tested, exported and inspected.",
       },
       {
         term: "last.pt",
-        text: "The weights from the last epoch trained, kept beside best.pt.",
+        text: "The weights from the last epoch trained, which YOLO and RT-DETR runs keep beside best.pt.",
       },
       {
         term: "Export",
         also: "ONNX",
-        text: "Saving best.pt as an ONNX file, a standard model format that Inspect runs without the training tools.",
+        text: "Saving the best weights as an ONNX file, a standard model format that Inspect runs without the training tools.",
       },
       {
         term: "GPU",

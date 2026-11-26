@@ -210,7 +210,7 @@ class RunSummary(BaseModel):
 
 
 class Epoch(BaseModel):
-    """One row of Ultralytics' results.csv."""
+    """One epoch's val scores, from the training tool's own file (Ultralytics' results.csv, rfdetr's metrics.csv)."""
 
     epoch: int
     precision: float | None
@@ -218,14 +218,15 @@ class Epoch(BaseModel):
     map50: float | None
     map50_95: float | None
     values: dict[str, float | None] = Field(
-        description="every column of the row, as Ultralytics names it; null for nan or inf (a diverged run)"
+        description="every column of the epoch, as its training tool names it; null for nan or inf (a diverged run)"
     )
 
 
 class RunDetail(RunSummary):
     command: str | None
     training_set: str | None
-    ultralytics_version: str | None
+    trainer: str | None = Field(description="the training tool: ultralytics or rfdetr (ADR 0031)")
+    trainer_version: str | None = Field(description="the training tool's version")
     settings: dict[str, str | int | float | bool | None] | None = Field(
         description="the training settings; only their plain values"
     )
@@ -240,7 +241,7 @@ class RunDetail(RunSummary):
     split_counts: dict[str, int] | None = Field(
         description="images per Split of the run's Training set (train, val, test); null when it does not say"
     )
-    epochs: list[Epoch] = Field(description="the epochs trained so far, from results.csv")
+    epochs: list[Epoch] = Field(description="the epochs trained so far, numbered from 1, from the training tool's file")
     trained_from_it: list[str] = Field(
         description="the other Training runs that started from this run's weights; deleting it leaves them "
         "without the file they started from (ADR 0020)"
@@ -401,7 +402,11 @@ class FamilyConfig(BaseModel):
     default_model: str
     models: list[str] = Field(description="the pretrained models to offer, smallest first; train takes any other too")
     settings: dict[str, str | int | float | bool] = Field(
-        description="what this family trains with on top of the settings every run trains with")
+        description="everything this family trains with, before the size of its model (ADR 0031)")
+    options: list[str] = Field(description="the keys of the settings one run of it may change, in the table's order")
+    sizes: dict[str, int] = Field(description="each model's own imgsz, when its models differ; else settings' imgsz")
+    batch_share: bool = Field(description="batch may be a share of GPU memory (below 1); else a number, or auto")
+    suffix: str = Field(description="of its weights files: .pt, or .pth for RF-DETR")
 
 
 class OptionConfig(BaseModel):
@@ -418,14 +423,15 @@ class OptionConfig(BaseModel):
     step: int | None = Field(description="the value must be a multiple of this")
     choices: list[str]
     default: int | float | str | None = Field(
-        description="Ultralytics' own value when no family sets it; null: Ultralytics picks one")
+        description="Ultralytics' own value, for a family whose settings do not set it; null: the tool picks one")
 
 
 class TrainConfig(BaseModel):
     families: list[FamilyConfig]
     val: float
     negatives: float
-    settings: dict[str, str | int | float | bool] = Field(description="the settings every run trains with")
+    settings: dict[str, str | int | float | bool] = Field(
+        description="the settings YOLO and RT-DETR train with under their own; a family's own settings say all of its")
     options: list[OptionConfig] = Field(description="the settings one run may change, in the order to show them")
 
 

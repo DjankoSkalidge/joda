@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, started, type Config, type OptionConfig, type TrainRequest } from "../api/client";
+import { api, started, type Config, type FamilyConfig, type OptionConfig, type TrainRequest } from "../api/client";
 import { floatOrNull, formatPercent, intOrNull } from "../numbers";
 import { LabelTip, tipId } from "./LabelTip";
 
@@ -46,12 +46,13 @@ export function TrainDialog(props: {
   }, [props.open]);
 
   const chosen = families.find((f) => f.name === family) ?? families[0];
-  const settings = config?.train.settings ?? {};
-  const options = config?.train.options ?? [];
-  const trainsWith: Record<string, unknown> = { ...settings, ...chosen?.settings }; // the defaults the fields below change
-  const fixed = Object.entries(settings).filter(([key]) => !options.some((o) => o.key === key));
+  // Only the settings this family takes (RF-DETR has no Optimizer, ADR 0031), with its defaults.
+  const options = (config?.train.options ?? []).filter((o) => chosen?.options.includes(o.key));
+  const trainsWith = trainsWithFor(chosen, model);
+  const fixed = Object.entries(chosen?.settings ?? {}).filter(([key]) => !options.some((o) => o.key === key));
   const optimizer = typed.optimizer || String(trainsWith.optimizer ?? "auto");
-  const disabled = (option: OptionConfig) => option.key === "lr0" && optimizer === "auto"; // auto ignores lr0
+  const disabled = (option: OptionConfig) =>
+    option.key === "lr0" && options.some((o) => o.key === "optimizer") && optimizer === "auto"; // auto ignores lr0
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -135,21 +136,21 @@ export function TrainDialog(props: {
                 ))}
               </optgroup>
             ))}
-            <option value={OTHER}>Other: a name or a .pt file…</option>
+            <option value={OTHER}>Other: a name or a {chosen?.suffix ?? ".pt"} file…</option>
           </select>
           {model === OTHER && (
             <input
               aria-label="Other model"
               value={otherModel}
               onChange={(e) => setOtherModel(e.target.value)}
-              placeholder="e.g. yolo26n, or /path/to/best.pt"
+              placeholder={`e.g. ${chosen?.models[0] ?? "a model name"}, or a run's ${chosen?.suffix ?? ".pt"} file`}
               spellCheck={false}
               autoFocus
             />
           )}
           <p className="hint">
-            Larger models (n → s → m → l → x) find more but train and run slower. Downloaded once; a .pt file continues from
-            that model.
+            Larger models find more but train and run slower. Downloaded once; a {chosen?.suffix ?? ".pt"} file from a run
+            continues from that model.
           </p>
         </div>
         <div className="field">
@@ -205,6 +206,7 @@ export function TrainDialog(props: {
                   option={option}
                   value={typed[option.key] ?? ""}
                   current={trainsWith[option.key] ?? option.default}
+                  batchShare={chosen?.batch_share ?? true}
                   disabled={disabled(option)}
                   onChange={(value) => setTyped((now) => ({ ...now, [option.key]: value }))}
                 />
@@ -215,12 +217,11 @@ export function TrainDialog(props: {
             <label htmlFor="train-name">Run name</label>
             <input id="train-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="numbered on from the last run" spellCheck={false} />
           </div>
-          <p className="hint">
-            Every run also trains with {fixed.map(([key, value]) => `${key} ${value}`).join(", ")}.
-            {chosen && Object.keys(chosen.settings).length > 0 && (
-              <> {chosen.title} also trains with {Object.entries(chosen.settings).map(([key, value]) => `${key} ${value}`).join(", ")}.</>
-            )}
-          </p>
+          {chosen && fixed.length > 0 && (
+            <p className="hint">
+              {chosen.title} also trains with {fixed.map(([key, value]) => `${key} ${value}`).join(", ")}.
+            </p>
+          )}
         </details>
         {problem && <p className="hint is-problem" role="alert">{problem}</p>}
         <div className="button-row end">
@@ -245,8 +246,22 @@ function modelGroups(models: string[], title: string): [string, string[]][] {
   return [...groups];
 }
 
-/** The model choice that shows a field to type any model name or .pt file in. */
+/** The model choice that shows a field to type any model name or weights file in. */
 const OTHER = "other";
+
+/**
+ * What a run of `family` from `model` trains with when no field is filled in: the family's settings,
+ * at the model's own image size when its models each have one (RF-DETR's, ADR 0031).
+ */
+export function trainsWithFor(family: FamilyConfig | undefined, model: string): Record<string, unknown> {
+  const settings: Record<string, unknown> = { ...family?.settings };
+  const sizes = family?.sizes ?? {};
+  if (Object.keys(sizes).length > 0) {
+    const size = model === OTHER ? undefined : sizes[model || family?.default_model || ""];
+    settings.imgsz = size ?? "the model's own";
+  }
+  return settings;
+}
 
 /**
  * One training setting a run may change (OPTIONS in jdas.train; ADR 0024, 0026); empty keeps `current`.
@@ -256,6 +271,7 @@ function OptionField(props: {
   option: OptionConfig;
   value: string;
   current: unknown;
+  batchShare: boolean; // a batch may be a share of GPU memory; else a whole number of images
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
@@ -283,9 +299,9 @@ function OptionField(props: {
         <input
           id={id}
           type="number"
-          min={option.low ?? undefined}
+          min={option.kind === "batch" && !props.batchShare ? 1 : option.low ?? undefined}
           max={option.high ?? undefined}
-          step={option.step ?? (option.kind === "int" ? 1 : "any")}
+          step={option.step ?? (option.kind === "int" || (option.kind === "batch" && !props.batchShare) ? 1 : "any")}
           value={props.value}
           disabled={props.disabled}
           onChange={(e) => props.onChange(e.target.value)}
@@ -314,8 +330,9 @@ function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** batch 0.85 is "85% of GPU memory"; 16 is "16". */
+/** batch 0.85 is "85% of GPU memory"; 16 is "16"; auto is rfdetr's search for the largest that fits. */
 function batchText(value: unknown): string {
+  if (value === "auto") return "auto: the most that fits";
   if (typeof value !== "number") return "";
   return value < 1 ? `${formatPercent(value)} of GPU memory` : String(value);
 }

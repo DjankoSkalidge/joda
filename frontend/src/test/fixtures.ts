@@ -15,10 +15,21 @@ export const config: Config = {
   },
   train: {
     families: [
-      { name: "yolo", title: "YOLO", default_model: "yolo26m", models: ["yolo26n", "yolo26m"], settings: {} },
+      {
+        name: "yolo", title: "YOLO", default_model: "yolo26m", models: ["yolo26n", "yolo26m"],
+        settings: { epochs: 150, patience: 30, imgsz: 640, batch: 0.85, cache: "ram" },
+        options: ["epochs", "imgsz", "batch", "optimizer", "lr0"], sizes: {}, batch_share: true, suffix: ".pt",
+      },
       {
         name: "rt-detr", title: "RT-DETR", default_model: "rtdetr-l", models: ["rtdetr-l"],
-        settings: { optimizer: "AdamW", lr0: 0.0001 },
+        settings: { epochs: 150, patience: 30, imgsz: 640, batch: 0.85, cache: "ram", optimizer: "AdamW", lr0: 0.0001 },
+        options: ["epochs", "imgsz", "batch", "optimizer", "lr0"], sizes: {}, batch_share: true, suffix: ".pt",
+      },
+      {
+        name: "rf-detr", title: "RF-DETR", default_model: "rf-detr-medium", models: ["rf-detr-nano", "rf-detr-medium"],
+        settings: { epochs: 100, batch: "auto", lr0: 0.0001 },
+        options: ["epochs", "imgsz", "batch", "lr0"], sizes: { "rf-detr-nano": 384, "rf-detr-medium": 576 },
+        batch_share: false, suffix: ".pth",
       },
     ],
     val: 0.2,
@@ -30,6 +41,8 @@ export const config: Config = {
         key: "optimizer", label: "Optimizer", kind: "choice", help: "auto picks one", low: null, above: false, high: null,
         step: null, choices: ["auto", "SGD", "AdamW", "Adam"], default: "auto",
       },
+      { key: "imgsz", label: "Image size", kind: "int", help: "the image size", low: 32, above: false, high: null, step: 32, choices: [], default: null },
+      { key: "batch", label: "Batch", kind: "batch", help: "images per step", low: 0, above: true, high: null, step: null, choices: [], default: null },
       { key: "lr0", label: "Learning rate (lr0)", kind: "float", help: "the learning rate", low: 0, above: true, high: 1, step: null, choices: [], default: null },
     ],
   },

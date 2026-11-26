@@ -47,14 +47,23 @@ from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
 from jdas.training_run import LOCK_FILENAME, RunState, best_weights, read_record, run_state, testing, tests_of
 
-RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch
+RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch, epochs numbered from 1
+METRICS_CSV = "weights/metrics.csv"  # written by rfdetr after every epoch, numbered from 0, two rows each
 
-# results.csv column → Epoch field
-_EPOCH_COLUMNS = {
-    "metrics/precision(B)": "precision",
-    "metrics/recall(B)": "recall",
-    "metrics/mAP50(B)": "map50",
-    "metrics/mAP50-95(B)": "map50_95",
+# Each training tool's epoch file, its first epoch's number, and its columns → Epoch fields (ADR 0031)
+_EPOCH_FILES = {
+    "ultralytics": (RESULTS_CSV, 1, {
+        "metrics/precision(B)": "precision",
+        "metrics/recall(B)": "recall",
+        "metrics/mAP50(B)": "map50",
+        "metrics/mAP50-95(B)": "map50_95",
+    }),
+    "rfdetr": (METRICS_CSV, 0, {
+        "val/precision": "precision",
+        "val/recall": "recall",
+        "val/mAP_50": "map50",
+        "val/mAP_50_95": "map50_95",
+    }),
 }
 
 
@@ -181,11 +190,12 @@ def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | N
         from_pool=pool is not None and trained_from_pool(record, pool),
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
-        ultralytics_version=_str(record.get("trainer_version") or record.get("ultralytics_version")),
+        trainer=_trainer(record),
+        trainer_version=_str(record.get("trainer_version") or record.get("ultralytics_version")),
         settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
         label_scores=tests[-1].label_scores if tests else [],
         split_counts=split_counts(_str(record.get("training_set"))),
-        epochs=read_epochs(run_dir / RESULTS_CSV),
+        epochs=read_epochs(run_dir, _trainer(record)),
         trained_from_it=trained_from(run_dir),
     )
 
@@ -238,19 +248,30 @@ def trained_from(run_dir: Path) -> list[str]:
     return names
 
 
-def read_epochs(path: Path) -> list[Epoch]:
-    """The finished rows of a results.csv; nan and inf become None.
+def _trainer(record: dict) -> str:
+    """The run's training tool; Ultralytics for a run from before RF-DETR (ADR 0031)."""
+    return _str(record.get("trainer")) or "ultralytics"
 
-    Ultralytics appends a row after every epoch, so the last line may still be
-    being written: a line without its newline, or with columns missing, is left out.
+
+def read_epochs(run_dir: Path, trainer: str = "ultralytics") -> list[Epoch]:
+    """The finished epochs in the training tool's own file, numbered from 1; nan and inf become None.
+
+    The tool appends to it after every epoch, so the last line may still be being written: a
+    line without its newline, or with columns missing, is left out. rfdetr writes two rows per
+    epoch, its val scores and its training losses, each with the other's columns empty: they
+    are merged by epoch.
     """
+    if trainer not in _EPOCH_FILES:
+        return []
+    name, first, columns = _EPOCH_FILES[trainer]
+    path = run_dir / name
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return []
     if not text.endswith("\n"):
         text = text[: text.rfind("\n") + 1]
-    epochs = []
+    merged: dict[int, dict[str, float | None]] = {}
     for row in csv.DictReader(io.StringIO(text), skipinitialspace=True):
         if None in row or None in row.values():  # columns missing or extra
             continue
@@ -258,18 +279,18 @@ def read_epochs(path: Path) -> list[Epoch]:
         for key, value in row.items():
             try:
                 number = float(value)
-            except ValueError:
+            except ValueError:  # an empty cell too
                 continue
             values[key.strip()] = number if math.isfinite(number) else None
         epoch = values.get("epoch")
         if epoch is None:
             continue
-        epochs.append(Epoch(
-            epoch=int(epoch),
-            **{field: values.get(column) for column, field in _EPOCH_COLUMNS.items()},
-            values=values,
-        ))
-    return epochs
+        merged.setdefault(int(epoch) - first + 1, {}).update(values)
+    return [
+        Epoch(epoch=epoch, **{field: values.get(column) for column, field in columns.items()},
+              values=values)
+        for epoch, values in sorted(merged.items())
+    ]
 
 
 def _summary_fields(run_dir: Path, record: dict | None) -> dict:

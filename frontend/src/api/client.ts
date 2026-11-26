@@ -28,6 +28,7 @@ export type AddToPoolNudge = Schemas["AddToPoolNudge"];
 export type AddToPoolRequest = Schemas["AddToPoolRequest"];
 export type TrainRequest = Schemas["TrainRequest"];
 export type OptionConfig = Schemas["OptionConfig"];
+export type FamilyConfig = Schemas["FamilyConfig"];
 export type InspectRequest = Schemas["InspectRequest"];
 export type StatusName = Config["inspect"]["statuses"][number];
 

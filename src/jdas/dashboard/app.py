@@ -87,7 +87,7 @@ from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, Pool
 from jdas.project import POOL_DIR
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
-from jdas.training_run import FAMILIES, OPTIONS, SETTINGS
+from jdas.training_run import FAMILIES, OPTIONS, SETTINGS, family_options
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 log = logging.getLogger(__name__)
@@ -262,7 +262,9 @@ def create_app(
             ),
             train=TrainConfig(
                 families=[FamilyConfig(name=f.name, title=f.title, default_model=f.default_model,
-                                       models=list(f.models), settings=dict(f.own_settings))
+                                       models=list(f.models), settings=f.settings,
+                                       options=[o.key for o in family_options(f)], sizes=dict(f.sizes),
+                                       batch_share=f.batch_share, suffix=f.suffix)
                           for f in FAMILIES.values()],
                 val=DEFAULT_VAL, negatives=DEFAULT_NEGATIVE_RATIO, settings=SETTINGS,
                 options=[OptionConfig(key=o.key, label=o.label, kind=o.kind, help=o.help, low=o.low, above=o.above,

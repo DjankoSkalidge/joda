@@ -478,7 +478,7 @@
         "type": "object"
       },
       "Epoch": {
-        "description": "One row of Ultralytics' results.csv.",
+        "description": "One epoch's val scores, from the training tool's own file (Ultralytics' results.csv, rfdetr's metrics.csv).",
         "properties": {
           "epoch": {
             "title": "Epoch",
@@ -539,7 +539,7 @@
                 }
               ]
             },
-            "description": "every column of the row, as Ultralytics names it; null for nan or inf (a diverged run)",
+            "description": "every column of the epoch, as its training tool names it; null for nan or inf (a diverged run)",
             "title": "Values",
             "type": "object"
           }
@@ -571,6 +571,11 @@
       },
       "FamilyConfig": {
         "properties": {
+          "batch_share": {
+            "description": "batch may be a share of GPU memory (below 1); else a number, or auto",
+            "title": "Batch Share",
+            "type": "boolean"
+          },
           "default_model": {
             "title": "Default Model",
             "type": "string"
@@ -586,6 +591,14 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "options": {
+            "description": "the keys of the settings one run of it may change, in the table's order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
           },
           "settings": {
             "additionalProperties": {
@@ -604,9 +617,22 @@
                 }
               ]
             },
-            "description": "what this family trains with on top of the settings every run trains with",
+            "description": "everything this family trains with, before the size of its model (ADR 0031)",
             "title": "Settings",
             "type": "object"
+          },
+          "sizes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "each model's own imgsz, when its models differ; else settings' imgsz",
+            "title": "Sizes",
+            "type": "object"
+          },
+          "suffix": {
+            "description": "of its weights files: .pt, or .pth for RF-DETR",
+            "title": "Suffix",
+            "type": "string"
           },
           "title": {
             "title": "Title",
@@ -618,7 +644,11 @@
           "title",
           "default_model",
           "models",
-          "settings"
+          "settings",
+          "options",
+          "sizes",
+          "batch_share",
+          "suffix"
         ],
         "title": "FamilyConfig",
         "type": "object"
@@ -1127,7 +1157,7 @@
                 "type": "null"
               }
             ],
-            "description": "Ultralytics' own value when no family sets it; null: Ultralytics picks one",
+            "description": "Ultralytics' own value, for a family whose settings do not set it; null: the tool picks one",
             "title": "Default"
           },
           "help": {
@@ -1411,7 +1441,7 @@
             "title": "Ended"
           },
           "epochs": {
-            "description": "the epochs trained so far, from results.csv",
+            "description": "the epochs trained so far, numbered from 1, from the training tool's file",
             "items": {
               "$ref": "#/components/schemas/Epoch"
             },
@@ -1644,6 +1674,30 @@
             "title": "Trained From It",
             "type": "array"
           },
+          "trainer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the training tool: ultralytics or rfdetr (ADR 0031)",
+            "title": "Trainer"
+          },
+          "trainer_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the training tool's version",
+            "title": "Trainer Version"
+          },
           "training_set": {
             "anyOf": [
               {
@@ -1654,17 +1708,6 @@
               }
             ],
             "title": "Training Set"
-          },
-          "ultralytics_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ultralytics Version"
           },
           "without_folders": {
             "anyOf": [
@@ -1701,7 +1744,8 @@
           "pid",
           "command",
           "training_set",
-          "ultralytics_version",
+          "trainer",
+          "trainer_version",
           "settings",
           "label_scores",
           "tests",
@@ -2319,7 +2363,7 @@
                 }
               ]
             },
-            "description": "the settings every run trains with",
+            "description": "the settings YOLO and RT-DETR train with under their own; a family's own settings say all of its",
             "title": "Settings",
             "type": "object"
           },

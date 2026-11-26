@@ -192,6 +192,37 @@ def test_a_run_shows_its_scores_per_label_and_its_epochs_so_far(tmp_path):
     assert run["epochs"][0]["values"]["train/box_loss"] == 1.2345
 
 
+def test_an_old_record_names_its_ultralytics_version_as_the_trainers(tmp_path):
+    folder = project(tmp_path)
+    run_folder(folder, "001-yolo26m", record())  # from before trainer_version (ADR 0031)
+
+    run = client(folder).get("/api/runs/001-yolo26m").json()
+
+    assert run["trainer"] == "ultralytics" and run["trainer_version"] == "8.4.215"
+
+
+def test_an_rf_detr_run_shows_its_epochs_from_rfdetrs_metrics_csv(tmp_path):
+    folder = project(tmp_path)
+    run_dir = run_folder(folder, "002-rf-detr-medium", record(
+        family="rf-detr", trainer="rfdetr", trainer_version="1.12.1", model="rf-detr-medium.pth"))
+    (run_dir / "weights").mkdir()
+    (run_dir / "weights" / "metrics.csv").write_text(  # as rfdetr 1.12.1 writes it: two rows an epoch
+        "epoch,step,train/loss,val/mAP_50,val/mAP_50_95,val/precision,val/recall\n"
+        "0,10,,0.9504,0.9454,0.5,0.5\n"
+        "0,10,6.6337,,,,\n"
+        "1,20,,0.9989,0.9905,0.5294,0.9687\n"
+        "1,20,5.2942,,,,\n"
+        "2,30,,0.96"  # being written
+    )
+
+    run = client(folder).get("/api/runs/002-rf-detr-medium").json()
+
+    assert run["trainer"] == "rfdetr" and run["trainer_version"] == "1.12.1"
+    assert [e["epoch"] for e in run["epochs"]] == [1, 2]  # rfdetr counts from 0
+    assert run["epochs"][1]["map50_95"] == 0.9905 and run["epochs"][1]["recall"] == 0.9687
+    assert run["epochs"][0]["values"]["train/loss"] == 6.6337  # the two rows merged
+
+
 def test_a_run_shows_its_f1_and_the_confidence_threshold_it_was_measured_at(tmp_path):
     folder = project(tmp_path)
     tested = record()

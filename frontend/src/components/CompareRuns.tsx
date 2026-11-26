@@ -464,7 +464,7 @@ function CurveChart({ runs }: { runs: Compared[] }) {
   );
 }
 
-/** The best epoch on val: where the run's best.pt comes from. */
+/** The best epoch on val: where the run's best weights come from. */
 function bestEpoch(detail: RunDetail): { epoch: number; value: number } | null {
   let best: { epoch: number; value: number } | null = null;
   for (const e of detail.epochs) if (e.map50_95 !== null && (!best || e.map50_95 > best.value)) best = { epoch: e.epoch, value: e.map50_95 };
@@ -546,7 +546,7 @@ function Differences({ runs, poolLabels }: { runs: Compared[]; poolLabels?: stri
       <p className="hint">
         {differing.length === 0
           ? "Every training setting was the same."
-          : `Settings that differ: ${differing.join(", ")}; the others were the same for every run. "Not set" means Ultralytics chose it itself.`}
+          : `Settings that differ: ${differing.join(", ")}; the others were the same for every run. "Not set" means the training tool chose it itself.`}
       </p>
     </>
   );

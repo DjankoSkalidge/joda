@@ -28,7 +28,7 @@ from jdas.lock import hold, hold_pool  # noqa: E402
 from jdas.pool import DEFAULT_RESERVE_FRACTION  # noqa: E402
 from jdas.project import init_project  # noqa: E402
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL  # noqa: E402
-from jdas.training_run import FAMILIES, SETTINGS  # noqa: E402
+from jdas.training_run import FAMILIES, SETTINGS, family_options  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
@@ -134,9 +134,14 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
     assert config["add_to_pool"]["share_types"] == ["equal", "square", "random"]
     assert config["train"]["families"] == [
         {"name": f.name, "title": f.title, "default_model": f.default_model, "models": list(f.models),
-         "settings": dict(f.own_settings)}
+         "settings": f.settings, "options": [o.key for o in family_options(f)], "sizes": dict(f.sizes),
+         "batch_share": f.batch_share, "suffix": f.suffix}
         for f in FAMILIES.values()]
-    assert config["train"]["families"][1]["settings"] == {"optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0}
+    yolo, rtdetr, rfdetr = config["train"]["families"]
+    assert rtdetr["settings"] == {**SETTINGS, "optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0}
+    assert rfdetr["settings"]["batch"] == "auto" and "cache" not in rfdetr["settings"]  # its own only
+    assert "optimizer" not in rfdetr["options"] and rfdetr["sizes"]["rf-detr-nano"] == 384
+    assert (rfdetr["batch_share"], rfdetr["suffix"], yolo["batch_share"], yolo["suffix"]) == (False, ".pth", True, ".pt")
     assert config["train"]["val"] == DEFAULT_VAL
     assert config["train"]["negatives"] == DEFAULT_NEGATIVE_RATIO
     assert config["train"]["settings"] == SETTINGS

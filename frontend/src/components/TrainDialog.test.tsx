@@ -103,6 +103,38 @@ describe("the Train dialog", () => {
     expect(bodyOf("POST", TRAIN)).toMatchObject({ without_folders: ["/photos/2023"] });
   });
 
+  test("RF-DETR offers only the settings it takes, with its own defaults (ADR 0031)", async () => {
+    const { user } = dialog();
+    await user.click(screen.getByRole("radio", { name: /RF-DETR/ }));
+
+    expect(screen.queryByLabelText("Optimizer")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Learning rate (lr0)")).toBeEnabled(); // no optimizer auto to wait for
+    expect(screen.getByLabelText("Epochs")).toHaveAttribute("placeholder", "100");
+    expect(screen.getByLabelText("Batch")).toHaveAttribute("placeholder", "auto: the most that fits");
+    expect(screen.getByLabelText("Batch")).toHaveAttribute("min", "1"); // no share of GPU memory
+    expect(screen.getByRole("option", { name: /a \.pth file/ })).toBeInTheDocument();
+  });
+
+  test("RF-DETR's image size follows the model chosen", async () => {
+    const { user } = dialog();
+    await user.click(screen.getByRole("radio", { name: /RF-DETR/ }));
+    expect(screen.getByLabelText("Image size")).toHaveAttribute("placeholder", "576");
+
+    await user.selectOptions(screen.getByLabelText("Model"), "rf-detr-nano");
+    expect(screen.getByLabelText("Image size")).toHaveAttribute("placeholder", "384");
+  });
+
+  test("a setting typed for one family is not sent for one that does not take it", async () => {
+    const { user } = dialog();
+    await user.selectOptions(screen.getByLabelText("Optimizer"), "SGD");
+    await user.click(screen.getByRole("radio", { name: /RF-DETR/ }));
+    await user.type(screen.getByLabelText("Epochs"), "50");
+    await start(user);
+
+    expect(bodyOf("POST", TRAIN)).toMatchObject({ family: "rf-detr" });
+    expect(optionsSent()).toEqual({ epochs: 50 });
+  });
+
   test("a setting's help is its field's description, shown on hover", () => {
     dialog();
     expect(screen.getByLabelText("Epochs")).toHaveAccessibleDescription("Train at most N epochs.");

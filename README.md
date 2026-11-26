@@ -194,19 +194,21 @@ jdas train yolo ~/projects/cats -y                  # runs go to ~/projects/cats
 jdas train yolo ~/projects/cats --note "more night photos" --negatives 0.2
 jdas train yolo ~/projects/cats --count 300 -y      # 300 train and val images, e.g. for a quick test run
 jdas train rt-detr ~/elsewhere/training_set --name detr-first-try   # a Training set made elsewhere
+jdas train rf-detr ~/projects/cats --model rf-detr-small --epochs 50
 ```
 
-Trains a model on a Pool, tests the best epoch's model (`best.pt`) and exports it to ONNX for
-`jdas inspect` and another tool. Ultralytics does the work: it runs through `uvx`,
-so PyTorch is never part of jdas (ADR 0007), but `uv` must be installed. Its training output
-is shown as it runs.
+Trains a model on a Pool, tests the best epoch's model (its best weights) and exports it to ONNX
+for `jdas inspect` (and, for YOLO and RT-DETR, another tool). A training tool does the
+work: Ultralytics for YOLO and RT-DETR, Roboflow's rfdetr (pinned to one release) for RF-DETR.
+Each runs through `uvx` in an environment of its own, so PyTorch is never part of jdas
+(ADR 0007, 0031), but `uv` must be installed. Its training output is shown as it runs.
 
 | Argument | Effect |
 |---|---|
-| `FAMILY` | `yolo` (default model `yolo26m`) or `rt-detr` (default `rtdetr-l`) |
+| `FAMILY` | `yolo` (default model `yolo26m`), `rt-detr` (default `rtdetr-l`) or `rf-detr` (default `rf-detr-medium`; also `rf-detr-nano`, `-small`, `-large-2026`, the sizes with an Apache 2.0 licence) |
 | `FOLDER` | The Pool or its Project; or a YOLO Training set made elsewhere (`data.yaml`, `images/`, `labels/`) |
 | `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`) |
-| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a `.pt` file to continue from. A model name is downloaded once into the Weights cache, `~/.cache/jdas/weights/` (or `$JDAS_CACHE/weights`), which every Project shares; each run records the file's path and sha256 |
+| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a run's `.pt` file (RF-DETR: `.pth`) to continue from. A model name is downloaded once into the Weights cache, `~/.cache/jdas/weights/` (or `$JDAS_CACHE/weights`), which every Project shares; each run records the file's path and sha256 |
 | `--name NAME` | The Training run's folder (default: numbered on from the highest numbered run, e.g. `008-yolo26m`); an existing one is refused |
 | `--note TEXT` | Why this run is made, e.g. `"fixed loose Boxes"`; kept in `jdas_train.json` |
 | `-y`, `--yes` | Answer yes to every question |
@@ -256,29 +258,46 @@ jdas train yolo ~/projects/cats --optimizer AdamW --lr0 0.001 --lrf 0.05 --weigh
 Naming `AdamW` or `Adam` also sets `warmup_bias_lr=0.0`, as `auto` does. The run's
 `jdas_train.json` records what it trained with. The rest stays fixed.
 
+**RF-DETR** trains with settings of its own, not the ones above (ADR 0031), and takes only these
+options; `--optimizer` and `--lrf` are refused, since rfdetr always trains with AdamW:
+
+| Option | RF-DETR's default | |
+|---|---|---|
+| `--epochs N`, `--patience N` | 100, 20 | As above |
+| `--imgsz PIXELS` | the model's own: nano 384, small 512, medium 576, large 704 | A multiple of 32 |
+| `--batch B` | `auto` (4 on the CPU) | `auto` finds the most images that fit on the GPU; a number of images otherwise. Either way gradients are accumulated to about 16 images a step |
+| `--lr0 LR` | 0.0001 | |
+| `--warmup-epochs E` | 0 | |
+| `--weight-decay W` | 0.0001 | |
+
+It needs a val Split to choose its best weights. Its best weights are
+`weights/checkpoint_best_total.pth` (`checkpoint_best_ema.pth` for a run that was stopped), its
+epoch scores are in `weights/metrics.csv`, and its ONNX export is `weights/rfdetr-<size>.onnx`.
+The checkpoints rfdetr keeps to resume from are deleted when training ends.
+
 **Checked before training:** `data.yaml` exists, has `names` numbered from 0, lists `train:` and
 `val:` folders with images, lists `test:` if `images/test` exists, and has no `path:` pointing
 elsewhere; every label line reads `label x y width height` with a known label number. Images
 without a label file are trained as Negative samples, with a warning.
 
-**After training**, `best.pt` is scored on the test Split, or on val if there is none (which
+**After training**, the best weights are scored on the test Split, or on val if there is none (which
 flatters it: val picked the best epoch), and a table shows P, R, F1, mAP50 and mAP50-95 per Label.
 P, R and F1 are measured at the Confidence threshold where F1 is best, which is shown and
 recorded too; mAP does not depend on a threshold (ADR 0022). jdas computes these scores itself
 from the model's predictions, the same way for every family, rather than taking the training
 tool's own (ADR 0032).
-Then `Export best.pt to ONNX? [Y/n]`; `-y` exports without asking, and without a terminal
+Then `Export best.pt to ONNX? [Y/n]` (or the best weights' own name); `-y` exports without asking, and without a terminal
 nothing is exported. `Ctrl+C` stops training; if an epoch finished, the best model so far can
-still be tested and exported. `kill PID` (SIGTERM) stops it too, keeping `best.pt` but skipping
+still be tested and exported. `kill PID` (SIGTERM) stops it too, keeping the best weights but skipping
 the test and the export.
 
 **One at a time:** while a run trains, tests and exports it holds `jdas_train.lock` in its
 folder, and a second `jdas train` into the same runs folder is refused. Likewise `init`,
 `annotate` and `add-to-pool` refuse a Pool another of them has open (`jdas_pool.lock`). Both
 need Linux or macOS and a local disk. Without a terminal (output to a file or another program),
-`train` writes its output, Ultralytics' included, to `jdas_train.log` in the run's folder.
+`train` writes its output, the training tool's included, to `jdas_train.log` in the run's folder.
 
-Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
+Each Training run's folder holds the training tool's results (`weights/best.pt`, `results.png`, ...; for RF-DETR, see above),
 `best.onnx` when exported, `jdas_train.log` when there was no terminal, and `jdas_train.json`: the
 command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
 the training tool's version, scores and ONNX path. It is written before training starts and updated
@@ -289,10 +308,10 @@ after every step, with when the run started (`date`) and ended (`ended`), and wh
 
 ```bash
 jdas test ~/projects/cats 003-rtdetr-l 004-yolo26m   # these runs
-jdas test ~/projects/cats --all                      # every run with a best.pt
+jdas test ~/projects/cats --all                      # every run with best weights
 ```
 
-Scores each run's `best.pt` again on the Project's current Test reserve, for the Labels that run
+Scores each run's best weights again on the Project's current Test reserve, for the Labels that run
 trained on (ADR 0023). The Test reserve grows as images are annotated, so runs trained at
 different times were scored on different test Splits; testing them again on the current one
 makes their scores comparable, and gives older runs their F1 and Confidence threshold
