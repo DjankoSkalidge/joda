@@ -247,7 +247,10 @@ function modelGroups(models: string[], title: string): [string, string[]][] {
 /** The model choice that shows a field to type any model name or .pt file in. */
 const OTHER = "other";
 
-/** One training setting a run may change (OPTIONS in jdas.train; ADR 0024, 0026); empty keeps `current`. */
+/**
+ * One training setting a run may change (OPTIONS in jdas.train; ADR 0024, 0026); empty keeps `current`.
+ * Its help shows over the field on hovering or focusing the ? beside its name, to keep the dialog short.
+ */
 function OptionField(props: {
   option: OptionConfig;
   value: string;
@@ -264,11 +267,16 @@ function OptionField(props: {
       : current === null || current === undefined
         ? "picked by Ultralytics"
         : String(current);
+  const help = `${capitalised(option.help)}.`;
   return (
-    <div className="field">
-      <label htmlFor={id}>{option.label}</label>
+    <div className="field has-tip">
+      <div className="field-label">
+        <label htmlFor={id}>{option.label}</label>
+        <button type="button" className="tip-handle" aria-label={`About ${option.label}`} aria-describedby={`${id}-tip`}>?</button>
+        <span className="tip" id={`${id}-tip`} role="tooltip">{help}</span>
+      </div>
       {option.kind === "choice" ? (
-        <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+        <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)} aria-describedby={`${id}-tip`}>
           <option value="">{String(current ?? "")} (default)</option>
           {option.choices.filter((choice) => choice !== current).map((choice) => (
             <option key={choice} value={choice}>{choice}</option>
@@ -285,9 +293,9 @@ function OptionField(props: {
           disabled={props.disabled}
           onChange={(e) => props.onChange(e.target.value)}
           placeholder={placeholder}
+          aria-describedby={`${id}-tip`}
         />
       )}
-      <p className="hint">{capitalised(option.help)}.</p>
     </div>
   );
 }
