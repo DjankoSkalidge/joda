@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, started, type Config, type OptionConfig, type TrainRequest } from "../api/client";
 import { floatOrNull, formatPercent, intOrNull } from "../numbers";
+import { LabelTip, tipId } from "./LabelTip";
 
 /**
  * The train config popup: the Model family, model and note up front, the Pool options under
@@ -270,13 +271,9 @@ function OptionField(props: {
   const help = `${capitalised(option.help)}.`;
   return (
     <div className="field has-tip">
-      <div className="field-label">
-        <label htmlFor={id}>{option.label}</label>
-        <button type="button" className="tip-handle" aria-label={`About ${option.label}`} aria-describedby={`${id}-tip`}>?</button>
-        <span className="tip" id={`${id}-tip`} role="tooltip">{help}</span>
-      </div>
+      <LabelTip id={id} htmlFor={id} label={option.label} tip={help} />
       {option.kind === "choice" ? (
-        <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)} aria-describedby={`${id}-tip`}>
+        <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)} aria-describedby={tipId(id)}>
           <option value="">{String(current ?? "")} (default)</option>
           {option.choices.filter((choice) => choice !== current).map((choice) => (
             <option key={choice} value={choice}>{choice}</option>
@@ -293,7 +290,7 @@ function OptionField(props: {
           disabled={props.disabled}
           onChange={(e) => props.onChange(e.target.value)}
           placeholder={placeholder}
-          aria-describedby={`${id}-tip`}
+          aria-describedby={tipId(id)}
         />
       )}
     </div>

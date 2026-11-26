@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, started, type AddToPoolRequest, type Config, type PoolSummary } from "../api/client";
 import { floatOrNull, formatPercent, intOrNull, listOf, usableImages } from "../numbers";
 import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
 import { FolderField } from "./FolderField";
+import { LabelTip, tipId } from "./LabelTip";
 import { UploadZone, useUploadToPool } from "./UploadDrop";
 
-/** Pool details, and the form that adds pictures to it (every add-to-pool option, defaults shown).
+/** Pool details, and the form that adds pictures to it: the main options, or pulled out every one, defaults shown.
 
 One photo or video dropped anywhere on the panel is added as it is (ADR 0019). */
 export function PoolPanel(props: {
@@ -17,8 +18,10 @@ export function PoolPanel(props: {
   changed: boolean; // the switches differ from the newest run's choice (a draft kept in this browser)
   onSwitch: (off: string[]) => void;
   onReset: () => void;
+  advanced: boolean; // pulled out and open: the add form shows every option (and clears them when it stops)
+  onAdvanced: () => void; // pull the panel out
 }) {
-  const { pool, config, onStarted } = props;
+  const { pool, config, onStarted, advanced } = props;
   const upload = useUploadToPool(pool, onStarted);
   return (
     <div className={`panel-columns${upload.hovering ? " is-drop-target" : ""}`} {...upload.dropHandlers}>
@@ -36,9 +39,13 @@ export function PoolPanel(props: {
         )}
       </section>
       <section>
-        <h3>Add to Pool</h3>
+        <h3>{advanced ? "Add to Pool · advanced" : "Add to Pool"}</h3>
         <UploadZone upload={upload} />
-        {config ? <AddForm config={config} pool={pool} onStarted={onStarted} /> : <p className="muted">…</p>}
+        {config ? (
+          <AddForm config={config} pool={pool} advanced={advanced} onAdvanced={props.onAdvanced} onStarted={onStarted} />
+        ) : (
+          <p className="muted">…</p>
+        )}
       </section>
     </div>
   );
@@ -163,7 +170,37 @@ function SourceFolders(props: {
   );
 }
 
-function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => void }) {
+/** What each field of the advanced form does, shown on hover (from the add-to-pool --help). */
+const TIPS = {
+  source: "The folder to pick from, subfolders included. Pools inside it are never picked from.",
+  count: "The most pictures to add; fewer, with a warning, when the folder runs out of usable ones.",
+  types: "Photos, frames from videos, or both. A video counts as one item, giving one frame, until every item has been picked once.",
+  share:
+    "Equally: every folder holding pictures gets the same number. Square root: big folders get more, but far less than their size says. Not at all: one pile, picked from at random.",
+  minSize: "Skip images and videos whose shorter side is under this many pixels.",
+  seed: "Repeat an earlier selection with the seed from its Manifest. Empty picks a new one and records it.",
+  blur: "Skip pictures blurrier than the threshold; higher is stricter.",
+  frameGap:
+    "Frames of one video lie at least this many seconds apart, so a clip under about 1.25 times this gives one frame. Counts earlier additions too.",
+  maxFrames: "The most frames one video gives, counting earlier additions.",
+  ignore: "Filenames or glob patterns never to pick, comma-separated, e.g. IMG_*, car.png. Case-insensitive.",
+  ignoreFolder: "Skip every folder whose name matches, at any depth, with everything inside it; comma-separated glob patterns.",
+};
+const IMAGES_ONLY = "Only for video frames; Pick from is set to images.";
+
+/**
+ * Adding to the Pool. The narrow panel shows the simple form; pulled out (`advanced`), the same
+ * form gains every other option, with dividers and tips. Advanced values live only while the
+ * advanced view is open: leaving it clears them, so none is ever sent unseen.
+ */
+function AddForm(props: {
+  config: Config;
+  pool?: PoolSummary;
+  advanced: boolean;
+  onAdvanced: () => void;
+  onStarted: () => void;
+}) {
+  const { advanced } = props;
   const defaults = props.config.add_to_pool;
   const windowsReason = props.config.windows.reason ?? null;
   const [source, setSource] = useState("");
@@ -182,7 +219,20 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
   const [commandId, setCommandId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
+  useEffect(() => {
+    if (advanced) return;
+    setSeed("");
+    setMinSize("");
+    setFrameGap("");
+    setMaxFrames("");
+    setBlurOn(false);
+    setBlur("");
+    setIgnore("");
+    setIgnoreFolder("");
+  }, [advanced]);
+
   const busy = props.pool?.open_in ? "The Pool is open in another command" : null;
+  const imagesOnly = types === "images";
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -195,8 +245,8 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
       seed: intOrNull(seed),
       min_size: intOrNull(minSize),
       filter_blur: blurOn ? (floatOrNull(blur) ?? defaults.blur_threshold) : null,
-      frame_gap: types === "images" ? null : floatOrNull(frameGap),
-      max_frames_per_video: types === "images" ? null : intOrNull(maxFrames),
+      frame_gap: imagesOnly ? null : floatOrNull(frameGap),
+      max_frames_per_video: imagesOnly ? null : intOrNull(maxFrames),
       ignore: listOf(ignore),
       ignore_folder: listOf(ignoreFolder),
     };
@@ -211,8 +261,14 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
     props.onStarted();
   };
 
+  /** A field's name: with its tip in the advanced form, plain in the narrow one. */
+  const name = (id: string, label: string, tip: string) =>
+    advanced ? <LabelTip id={id} htmlFor={id} label={label} tip={tip} /> : <label htmlFor={id}>{label}</label>;
+  const fieldClass = advanced ? "field has-tip" : "field";
+  const described = (id: string) => (advanced ? tipId(id) : undefined);
+
   return (
-    <form className="form" onSubmit={submit}>
+    <form className={advanced ? "form ruled" : "form"} onSubmit={submit}>
       <FolderField
         id="source"
         label="Source folder: the photos and videos to pick from"
@@ -221,15 +277,16 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
         dialogTitle="Choose the folder to pick pictures from"
         windowsReason={windowsReason}
         required
+        tip={advanced ? TIPS.source : undefined}
       />
       <div className="field-row">
-        <div className="field">
-          <label htmlFor="count">How many pictures</label>
-          <input id="count" type="number" min={1} required value={count} onChange={(e) => setCount(e.target.value)} placeholder="e.g. 200" />
+        <div className={fieldClass}>
+          {name("count", "How many pictures", TIPS.count)}
+          <input id="count" type="number" min={1} required value={count} onChange={(e) => setCount(e.target.value)} placeholder="e.g. 200" aria-describedby={described("count")} />
         </div>
-        <div className="field">
-          <label htmlFor="types">Pick from</label>
-          <select id="types" value={types} onChange={(e) => setTypes(e.target.value as typeof types)}>
+        <div className={fieldClass}>
+          {name("types", "Pick from", TIPS.types)}
+          <select id="types" value={types} onChange={(e) => setTypes(e.target.value as typeof types)} aria-describedby={described("types")}>
             {defaults.types.map((type) => (
               <option key={type} value={type}>
                 {type === "both" ? "images and video frames" : type === "videos" ? "video frames" : "images"}
@@ -238,9 +295,9 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
           </select>
         </div>
       </div>
-      <div className="field">
-        <label htmlFor="share">Divide the picks among folders</label>
-        <select id="share" value={shareType} onChange={(e) => setShareType(e.target.value as typeof shareType)}>
+      <div className={fieldClass}>
+        {name("share", "Divide the picks among folders", TIPS.share)}
+        <select id="share" value={shareType} onChange={(e) => setShareType(e.target.value as typeof shareType)} aria-describedby={described("share")}>
           {defaults.share_types.map((share) => (
             <option key={share} value={share}>
               {SHARE_WORDS[share] ?? share}
@@ -248,56 +305,72 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
           ))}
         </select>
       </div>
-      <div className="field-row">
-        <div className="field">
-          <label htmlFor="min-size">Smallest side, px</label>
-          <input id="min-size" type="number" min={1} value={minSize} onChange={(e) => setMinSize(e.target.value)} placeholder={String(defaults.min_size)} />
-        </div>
-        <div className="field">
-          <label htmlFor="seed">Seed</label>
-          <input id="seed" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="random, kept in the Manifest" />
-        </div>
-      </div>
-      {types !== "images" && (
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="frame-gap">Seconds between frames of a video</label>
-            <input id="frame-gap" type="number" min={0.001} step="any" value={frameGap} onChange={(e) => setFrameGap(e.target.value)} placeholder={String(defaults.frame_gap)} />
+      {advanced && (
+        <>
+          <h4>Advanced settings</h4>
+          <div className="field-row">
+            <div className="field has-tip">
+              <LabelTip id="min-size" htmlFor="min-size" label="Smallest side, px" tip={TIPS.minSize} />
+              <input id="min-size" type="number" min={1} value={minSize} onChange={(e) => setMinSize(e.target.value)} placeholder={String(defaults.min_size)} aria-describedby={tipId("min-size")} />
+            </div>
+            <div className="field has-tip">
+              <LabelTip id="seed" htmlFor="seed" label="Seed" tip={TIPS.seed} />
+              <input id="seed" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="random, kept in the Manifest" aria-describedby={tipId("seed")} />
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor="max-frames">Frames per video, at most</label>
-            <input id="max-frames" type="number" min={1} value={maxFrames} onChange={(e) => setMaxFrames(e.target.value)} placeholder={String(defaults.max_frames_per_video)} />
+          <div className="field-row">
+            <div className="field has-tip">
+              <LabelTip id="frame-gap" htmlFor="frame-gap" label="Seconds between frames of a video" tip={imagesOnly ? IMAGES_ONLY : TIPS.frameGap} />
+              <input id="frame-gap" type="number" min={0.001} step="any" value={frameGap} disabled={imagesOnly} onChange={(e) => setFrameGap(e.target.value)} placeholder={String(defaults.frame_gap)} aria-describedby={tipId("frame-gap")} />
+            </div>
+            <div className="field has-tip">
+              <LabelTip id="max-frames" htmlFor="max-frames" label="Frames per video, at most" tip={imagesOnly ? IMAGES_ONLY : TIPS.maxFrames} />
+              <input id="max-frames" type="number" min={1} value={maxFrames} disabled={imagesOnly} onChange={(e) => setMaxFrames(e.target.value)} placeholder={String(defaults.max_frames_per_video)} aria-describedby={tipId("max-frames")} />
+            </div>
           </div>
-        </div>
+          <div className="field has-tip">
+            <LabelTip
+              id="blur"
+              label={
+                <label className="check">
+                  <input type="checkbox" checked={blurOn} onChange={(e) => setBlurOn(e.target.checked)} aria-describedby={tipId("blur")} /> Skip blurry pictures
+                </label>
+              }
+              tip={TIPS.blur}
+            />
+            {blurOn && (
+              <input
+                aria-label="Blur threshold; higher is stricter"
+                type="number"
+                min={0}
+                step="any"
+                value={blur}
+                onChange={(e) => setBlur(e.target.value)}
+                placeholder={`threshold ${defaults.blur_threshold}; higher is stricter`}
+              />
+            )}
+          </div>
+          <div className="field has-tip">
+            <LabelTip id="ignore" htmlFor="ignore" label="Never pick these files" tip={TIPS.ignore} />
+            <input id="ignore" type="text" value={ignore} onChange={(e) => setIgnore(e.target.value)} placeholder="none; e.g. IMG_*, car.png" aria-describedby={tipId("ignore")} />
+          </div>
+          <div className="field has-tip">
+            <LabelTip id="ignore-folder" htmlFor="ignore-folder" label="Skip folders named" tip={TIPS.ignoreFolder} />
+            <input id="ignore-folder" type="text" value={ignoreFolder} onChange={(e) => setIgnoreFolder(e.target.value)} placeholder="none; e.g. screens*, tmp" aria-describedby={tipId("ignore-folder")} />
+          </div>
+        </>
       )}
-      <div className="field">
-        <label className="check">
-          <input type="checkbox" checked={blurOn} onChange={(e) => setBlurOn(e.target.checked)} /> Skip blurry pictures
-        </label>
-        {blurOn && (
-          <input
-            aria-label="Blur threshold; higher is stricter"
-            type="number"
-            min={0}
-            step="any"
-            value={blur}
-            onChange={(e) => setBlur(e.target.value)}
-            placeholder={`threshold ${defaults.blur_threshold}; higher is stricter`}
-          />
+      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+      <div className="button-row">
+        <button type="submit" className="primary" disabled={sending || busy !== null} title={busy ?? undefined}>
+          Add to Pool
+        </button>
+        {!advanced && (
+          <button type="button" onClick={props.onAdvanced}>
+            Advanced settings
+          </button>
         )}
       </div>
-      <div className="field">
-        <label htmlFor="ignore">Never pick these files</label>
-        <input id="ignore" type="text" value={ignore} onChange={(e) => setIgnore(e.target.value)} placeholder="none; e.g. IMG_*, car.png" />
-      </div>
-      <div className="field">
-        <label htmlFor="ignore-folder">Skip folders named</label>
-        <input id="ignore-folder" type="text" value={ignoreFolder} onChange={(e) => setIgnoreFolder(e.target.value)} placeholder="none; e.g. screens*, tmp" />
-      </div>
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-      <button type="submit" className="primary" disabled={sending || busy !== null} title={busy ?? undefined}>
-        Add to Pool
-      </button>
       <CommandStatus id={commandId} running="Adding pictures…" done="Added." onEnd={props.onStarted} />
     </form>
   );

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, started } from "../api/client";
+import { LabelTip, tipId } from "./LabelTip";
 
 /**
  * A folder path: typed or pasted, or chosen in the system's folder dialog, which jdas serve
@@ -13,8 +14,9 @@ export function FolderField(props: {
   dialogTitle: string;
   windowsReason: string | null;
   required?: boolean;
+  tip?: string; // shown on hover beside the label, as in the advanced forms
 }) {
-  const { id, label, value, onChange, dialogTitle, windowsReason, required } = props;
+  const { id, label, value, onChange, dialogTitle, windowsReason, required, tip } = props;
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -30,8 +32,8 @@ export function FolderField(props: {
   };
 
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className={tip ? "field has-tip" : "field"}>
+      {tip ? <LabelTip id={id} htmlFor={id} label={label} tip={tip} /> : <label htmlFor={id}>{label}</label>}
       <div className="folder-field">
         <input
           id={id}
@@ -41,6 +43,7 @@ export function FolderField(props: {
           onChange={(event) => onChange(event.target.value)}
           required={required}
           spellCheck={false}
+          aria-describedby={tip ? tipId(id) : undefined}
         />
         <button
           type="button"

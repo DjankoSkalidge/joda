@@ -111,8 +111,9 @@ export function App() {
 
   const close = useCallback(() => setOpen(null), []);
   const closeTerms = useCallback(() => setTerms(false), []);
-  const openCircle = (circle: Circle) => {
-    setExpanded(false);
+  /** Open a circle's panel: narrow, or pulled out over the whole screen. */
+  const openCircle = (circle: Circle, pulledOut = false) => {
+    setExpanded(pulledOut);
     setTerms(false);
     setOpen(circle);
   };
@@ -168,7 +169,7 @@ export function App() {
           onOpen={openCircle}
           addToPool={{
             label: "Add to Pool",
-            onClick: () => openCircle("pool"),
+            onClick: () => openCircle("pool", true), // straight to every add-to-pool option
             invite: nudge.data?.add_to_pool ? addToPoolInvitation(nudge.data.add_to_pool) : null,
             busy: null,
             disabled: null,
@@ -220,6 +221,8 @@ export function App() {
               changed={changed}
               onSwitch={switchFolders}
               onReset={resetFolders}
+              advanced={expanded && open === "pool"}
+              onAdvanced={() => setExpanded(true)}
             />
           )}
           {circle === "annotations" && (

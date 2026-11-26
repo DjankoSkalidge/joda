@@ -487,6 +487,8 @@ input[type="text"], input[type="number"], input:not([type]), select {
   padding: 0.5rem 0.65rem;
   min-width: 0;
 }
+input:disabled, select:disabled { opacity: 0.45; cursor: not-allowed; }
+.field:has(> input:disabled) .field-label label { opacity: 0.6; }
 input::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible {
   outline: 2px solid var(--pink);
@@ -564,6 +566,10 @@ button.ghost:hover { color: var(--fg); }
 }
 .advanced[open] > h4 + .field-row { border-top: none; padding-top: 0; margin-top: 0.4rem; }
 .advanced[open] > div.field + .hint { margin-top: 0.4rem; }
+/* The pulled-out add-to-pool form: the same lines between rows; its grid gives the room above them */
+.form.ruled > :is(.field-row, div.field) + :is(.field-row, div.field) { border-top: 1px solid var(--line); padding-top: 0.9rem; }
+.form.ruled > h4 { margin: 0.6rem 0 0; color: var(--muted); }
+.form.ruled > h4 + :is(.field-row, div.field) { padding-top: 0; }
 
 /* --- comparing runs ------------------------------------------------------------------- */
 
