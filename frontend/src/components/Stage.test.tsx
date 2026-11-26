@@ -1,0 +1,56 @@
+import { fireEvent, render } from "@testing-library/react";
+import { describe, expect, test } from "vitest";
+import type { PoolSummary } from "../api/client";
+import { Stage } from "./Stage";
+
+const folder = (path: string, name: string, images: number) => ({ path, name, parent: null, images, annotated: 0, left_out: false });
+
+const pool = {
+  images: { total: 100, unannotated: 40, discarded: 0, annotated: 50, negative: 10 },
+  labels: ["cow", "sheep", "goat"],
+  label_counts: [
+    { label: "cow", boxes: 50, images: 1, checked: 1 },
+    { label: "sheep", boxes: 47, images: 1, checked: 1 },
+    { label: "goat", boxes: 3, images: 1, checked: 1 },
+  ],
+  source_folders: [folder("/farm", "farm", 60), folder("/field", "field", 30), folder("/barn", "barn", 10)],
+} as unknown as PoolSummary;
+
+const lead = { label: "Go", onClick: () => {} };
+
+function stage() {
+  return render(<Stage pool={pool} runs={[]} onOpen={() => {}} addToPool={lead} annotate={lead} train={lead} />);
+}
+
+describe("the hover pie", () => {
+  test("the Pool and Annotations hexagons have one, Models none", () => {
+    const { container } = stage();
+    expect(container.querySelector(".hex-pool .hex-pie")).not.toBeNull();
+    expect(container.querySelector(".hex-annotations .hex-pie")).not.toBeNull();
+    expect(container.querySelector(".hex-models .hex-pie")).toBeNull();
+  });
+
+  test("a wedge per slice, clipped to the hexagon where it stands, not where the wedges are moved to", () => {
+    const { container } = stage();
+    const clipped = container.querySelector(".hex-pool g[clip-path]");
+    // a clip on a moved group moves with it, and cuts the pie down to a corner
+    expect(clipped?.getAttribute("transform")).toBeNull();
+    expect(clipped?.querySelectorAll("path")).toHaveLength(3);
+  });
+
+  test("wedges are named; a thin one only while the pointer is over it, and its count with it", () => {
+    const { container } = stage();
+    const names = () => [...container.querySelectorAll(".hex-annotations .slice-name")].map((n) => n.textContent);
+    expect(names()).toEqual(["cow", "sheep"]);
+    fireEvent.mouseEnter(container.querySelectorAll(".hex-annotations .hex-pie-shape path")[2]!);
+    expect(names()).toEqual(["cow", "sheep", "goat"]);
+    expect(container.querySelector(".hex-annotations .slice-value")?.textContent).toBe("3 Boxes");
+  });
+
+  test("every named wedge shows its share; the count only while the pointer is over it", () => {
+    const { container } = stage();
+    const shares = [...container.querySelectorAll(".hex-pool .slice-share")].map((n) => n.textContent);
+    expect(shares).toEqual(["60%", "30%", "10%"]);
+    expect(container.querySelector(".hex-pool .slice-value")).toBeNull();
+  });
+});

@@ -1,5 +1,7 @@
 import type { PoolSummary, RunSummary } from "../api/client";
 import { annotatedShare, formatPercent } from "../numbers";
+import { useState } from "react";
+import { boxSlices, poolSlices, shadeOf, sliceMiddles, slicePaths, type Slice } from "../pie";
 
 export type Circle = "pool" | "annotations" | "models";
 
@@ -33,7 +35,11 @@ export function Stage(props: {
     <section className="stage" aria-label="The Project's steps">
       <div className="stage-cell cell-pool">
         <Link lead={props.addToPool} tone="pool" direction="into" />
-        <Hexagon tone="pool" onOpen={onOpen}>
+        <Hexagon
+          tone="pool"
+          onOpen={onOpen}
+          pie={pool && { slices: poolSlices(pool), unit: "images" }}
+        >
           <span className="hex-name">Pool</span>
           {pool ? (
             <span className="hex-stats">
@@ -52,7 +58,11 @@ export function Stage(props: {
       <Link lead={props.annotate} tone="annotations" direction="down" />
 
       <div className="stage-cell cell-annotations">
-        <Hexagon tone="annotations" onOpen={onOpen}>
+        <Hexagon
+          tone="annotations"
+          onOpen={onOpen}
+          pie={pool && { slices: boxSlices(pool), unit: "Boxes" }}
+        >
           <span className="hex-name">Annotations</span>
           <span className="hex-stats">
             <span className="huge">{share === null ? "–" : formatPercent(share)}</span>
@@ -87,10 +97,24 @@ export function Stage(props: {
 // A flat-topped hexagon in a 100 × 87 box (the height of a regular hexagon 100 wide).
 const HEXAGON = "25,1.5 75,1.5 98.5,43.5 75,85.5 25,85.5 1.5,43.5";
 
-function Hexagon(props: { tone: Circle; onOpen: (circle: Circle) => void; children: React.ReactNode }) {
+type Pie = { slices: Slice[]; unit: string };
+
+// The hexagon's middle, in its 100 × 87 box; wedges reach past the corners and are clipped to it.
+const MIDDLE = { x: 50, y: 43.5 };
+const WEDGE_REACH = 60;
+const LABEL_REACH = 27;
+/** Below this share a wedge is too thin for its name; hovering over it still shows name and count. */
+const LABEL_SHARE = 0.06;
+
+/**
+ * A hexagon; one with a `pie` grows on hover and turns into the pie itself: a wedge per slice,
+ * each named on it with its share, its count shown while the pointer is over it.
+ */
+function Hexagon(props: { tone: Circle; onOpen: (circle: Circle) => void; pie?: Pie; children: React.ReactNode }) {
   const { tone } = props;
+  const pie = props.pie && props.pie.slices.length > 0 ? props.pie : undefined;
   return (
-    <button type="button" className={`hex hex-${tone}`} onClick={() => props.onOpen(tone)}>
+    <button type="button" className={`hex hex-${tone} ${pie ? "has-pie" : ""}`} onClick={() => props.onOpen(tone)}>
       <svg className="hex-shape" viewBox="0 0 100 87" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <radialGradient id={`hex-fill-${tone}`} cx="38%" cy="30%" r="75%">
@@ -100,8 +124,62 @@ function Hexagon(props: { tone: Circle; onOpen: (circle: Circle) => void; childr
         </defs>
         <polygon points={HEXAGON} fill={`url(#hex-fill-${tone})`} />
       </svg>
-      <span className="hex-content">{props.children}</span>
+      <span className="hex-content hex-face">{props.children}</span>
+      {pie && <HexPie tone={tone} pie={pie} />}
     </button>
+  );
+}
+
+/** The hover side of a hexagon: the hexagon cut into wedges, named with their share, counted on hover. */
+function HexPie({ tone, pie }: { tone: Circle; pie: Pie }) {
+  const [over, setOver] = useState<number | null>(null);
+  const values = pie.slices.map((s) => s.value);
+  const paths = slicePaths(values, WEDGE_REACH);
+  const middles = sliceMiddles(values);
+  return (
+    <span className="hex-pie" aria-hidden="true" onMouseLeave={() => setOver(null)}>
+      <svg className="hex-pie-shape" viewBox="0 0 100 87" preserveAspectRatio="none">
+        <defs>
+          <clipPath id={`hex-clip-${tone}`}>
+            <polygon points={HEXAGON} />
+          </clipPath>
+        </defs>
+        {/* clip on the outer group: a clip on the moved group would move with it */}
+        <g clipPath={`url(#hex-clip-${tone})`}>
+          <g transform={`translate(${MIDDLE.x} ${MIDDLE.y})`}>
+            {pie.slices.map((s, i) => (
+              <path
+                key={s.name}
+                d={paths[i]}
+                className={`shade-${shadeOf(i, pie.slices.length)} ${s.other ? "is-other" : ""} ${over === i ? "is-over" : ""}`}
+                onMouseEnter={() => setOver(i)}
+              />
+            ))}
+          </g>
+        </g>
+        <polygon className="hex-pie-edge" points={HEXAGON} />
+      </svg>
+      {pie.slices.map((s, i) => {
+        const middle = middles[i];
+        if (!middle || (middle.share < LABEL_SHARE && over !== i)) return null;
+        const angle = middle.turn * 2 * Math.PI;
+        // one slice is the whole hexagon: its name goes in the middle
+        const reach = middle.share >= 1 ? 0 : LABEL_REACH;
+        const left = (MIDDLE.x + reach * Math.sin(angle)) / 100;
+        const top = (MIDDLE.y - reach * Math.cos(angle)) / 87;
+        return (
+          <span
+            key={s.name}
+            className={`slice-label ${over === i ? "is-over" : ""}`}
+            style={{ left: `${left * 100}%`, top: `${top * 100}%` }}
+          >
+            <span className="slice-name">{s.name}</span>
+            <span className="slice-share">{formatPercent(middle.share)}</span>
+            {over === i && <span className="slice-value">{`${s.value.toLocaleString()} ${pie.unit}`}</span>}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 

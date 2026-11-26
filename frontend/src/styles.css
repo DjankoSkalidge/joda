@@ -205,6 +205,45 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .hex-stats .huge { font-size: clamp(2.6rem, 5vw, 4rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
 .hex-stats .small { color: var(--muted); }
 
+/* On hover a hexagon with a pie grows a little more and turns into the pie: wedges named on them. */
+.hex.has-pie:hover, .hex.has-pie:focus-visible { transform: scale(1.12); z-index: 2; }
+.hex-face, .hex-pie { transition: opacity 0.2s ease; }
+.hex-pie { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.hex.has-pie:hover .hex-face, .hex.has-pie:focus-visible .hex-face { opacity: 0; }
+.hex.has-pie:hover .hex-pie, .hex.has-pie:focus-visible .hex-pie { opacity: 1; pointer-events: auto; }
+.hex-pie-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+/* wedges in the hexagon's own tone, light and dark by turns; the 2px gap between them in the stage's black */
+.hex-pie-shape path {
+  stroke: #000;
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transition: fill 0.15s ease;
+}
+.hex-pie-shape path.shade-light { fill: color-mix(in srgb, var(--tone) 46%, #000); }
+.hex-pie-shape path.shade-middle { fill: color-mix(in srgb, var(--tone) 32%, #000); }
+.hex-pie-shape path.shade-dark { fill: color-mix(in srgb, var(--tone) 18%, #000); }
+/* the "N more" wedge: the tone washed toward grey */
+.hex-pie-shape path.is-other { fill: color-mix(in srgb, color-mix(in srgb, var(--tone) 25%, var(--muted)) 30%, #000); }
+.hex-pie-shape path.is-over { fill: color-mix(in srgb, var(--tone) 75%, #000); }
+.hex-pie-edge { fill: none; stroke: var(--tone); stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.slice-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 34%;
+  pointer-events: none;
+  text-align: center;
+  line-height: 1.15;
+  text-shadow: 0 0 4px #000, 0 0 2px #000;
+}
+.slice-name { font-size: 0.85rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.slice-share { font-size: 0.8rem; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--fg) 80%, var(--tone)); }
+.slice-value { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.slice-label.is-over { z-index: 1; }
+
 .run-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; max-width: 13rem; }
 .run-chip {
   border: 1.5px solid var(--models);
@@ -647,6 +686,7 @@ button.ghost:hover { color: var(--fg); }
 @media (max-width: 52rem) {
   .stage { grid-template-columns: 1fr; row-gap: 1rem; }
   .hex { width: min(100%, 17rem); }
+  .slice-name { font-size: 0.72rem; }
   .cell-pool, .cell-annotations, .cell-models, .step-link-down, .step-link-up { padding-top: 0; }
   .step-link-into { margin-left: 0; }
   .step-link-down .lead-arrow, .step-link-up .lead-arrow { width: 4.5rem; height: 2.6rem; margin-top: 1.4rem; }
