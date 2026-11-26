@@ -4,8 +4,10 @@ import pytest
 from conftest import make_image
 from test_yolo_folder import DATA_YAML, training_set
 
+from jdas.box import Box
 from jdas.cli import _build_parser, main
-from jdas.pool import Box, JdasError, Pool, TestReserve
+from jdas.errors import JdasError
+from jdas.pool import Pool, TestReserve
 from jdas.train import (
     FAMILIES,
     OPTIONS,

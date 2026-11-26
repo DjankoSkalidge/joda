@@ -9,8 +9,9 @@ from conftest import make_image
 from PIL import Image
 
 from jdas.add_to_pool import tool
+from jdas.box import Box
 from jdas.cli import main
-from jdas.pool import Box, Pool
+from jdas.pool import Pool
 from jdas.project import init_project
 from jdas.project_log import LOG_FILENAME, append_event, read_events
 

@@ -17,9 +17,10 @@ from jdas import cli
 from jdas.add_to_pool import checks
 from jdas.add_to_pool.shares import ShareType, allocate
 from jdas.add_to_pool import tool
+from jdas.errors import JdasError
 from jdas.manifest import MANIFEST_FILENAME, Pick, earlier_picks
 from jdas.media import MediaTypes
-from jdas.pool import METADATA_FILENAME, JdasError, Pool
+from jdas.pool import METADATA_FILENAME, Pool
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 

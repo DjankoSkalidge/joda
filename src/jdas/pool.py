@@ -8,17 +8,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from jdas.atomic import atomic_replace
+from jdas.box import Box
+from jdas.errors import JdasError
+from jdas.image_formats import IMAGE_EXTENSIONS
 
 METADATA_FILENAME = "jdas_metadata.json"
 FORMAT_VERSION = 2  # 2 added the Test reserve; version 1 files are still read
 DEFAULT_RESERVE_FRACTION = 0.1
 DEFAULT_RESERVE_NEGATIVE_RATIO = 0.1
-# Images a Pool or Training set can hold: formats Ultralytics trains on.
-IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
-
-
-class JdasError(Exception):
-    """A problem the user must fix; the message is shown to them as-is."""
 
 
 @dataclass
@@ -35,17 +32,6 @@ class TestReserve:
     negative_ratio: float = DEFAULT_RESERVE_NEGATIVE_RATIO
     reserved: set[str] = field(default_factory=set)
     not_reserved: set[str] = field(default_factory=set)
-
-
-@dataclass(frozen=True)
-class Box:
-    """A rectangle with one Label; geometry is YOLO-style, normalised to 0-1."""
-
-    label: str
-    cx: float
-    cy: float
-    w: float
-    h: float
 
 
 class Pool:

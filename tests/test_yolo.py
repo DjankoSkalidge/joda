@@ -6,7 +6,9 @@ import shutil
 import pytest
 from conftest import make_image
 
-from jdas.pool import Box, JdasError, Pool, TestReserve
+from jdas.box import Box
+from jdas.errors import JdasError
+from jdas.pool import Pool, TestReserve
 from jdas.structure import plan_training_set, write_yolo
 
 

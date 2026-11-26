@@ -1,8 +1,10 @@
 import pytest
 from conftest import make_image
 
+from jdas.box import Box
+from jdas.errors import JdasError
 from jdas.manifest import MANIFEST_FILENAME, MANIFEST_MARKER
-from jdas.pool import Box, JdasError, Pool
+from jdas.pool import Pool
 from jdas.source_folders import BY_HAND, covers, folder_list, left_out_images, normalize, source_folders
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)

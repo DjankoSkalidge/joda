@@ -5,7 +5,8 @@ import pytest
 from PIL import Image
 
 from jdas import detector
-from jdas.pool import Box, JdasError
+from jdas.box import Box
+from jdas.errors import JdasError
 
 
 def test_letterbox_keeps_the_shape_and_centres_the_image():

@@ -11,11 +11,13 @@ pytest.importorskip("fastapi")
 from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from jdas.box import Box  # noqa: E402
 from jdas.cli import main  # noqa: E402
 from jdas.dashboard.app import create_app  # noqa: E402
 from jdas.dashboard.serve import listen, listen_from, serve  # noqa: E402
+from jdas.errors import JdasError  # noqa: E402
 from jdas.lock import hold  # noqa: E402
-from jdas.pool import Box, JdasError, Pool  # noqa: E402
+from jdas.pool import Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
 from jdas.structure import current_test_fingerprint  # noqa: E402
 

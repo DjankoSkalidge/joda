@@ -32,9 +32,9 @@ from jdas.dashboard.models import (
     TrainRequest,
 )
 from jdas.dashboard.reading import trained_from_pool
+from jdas.errors import JdasError
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
-from jdas.pool import JdasError
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.train import (
     FAMILIES,

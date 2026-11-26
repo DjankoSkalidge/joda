@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 from jdas.atomic import atomic_replace
-from jdas.pool import IMAGE_EXTENSIONS
+from jdas.image_formats import IMAGE_EXTENSIONS
 
 # Files another tool writes into a media library; never picked as Source Media.
 RESERVED_FILENAMES = frozenset({"profile.png"})

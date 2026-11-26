@@ -11,7 +11,9 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jdas.pool import Box, JdasError, Pool
+from jdas.box import Box
+from jdas.errors import JdasError
+from jdas.pool import Pool
 from jdas.source_folders import left_out_images, normalize, source_folders
 from jdas.yolo_folder import DATA_YAML
 

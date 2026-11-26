@@ -15,8 +15,9 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold, holder_of
-from jdas.pool import JdasError, Pool
+from jdas.pool import Pool
 from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.structure import Plan, test_fingerprint, test_split, write_yolo
 from jdas.train import (

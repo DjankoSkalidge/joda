@@ -30,7 +30,8 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from jdas.pool import Box, JdasError
+from jdas.box import Box
+from jdas.errors import JdasError
 
 DEFAULT_INPUT_SIZE = 640  # used when the model accepts any size and does not name one
 IOU_THRESHOLD = 0.45  # overlap above which two boxes of one label count as the same object

@@ -4,9 +4,10 @@ import pytest
 from test_train import FakeTrainer, a_pool
 from test_train import run as train
 
+from jdas.box import Box
 from jdas.cli import main
 from jdas.lock import hold
-from jdas.pool import Box, Pool
+from jdas.pool import Pool
 from jdas.project import PROJECT_FILENAME
 from jdas.structure import current_test_fingerprint
 from jdas.train import LOCK_FILENAME, TEST_LOCK_FILENAME

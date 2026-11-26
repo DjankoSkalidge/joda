@@ -37,8 +37,8 @@ from pathlib import Path
 from typing import IO, Literal, Protocol
 
 from jdas.atomic import atomic_replace
+from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold, holder_of
-from jdas.pool import JdasError
 from jdas.project import RUNS_DIR
 from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
 from jdas.yolo_folder import YoloFolder, check_yolo_folder

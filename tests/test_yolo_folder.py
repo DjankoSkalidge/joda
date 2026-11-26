@@ -1,7 +1,7 @@
 import pytest
 from conftest import make_image
 
-from jdas.pool import JdasError
+from jdas.errors import JdasError
 from jdas.yolo_folder import check_yolo_folder, read_data_yaml
 
 DATA_YAML = 'train: images/train\nval: images/val\ntest: images/test\nnames:\n  0: "cat"\n  1: "dog"\n'

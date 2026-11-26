@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from jdas.errors import JdasError
 from jdas.lock import hold_pool
 from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
     DEFAULT_RESERVE_NEGATIVE_RATIO,
     METADATA_FILENAME,
-    JdasError,
     Pool,
     TestReserve,
     check_reserve_settings,

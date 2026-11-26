@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 
 from jdas.add_to_pool import checks
 from jdas.add_to_pool.shares import ShareType, allocate, weight
+from jdas.errors import JdasError
 from jdas.lock import hold_pool
 from jdas.manifest import (
     MANIFEST_FILENAME,
@@ -34,7 +35,7 @@ from jdas.media import (
     save_jpeg,
     source_media_by_folder,
 )
-from jdas.pool import METADATA_FILENAME, JdasError, Pool
+from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project_log import append_event
 from jdas.project_log import now as log_now
 

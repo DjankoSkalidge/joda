@@ -81,9 +81,10 @@ from jdas.dashboard.reading import (
     run_folders,
     run_summary,
 )
+from jdas.errors import JdasError
 from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
-from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, JdasError, Pool
+from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, Pool
 from jdas.project import POOL_DIR
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.train import FAMILIES, OPTIONS, SETTINGS

@@ -10,8 +10,8 @@ import tkinter as tk
 
 from PIL import Image, ImageTk
 
+from jdas.box import Box
 from jdas.inspection import MAX_THRESHOLD, MIN_THRESHOLD, InspectionSession, Scan
-from jdas.pool import Box
 from jdas.annotate_ui import CANVAS_BG, PALETTE
 from jdas.viewport import Viewport
 

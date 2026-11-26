@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from jdas.atomic import file_mode
-from jdas.pool import JdasError
+from jdas.errors import JdasError
 
 
 @dataclass(frozen=True)

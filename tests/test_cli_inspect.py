@@ -4,10 +4,11 @@ from pathlib import Path
 import pytest
 from conftest import make_image
 
+from jdas.box import Box
 from jdas.cli import main
 from jdas.detector import ModelUnavailable, Prediction
 from jdas.inspection import ManualStatus
-from jdas.pool import Box, Pool, TestReserve
+from jdas.pool import Pool, TestReserve
 
 
 class FakeDetector:

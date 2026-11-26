@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from jdas.pool import Box
+from jdas.box import Box
 
 # Drags smaller than this (in screen pixels, after clamping) are accidental clicks.
 MIN_DRAG_PX = 4

@@ -26,8 +26,8 @@ from collections.abc import Callable
 
 from PIL import Image
 
+from jdas.box import Box
 from jdas.detector import Prediction
-from jdas.pool import Box
 
 DEFAULT_OVERLAP = 0.2  # of a tile's width and height shared with the next tile
 MIN_OVERLAP = 0.05

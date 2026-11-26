@@ -37,9 +37,10 @@ from jdas.dashboard.models import (
     TestReserveSummary,
     TrainNudge,
 )
+from jdas.errors import JdasError
 from jdas.inspection import ManualStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
-from jdas.pool import METADATA_FILENAME, JdasError, Pool
+from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
 from jdas.reserve_test import testing, tests_of

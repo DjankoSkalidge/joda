@@ -11,8 +11,9 @@ from __future__ import annotations
 import posixpath
 from dataclasses import dataclass
 
+from jdas.errors import JdasError
 from jdas.manifest import ForeignManifest, Pick, read_manifest
-from jdas.pool import JdasError, Pool
+from jdas.pool import Pool
 
 BY_HAND = "by-hand"
 BY_HAND_NAME = "Added by hand"

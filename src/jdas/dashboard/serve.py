@@ -14,7 +14,7 @@ import uvicorn
 
 from jdas.dashboard.app import create_app
 from jdas.dashboard.commands import Commands
-from jdas.pool import JdasError
+from jdas.errors import JdasError
 from jdas.project import PROJECT_FILENAME
 
 DEFAULT_PORT = 8359

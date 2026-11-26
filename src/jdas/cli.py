@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from jdas.errors import JdasError
 from jdas.inspection import (
     DEFAULT_THRESHOLD,
     MAX_THRESHOLD,
@@ -22,13 +23,7 @@ from jdas.inspection import (
     find_images,
     manual_boxes_for,
 )
-from jdas.pool import (
-    DEFAULT_RESERVE_FRACTION,
-    DEFAULT_RESERVE_NEGATIVE_RATIO,
-    METADATA_FILENAME,
-    JdasError,
-    Pool,
-)
+from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, METADATA_FILENAME, Pool
 from jdas.project_log import append_event
 from jdas.project_log import now as log_now
 from jdas.annotation import AnnotationSession, Summary

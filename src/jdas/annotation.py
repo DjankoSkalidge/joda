@@ -7,8 +7,9 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from jdas.box import Box
 from jdas.orientation import normalize_orientation
-from jdas.pool import Box, Pool
+from jdas.pool import Pool
 
 # Normalised coordinates are stored with this many decimals (sub-pixel for any
 # realistic image size, and keeps the Metadata file readable).

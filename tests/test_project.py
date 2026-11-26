@@ -3,7 +3,9 @@ import json
 import pytest
 from conftest import make_image
 
-from jdas.pool import Box, JdasError, Pool, TestReserve
+from jdas.box import Box
+from jdas.errors import JdasError
+from jdas.pool import Pool, TestReserve
 from jdas.project import init_project, resolve_pool
 
 CAT = Box("cat", 0.5, 0.5, 0.1, 0.1)

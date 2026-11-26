@@ -2,7 +2,8 @@ import pytest
 from conftest import make_image
 from PIL import Image
 
-from jdas.pool import Box, Pool
+from jdas.box import Box
+from jdas.pool import Pool
 from jdas.annotation import AnnotationSession
 
 

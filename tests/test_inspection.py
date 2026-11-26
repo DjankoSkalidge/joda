@@ -5,6 +5,7 @@ import pytest
 from conftest import make_image
 from PIL import Image
 
+from jdas.box import Box
 from jdas.detector import Prediction
 from jdas.inspection import (
     Disagreement,
@@ -18,7 +19,7 @@ from jdas.inspection import (
     read_data_yaml_names,
     yolo_label_path,
 )
-from jdas.pool import Box, Pool, TestReserve
+from jdas.pool import Pool, TestReserve
 
 
 def prediction(confidence, label="cat"):

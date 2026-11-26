@@ -6,7 +6,9 @@ import stat
 import pytest
 from conftest import make_image
 
-from jdas.pool import Box, JdasError, Pool, TestReserve
+from jdas.box import Box
+from jdas.errors import JdasError
+from jdas.pool import Pool, TestReserve
 
 
 def test_queue_lists_top_level_images_sorted_by_filename(tmp_path):

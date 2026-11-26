@@ -13,9 +13,10 @@ from typing import Protocol
 
 from PIL import Image, ImageOps
 
+from jdas.box import Box
 from jdas.detector import Prediction
 from jdas.media import SOURCE_IMAGE_EXTENSIONS
-from jdas.pool import METADATA_FILENAME, Box, Pool
+from jdas.pool import METADATA_FILENAME, Pool
 from jdas.tiling import merge
 from jdas.yolo_folder import DATA_YAML, read_data_yaml_names
 
