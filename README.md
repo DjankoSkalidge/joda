@@ -75,6 +75,8 @@ jdas add-to-pool ~/media/Cars/odd_one.jpg ~/projects/cars --count 1      # one f
 | `--seed N` | Repeat an earlier selection; without it a new seed is chosen and written to the Manifest |
 | `--min-size N` | Skip images and videos whose shorter side is under N px (default 320, half of YOLO's 640 training size) |
 | `--filter-blur [N]` | Skip blurry pictures, see below; N defaults to 50 |
+| `--frame-gap SECONDS` | Frames of one video lie at least this far apart (default 60), see below |
+| `--max-frames-per-video N` | One video gives at most N frames, counting earlier runs (default 10) |
 | `--ignore PATTERN` | A filename or glob pattern never to pick, e.g. `car.png` or `'IMG_*'`; case-insensitive; repeat for more |
 | `--ignore-folder PATTERN` | Skip every folder whose name matches the glob pattern, at any depth, with everything inside it, e.g. `'screens*'`; case-insensitive; repeat for more |
 | `--recorded-source TEXT` | For a single-file `SOURCE` that will not stay where it is: record TEXT as its source in the Manifest instead of its path; the Dashboard's uploads use `upload:<name>` (ADR 0019) |
@@ -94,8 +96,10 @@ would be read as its value.
     far less than their size would say (237, 48 and 15 in the example).
   - `random`: no shares; all Source Media together, picked from at random.
 - A video counts as one item and gives one frame from a random moment between 10% and 90% of its
-  length. Only when every item has been used do videos give more frames, at least 10% of their
-  length apart.
+  length. Only when every item has been used do videos give more frames, at least `--frame-gap`
+  seconds apart (60) and at most `--max-frames-per-video` (10) in all, counting earlier runs
+  (ADR 0030). So a clip under 75 s gives one frame, a 10-minute video about 6, and one of 20
+  minutes or more 10.
 - Skipped, and replaced by another pick from the same folder: unreadable files, images and videos
   under `--min-size`, videos of fewer than 5 frames, and pictures that are too dark (mean
   brightness under 8%), too light (over 92%) or too flat (the 5th to 95th percentile brightness
@@ -137,7 +141,7 @@ the seed and every option, then one line per picture, then the number written:
 # command: jdas add-to-pool /media/Cars /home/you/yolo-training/pool --count 300
 # source: /media/Cars
 # seed: 1234567
-# options: --count 300 --types both --share-type equal --min-size 320 --filter-blur off
+# options: --count 300 --types both --share-type equal --min-size 320 --filter-blur off --frame-gap 60 --max-frames-per-video 10
 0001.jpg	/media/Cars/Garage/IMG_2041.jpg
 0002.jpg	/media/Cars/Garage/trip.mp4@83.250
 ...

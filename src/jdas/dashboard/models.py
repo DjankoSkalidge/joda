@@ -303,6 +303,8 @@ class AddToPoolRequest(BaseModel):
     seed: int | None = None
     min_size: int | None = Field(default=None, ge=1)
     filter_blur: float | None = Field(default=None, ge=0, description="null: no blur filter")
+    frame_gap: float | None = Field(default=None, gt=0, description="seconds at least between two frames of one video")
+    max_frames_per_video: int | None = Field(default=None, ge=1)
     ignore: list[str] = []
     ignore_folder: list[str] = []
 
@@ -388,6 +390,8 @@ class AddToPoolConfig(BaseModel):
     default_share_type: ShareType
     min_size: int = Field(description="pixels on the shorter side")
     blur_threshold: float = Field(description="the blur filter's threshold when it is on; higher is stricter")
+    frame_gap: float = Field(description="seconds at least between two frames of one video")
+    max_frames_per_video: int = Field(description="frames one video gives at most, over every run")
     running_low: int = Field(description="fewer images left to annotate than this, and the Dashboard Nudges to add more")
 
 

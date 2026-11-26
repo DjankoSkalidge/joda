@@ -14,6 +14,16 @@
           "default_types": {
             "$ref": "#/components/schemas/MediaTypes"
           },
+          "frame_gap": {
+            "description": "seconds at least between two frames of one video",
+            "title": "Frame Gap",
+            "type": "number"
+          },
+          "max_frames_per_video": {
+            "description": "frames one video gives at most, over every run",
+            "title": "Max Frames Per Video",
+            "type": "integer"
+          },
           "min_size": {
             "description": "pixels on the shorter side",
             "title": "Min Size",
@@ -46,6 +56,8 @@
           "default_share_type",
           "min_size",
           "blur_threshold",
+          "frame_gap",
+          "max_frames_per_video",
           "running_low"
         ],
         "title": "AddToPoolConfig",
@@ -93,6 +105,19 @@
             "description": "null: no blur filter",
             "title": "Filter Blur"
           },
+          "frame_gap": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "seconds at least between two frames of one video",
+            "title": "Frame Gap"
+          },
           "ignore": {
             "default": [],
             "items": {
@@ -108,6 +133,18 @@
             },
             "title": "Ignore Folder",
             "type": "array"
+          },
+          "max_frames_per_video": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Frames Per Video"
           },
           "min_size": {
             "anyOf": [

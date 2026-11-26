@@ -172,6 +172,8 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
   const [shareType, setShareType] = useState(defaults.default_share_type);
   const [seed, setSeed] = useState("");
   const [minSize, setMinSize] = useState("");
+  const [frameGap, setFrameGap] = useState("");
+  const [maxFrames, setMaxFrames] = useState("");
   const [blurOn, setBlurOn] = useState(false);
   const [blur, setBlur] = useState("");
   const [ignore, setIgnore] = useState("");
@@ -193,6 +195,8 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
       seed: intOrNull(seed),
       min_size: intOrNull(minSize),
       filter_blur: blurOn ? (floatOrNull(blur) ?? defaults.blur_threshold) : null,
+      frame_gap: types === "images" ? null : floatOrNull(frameGap),
+      max_frames_per_video: types === "images" ? null : intOrNull(maxFrames),
       ignore: listOf(ignore),
       ignore_folder: listOf(ignoreFolder),
     };
@@ -254,6 +258,18 @@ function AddForm(props: { config: Config; pool?: PoolSummary; onStarted: () => v
           <input id="seed" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="random, kept in the Manifest" />
         </div>
       </div>
+      {types !== "images" && (
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="frame-gap">Seconds between frames of a video</label>
+            <input id="frame-gap" type="number" min={0.001} step="any" value={frameGap} onChange={(e) => setFrameGap(e.target.value)} placeholder={String(defaults.frame_gap)} />
+          </div>
+          <div className="field">
+            <label htmlFor="max-frames">Frames per video, at most</label>
+            <input id="max-frames" type="number" min={1} value={maxFrames} onChange={(e) => setMaxFrames(e.target.value)} placeholder={String(defaults.max_frames_per_video)} />
+          </div>
+        </div>
+      )}
       <div className="field">
         <label className="check">
           <input type="checkbox" checked={blurOn} onChange={(e) => setBlurOn(e.target.checked)} /> Skip blurry pictures

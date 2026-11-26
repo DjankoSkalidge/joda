@@ -127,6 +127,7 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
 
     assert config["add_to_pool"]["min_size"] == DEFAULT_MIN_SIZE
     assert config["add_to_pool"]["blur_threshold"] == DEFAULT_BLUR_THRESHOLD
+    assert (config["add_to_pool"]["frame_gap"], config["add_to_pool"]["max_frames_per_video"]) == (60, 10)
     assert config["add_to_pool"]["running_low"] == 100
     assert config["add_to_pool"]["types"] == ["images", "videos", "both"]
     assert config["add_to_pool"]["default_types"] == "both"
@@ -201,12 +202,13 @@ def test_add_to_pool_passes_every_option_so_no_value_is_read_as_another(project,
 
     detail = finished(c, commands, post(c, "/api/commands/add-to-pool", {
         "source": str(source), "count": 40, "types": "images", "share_type": "square", "seed": 7,
-        "min_size": 200, "filter_blur": 60, "ignore": ["IMG_*", "--evil"], "ignore_folder": ["screens*"],
+        "min_size": 200, "filter_blur": 60, "frame_gap": 30, "max_frames_per_video": 4,
+        "ignore": ["IMG_*", "--evil"], "ignore_folder": ["screens*"],
     }))
 
     assert args_of(detail) == [
         "add-to-pool", "--count=40", "--types=images", "--share-type=square", "--seed=7", "--min-size=200",
-        "--filter-blur=60.0", "--ignore=IMG_*", "--ignore=--evil", "--ignore-folder=screens*",
+        "--filter-blur=60.0", "--frame-gap=30.0", "--max-frames-per-video=4", "--ignore=IMG_*", "--ignore=--evil", "--ignore-folder=screens*",
         "--", str(source), str(project / "pool"),
     ]
     assert detail["exit_code"] == 0 and detail["ended"]

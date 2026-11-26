@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD
 from jdas.add_to_pool.shares import ShareType
-from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE
+from jdas.add_to_pool.tool import DEFAULT_FRAME_GAP, DEFAULT_MAX_FRAMES_PER_VIDEO, DEFAULT_MIN_SIZE
 from jdas.dashboard.commands import (
     BadRequest,
     Commands,
@@ -256,6 +256,7 @@ def create_app(
                 types=list(MediaTypes), default_types=MediaTypes.BOTH,
                 share_types=list(ShareType), default_share_type=ShareType.EQUAL,
                 min_size=DEFAULT_MIN_SIZE, blur_threshold=DEFAULT_BLUR_THRESHOLD,
+                frame_gap=DEFAULT_FRAME_GAP, max_frames_per_video=DEFAULT_MAX_FRAMES_PER_VIDEO,
                 running_low=POOL_RUNNING_LOW,
             ),
             train=TrainConfig(

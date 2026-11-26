@@ -332,7 +332,7 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
 def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
     from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD
     from jdas.add_to_pool.shares import ShareType
-    from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE
+    from jdas.add_to_pool.tool import DEFAULT_FRAME_GAP, DEFAULT_MAX_FRAMES_PER_VIDEO, DEFAULT_MIN_SIZE
     from jdas.media import MediaTypes
 
     parser = sub.add_parser(
@@ -367,6 +367,16 @@ def _add_add_to_pool(sub: argparse._SubParsersAction) -> None:
         "--filter-blur", type=float, nargs="?", const=DEFAULT_BLUR_THRESHOLD, metavar="N",
         help=f"skip pictures blurrier than N (default when given without N: "
         f"{DEFAULT_BLUR_THRESHOLD:g}; higher is stricter)",
+    )
+    parser.add_argument(
+        "--frame-gap", type=float, default=DEFAULT_FRAME_GAP, metavar="SECONDS",
+        help="frames of one video lie at least this far apart, so a video shorter than about 1.25 times "
+        f"this gives one frame and a longer one more (default: {DEFAULT_FRAME_GAP:g})",
+    )
+    parser.add_argument(
+        "--max-frames-per-video", type=int, default=DEFAULT_MAX_FRAMES_PER_VIDEO, metavar="N",
+        help="frames one video gives at most, counting earlier runs, so a long video cannot fill the Pool "
+        f"with near-duplicates (default: {DEFAULT_MAX_FRAMES_PER_VIDEO})",
     )
     parser.add_argument(
         "--ignore", action="append", default=[], metavar="PATTERN",
@@ -811,6 +821,10 @@ def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
         parser.error("--min-size must be at least 1")
     if args.filter_blur is not None and args.filter_blur < 0:
         parser.error("--filter-blur must be 0 or more")
+    if not args.frame_gap > 0:
+        parser.error("--frame-gap must be more than 0 seconds")
+    if args.max_frames_per_video < 1:
+        parser.error("--max-frames-per-video must be at least 1")
 
     from jdas.project import resolve_pool
 
@@ -824,6 +838,8 @@ def _add_to_pool(args: argparse.Namespace, command_line: str) -> int:
         seed=args.seed,
         min_size=args.min_size,
         filter_blur=args.filter_blur,
+        frame_gap=args.frame_gap,
+        max_frames_per_video=args.max_frames_per_video,
         ignore=frozenset(args.ignore),
         ignore_folders=frozenset(args.ignore_folder),
         command=command_line,

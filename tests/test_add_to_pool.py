@@ -274,13 +274,62 @@ def test_a_video_gives_one_frame_from_its_middle_before_any_second(tmp_path):
 @needs_ffmpeg
 def test_videos_give_spread_out_frames_once_the_pool_runs_dry(tmp_path):
     video(tmp_path / "src" / "clip.mp4", seconds=10)
-    add_to_pool(tmp_path / "src", tmp_path / "out", count=4, seed=5)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=4, seed=5, frame_gap=1.0)
     moments = sorted(pick.seconds for pick in picks(tmp_path / "out"))
     assert len(moments) == 4
     assert all(1.0 <= m <= 9.0 for m in moments)
     assert all(b - a >= 1.0 for a, b in itertools.pairwise(moments))
     with Image.open(tmp_path / "out" / "0001.jpg") as picture:
         assert picture.size == (400, 400)
+
+
+@needs_ffmpeg
+def test_a_video_shorter_than_the_frame_gap_allows_gives_one_frame(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=10)  # its window, 1 s to 9 s, is shorter than 60 s
+    assert add_to_pool(tmp_path / "src", tmp_path / "out", count=4, seed=5).written == 1
+
+
+@needs_ffmpeg
+def test_a_longer_video_gives_frames_the_gap_apart_up_to_what_fits(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=10)  # window 1 s to 9 s: at most 5 frames 2 s apart
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=10, seed=3, frame_gap=2.0)
+    moments = sorted(pick.seconds for pick in picks(tmp_path / "out"))
+    assert 3 <= len(moments) <= 5
+    assert all(b - a >= 2.0 for a, b in itertools.pairwise(moments))
+
+
+@needs_ffmpeg
+def test_the_cap_and_the_gap_count_frames_of_earlier_runs(tmp_path):
+    video(tmp_path / "src" / "clip.mp4", seconds=10)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=2, seed=1, frame_gap=1.0, max_frames_per_video=3)
+    add_to_pool(tmp_path / "src", tmp_path / "out", count=5, seed=2, frame_gap=1.0, max_frames_per_video=3)
+    moments = sorted(pick.seconds for pick in picks(tmp_path / "out"))
+    assert len(moments) == 3
+    assert all(b - a >= 1.0 for a, b in itertools.pairwise(moments))
+
+
+@pytest.mark.parametrize(("taken", "gap", "expected"), [
+    ([], 60, [(10.0, 90.0)]),
+    ([50.0], 60, []),  # one frame fills a window shorter than twice the gap
+    ([30.0], 10, [(10.0, 20.0), (40.0, 90.0)]),
+    ([30.0, 50.0], 10, [(10.0, 20.0), (40.0, 40.0), (60.0, 90.0)]),  # 40 is exactly 10 from both
+    ([5.0, 95.0], 10, [(15.0, 85.0)]),  # moments outside the window still keep frames away
+])
+def test_free_stretches_are_the_window_less_the_gap_around_each_frame(taken, gap, expected):
+    assert tool.free_stretches(10.0, 90.0, taken, gap) == expected
+
+
+def test_a_free_moment_is_drawn_from_what_is_left_and_none_when_full_or_capped(tmp_path):
+    picker = tool._Picker(rng=random.Random(0), pool=tmp_path, min_size=1, filter_blur=None, earlier=[],
+                          frame_gap=10.0, max_frames=3)
+    info = tool.VideoInfo(duration=100.0, width=400, height=400, frames=1000)
+    clip = tool.Path("clip.mp4")
+    picker._moments[clip] = [30.0, 50.0]
+    for _ in range(50):
+        moment = picker._free_moment(clip, info)
+        assert moment == 40.0 or 10.0 <= moment <= 20.0 or 60.0 <= moment <= 90.0
+    picker._moments[clip].append(70.0)
+    assert picker._free_moment(clip, info) is None  # capped at 3
 
 
 @needs_ffmpeg
@@ -399,7 +448,17 @@ def test_cli_filter_blur_alone_means_50_and_the_command_is_recorded(tmp_path):
     assert code == 0
     text = (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
     assert "--share-type square" in text and "--filter-blur 50" in text
+    assert "--frame-gap 60 --max-frames-per-video 10" in text
     assert "# command: jdas add-to-pool " in text
+
+
+@pytest.mark.parametrize("option", [["--frame-gap", "0"], ["--frame-gap", "-5"], ["--max-frames-per-video", "0"]])
+def test_cli_refuses_a_frame_gap_or_cap_it_cannot_pick_with(tmp_path, capsys, option):
+    images(tmp_path / "src", 2)
+    make_pool(tmp_path / "pool")
+    with pytest.raises(SystemExit):
+        cli.main(["add-to-pool", str(tmp_path / "src"), str(tmp_path / "pool"), "--count", "1", *option])
+    assert option[0] in capsys.readouterr().err
 
 
 def test_cli_reports_source_without_media(tmp_path, capsys):

@@ -248,6 +248,8 @@ def add_to_pool_args(project: Path, request: AddToPoolRequest) -> list[str]:
         *_opt("seed", request.seed),
         *_opt("min-size", request.min_size),
         *_opt("filter-blur", request.filter_blur),
+        *_opt("frame-gap", request.frame_gap),
+        *_opt("max-frames-per-video", request.max_frames_per_video),
     ]
     args += [f"--ignore={pattern}" for pattern in request.ignore]
     args += [f"--ignore-folder={pattern}" for pattern in request.ignore_folder]

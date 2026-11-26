@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import math
 import random
 import secrets
 from dataclasses import dataclass, field
@@ -42,9 +43,9 @@ log = logging.getLogger(__name__)
 DEFAULT_MIN_SIZE = 320  # pixels on the shorter side; half of YOLO's 640 training size
 MIN_VIDEO_FRAMES = 5
 VIDEO_WINDOW = (0.10, 0.90)  # frames are taken between these shares of a video's length
-MIN_FRAME_GAP = 0.10  # frames of one video lie at least this share of its length apart
+DEFAULT_FRAME_GAP = 60.0  # seconds at least between two frames of one video (ADR 0030)
+DEFAULT_MAX_FRAMES_PER_VIDEO = 10  # frames one video gives at most, over every run (ADR 0030)
 FRAME_TRIES = 3  # moments tried in a video before it is given up
-_MOMENT_DRAWS = 50  # random moments drawn when looking for one far enough from the others
 JPEG_QUALITY = 95
 
 
@@ -70,6 +71,8 @@ def add_to_pool(
     seed: int | None = None,
     min_size: int = DEFAULT_MIN_SIZE,
     filter_blur: float | None = None,
+    frame_gap: float = DEFAULT_FRAME_GAP,
+    max_frames_per_video: int = DEFAULT_MAX_FRAMES_PER_VIDEO,
     ignore: frozenset[str] = frozenset(),
     ignore_folders: frozenset[str] = frozenset(),
     command: str = "",
@@ -80,6 +83,9 @@ def add_to_pool(
     `source` is a folder of Source Media, or one photo or video. The Pool must
     exist: it is started with `jdas init` (ADR 0010). Numbering continues after
     the highest numbered image already there, and no source is picked twice.
+
+    Frames of one video lie at least `frame_gap` seconds apart, and one video gives
+    at most `max_frames_per_video` frames, counting those of earlier runs (ADR 0030).
 
     `recorded_source` is written in the Manifest and the Project log in place of
     a single-file `source`'s path, for a file that will not stay where it is,
@@ -111,12 +117,15 @@ def add_to_pool(
             pool=pool,
             min_size=min_size,
             filter_blur=filter_blur,
+            frame_gap=frame_gap,
+            max_frames=max_frames_per_video,
             earlier=earlier_picks(pool),
             recorded_source=recorded_source,
         )
         options = [f"--count {count}", f"--types {types.value}", f"--share-type {share_type.value}",
                    f"--min-size {min_size}",
                    f"--filter-blur {filter_blur:g}" if filter_blur is not None else "--filter-blur off",
+                   f"--frame-gap {frame_gap:g}", f"--max-frames-per-video {max_frames_per_video}",
                    *(f"--ignore {name}" for name in sorted(ignore)),
                    *(f"--ignore-folder {pattern}" for pattern in sorted(ignore_folders))]
         picker.manifest = ManifestWriter(pool, {
@@ -225,6 +234,8 @@ class _Picker:
     min_size: int
     filter_blur: float | None
     earlier: list[Pick]
+    frame_gap: float = DEFAULT_FRAME_GAP
+    max_frames: int = DEFAULT_MAX_FRAMES_PER_VIDEO
     recorded_source: str | None = None  # written in place of the source's path
     manifest: ManifestWriter | None = None
     written: int = 0
@@ -346,17 +357,27 @@ class _Picker:
         return self._videos[video]
 
     def _free_moment(self, video: Path, info: VideoInfo) -> float | None:
-        """A random moment in the middle of the video, far enough from frames already taken."""
+        """A random moment in the middle of the video, `frame_gap` from frames already taken; None when full."""
         taken = self._moments.get(video, [])
+        if len(taken) >= self.max_frames:
+            return None
         if not info.duration:  # length unknown: only the first frame
             return None if taken else 0.0
         start, end = (share * info.duration for share in VIDEO_WINDOW)
-        gap = MIN_FRAME_GAP * info.duration
-        for _ in range(_MOMENT_DRAWS):
-            moment = round(self.rng.uniform(start, end), 3)
-            if all(abs(moment - other) >= gap for other in taken):
-                return moment
-        return None
+        free = free_stretches(start, end, taken, self.frame_gap)
+        if not free:
+            return None
+        total = sum(high - low for low, high in free)
+        if total <= 0:  # only single moments are left
+            low, _ = self.rng.choice(free)
+            return low
+        at = self.rng.uniform(0, total)
+        for low, high in free:
+            if at <= high - low:
+                return _inside(low + at, low, high)
+            at -= high - low
+        low, high = free[-1]
+        return _inside(high, low, high)
 
     def _rejection(self, picture: Image.Image) -> str | None:
         reason = checks.blank_reason(picture)
@@ -376,6 +397,37 @@ class _Picker:
         log.debug("%s <- %s", name, pick)
         self._number += 1
         self.written += 1
+
+
+def free_stretches(start: float, end: float, taken: list[float], gap: float) -> list[tuple[float, float]]:
+    """The stretches of [start, end] at least `gap` from every moment in `taken`, in order.
+
+    A stretch can be a single moment (low == high) when two taken moments are exactly 2 x gap apart.
+    """
+    stretches = [(start, end)]
+    for moment in sorted(taken):
+        low_cut, high_cut = moment - gap, moment + gap
+        kept = []
+        for low, high in stretches:
+            if high <= low_cut or low >= high_cut:  # touching the cut is allowed: exactly gap apart
+                kept.append((low, high))
+                continue
+            if low <= low_cut:
+                kept.append((low, low_cut))
+            if high >= high_cut:
+                kept.append((high_cut, high))
+        stretches = kept
+    return stretches
+
+
+def _inside(moment: float, low: float, high: float) -> float:
+    """`moment` to the millisecond, as the Manifest keeps it, without leaving [low, high]."""
+    rounded = round(moment, 3)
+    if rounded < low:
+        rounded = math.ceil(low * 1000) / 1000
+    if rounded > high:
+        rounded = math.floor(high * 1000) / 1000
+    return rounded if low <= rounded <= high else moment
 
 
 def _flatten(image: Image.Image) -> Image.Image:
