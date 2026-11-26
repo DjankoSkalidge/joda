@@ -557,6 +557,13 @@ button.ghost:hover { color: var(--fg); }
 .advanced { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem; }
 .advanced summary { cursor: pointer; color: var(--muted); }
 .advanced[open] { display: grid; gap: 0.9rem; }
+/* Each row under its own line, and more room between rows than between a name and its input,
+   so a name reads as belonging to the input under it, not to the one above */
+.advanced[open] > .field-row, .advanced[open] > div.field {
+  border-top: 1px solid var(--line); padding-top: 0.9rem; margin-top: 0.9rem;
+}
+.advanced[open] > h4 + .field-row { border-top: none; padding-top: 0; margin-top: 0.4rem; }
+.advanced[open] > div.field + .hint { margin-top: 0.4rem; }
 
 /* --- comparing runs ------------------------------------------------------------------- */
 
@@ -642,6 +649,7 @@ button.ghost:hover { color: var(--fg); }
   .bottom-grid { grid-template-columns: 1fr; }
   .bottom-grid .panel + .panel { border-left: none; border-top: 1px solid var(--line); }
   .field-row { grid-template-columns: 1fr; }
+  .advanced .field-row > .field + .field { border-top: 1px dashed var(--line); padding-top: 0.9rem; margin-top: 0.9rem; }
   .run-bar { grid-template-columns: 1.2rem 1fr auto auto; }
   .run-note { display: none; }
 }
