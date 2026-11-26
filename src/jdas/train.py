@@ -105,12 +105,12 @@ class Trainer(Protocol):
         """Train with `settings` (a family's settings); returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
         ...
 
-    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
+    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, family: Family,
                  imgsz: int, attach: Attach = Attach()) -> dict:
         """Test `weights` on `split` at `imgsz`, the size it trained at."""
         ...
 
-    def export(self, weights: Path, rtdetr: bool, imgsz: int, attach: Attach = Attach()) -> dict:
+    def export(self, weights: Path, family: Family, imgsz: int, attach: Attach = Attach()) -> dict:
         """Export `weights` to ONNX with an input of `imgsz` × `imgsz`."""
         ...
 
@@ -439,7 +439,7 @@ def _train_test_export(
         try:
             evaluation = _evaluation(
                 split,
-                trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family.rtdetr,
+                trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family,
                                  settings["imgsz"], attach=attach),
                 training_set,
             )
@@ -458,7 +458,7 @@ def _train_test_export(
         answer = True if yes else ask(f"Export {best.name} to ONNX? [Y/n] ")
         if answer:
             try:
-                onnx = Path(trainer.export(best, family.rtdetr, settings["imgsz"], attach=attach)["onnx"])
+                onnx = Path(trainer.export(best, family, settings["imgsz"], attach=attach)["onnx"])
             except KeyboardInterrupt:  # Ctrl+C or SIGTERM while exporting
                 return _stopped_during("export", run_dir, record, evaluation, say)
             record["onnx"] = str(onnx)

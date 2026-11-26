@@ -14,6 +14,10 @@ from pathlib import Path
 
 from jdas.errors import JdasError
 from jdas.train import Attach, nvidia_gpu, run_process, weights_cache
+from jdas.training_run import Family
+
+# The Ultralytics class that loads each family's weights: RT-DETR has its own.
+MODEL_CLASSES = {"yolo": "YOLO", "rt-detr": "RTDETR"}
 
 # One cached environment for every step. The export needs onnx and onnxslim, and
 # checks its result with onnxruntime (which it would otherwise install itself, slowly).
@@ -36,13 +40,12 @@ import json, sys
 from pathlib import Path
 args = json.loads(sys.argv[1])
 import ultralytics
-from ultralytics import RTDETR, YOLO
 if args["action"] == "download":
     from ultralytics.utils.downloads import attempt_download_asset
     result = {"version": ultralytics.__version__,
               "path": str(Path(attempt_download_asset(args["name"])).resolve())}
 elif args["action"] == "evaluate":
-    model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
+    model = getattr(ultralytics, args["model_class"])(args["weights"])
     r = model.val(data=args["data"], split=args["split"], imgsz=args["imgsz"], device=args["device"],
                   project=args["project"], name=args["name"], exist_ok=True)
     nt, ni = r.nt_per_class, r.nt_per_image
@@ -76,12 +79,20 @@ elif args["action"] == "evaluate":
                      None if nt is None else int(nt.sum()), None if f1 is None or not len(f1) else f1.mean())
     result = {"version": ultralytics.__version__, "overall": overall, "labels": labels, "confidence": confidence}
 else:
-    model = (RTDETR if args["rtdetr"] else YOLO)(args["weights"])
+    model = getattr(ultralytics, args["model_class"])(args["weights"])
     result = {"version": ultralytics.__version__,
               "onnx": str(model.export(format="onnx", imgsz=args["imgsz"]))}
 with open(args["out"], "w") as f:
     json.dump(result, f)
 '''
+
+
+def model_class(family: Family) -> str:
+    """The Ultralytics class that loads `family`'s weights, by name."""
+    try:
+        return MODEL_CLASSES[family.name]
+    except KeyError:
+        raise JdasError(f"Ultralytics does not train the {family.title} family") from None
 
 
 class Ultralytics:
@@ -104,17 +115,17 @@ class Ultralytics:
         workdir.mkdir(parents=True, exist_ok=True)
         return run_process(train_command(model, data, run_dir, device, settings), cwd=workdir, attach=attach)
 
-    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, rtdetr: bool,
+    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, family: Family,
                  imgsz: int, attach: Attach = Attach()) -> dict:
         return self._snippet({
             "action": "evaluate", "weights": str(weights), "data": str(data), "split": split,
             "imgsz": imgsz, "device": device, "project": str(run_dir), "name": split,
-            "rtdetr": rtdetr,
+            "model_class": model_class(family),
         }, cwd=run_dir, attach=attach)
 
-    def export(self, weights: Path, rtdetr: bool, imgsz: int, attach: Attach = Attach()) -> dict:
+    def export(self, weights: Path, family: Family, imgsz: int, attach: Attach = Attach()) -> dict:
         return self._snippet(
-            {"action": "export", "weights": str(weights), "imgsz": imgsz, "rtdetr": rtdetr},
+            {"action": "export", "weights": str(weights), "imgsz": imgsz, "model_class": model_class(family)},
             cwd=weights.parent, attach=attach,
         )
 

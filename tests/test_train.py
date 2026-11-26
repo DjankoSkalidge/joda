@@ -9,9 +9,10 @@ from jdas.cli import _build_parser, main
 from jdas.errors import JdasError
 from jdas.pool import Pool, TestReserve
 from jdas.train import StopWithoutTesting, pretrained_weights, sha256_of, weights_cache
-from jdas.trainers.ultralytics import train_command
+from jdas.trainers.ultralytics import Ultralytics, train_command
 from jdas.training_run import (
     FAMILIES,
+    Family,
     OPTIONS,
     SETTINGS,
     best_confidence,
@@ -63,10 +64,10 @@ class FakeTrainer:
             raise StopWithoutTesting
         return self.exit_code
 
-    def evaluate(self, weights, data, split, run_dir, device, rtdetr, imgsz, attach):
+    def evaluate(self, weights, data, split, run_dir, device, family, imgsz, attach):
         self.attached.append(attach)
         self.sizes.append(("evaluate", imgsz))
-        self.calls.append(("evaluate", weights.name, split, device, rtdetr))
+        self.calls.append(("evaluate", weights.name, split, device, family.name))
         return {
             "version": "8.4.215",
             "overall": {"label": "all", "images": None, "instances": 3, **SCORES, "f1": 0.75},
@@ -74,10 +75,10 @@ class FakeTrainer:
             "confidence": self.confidence,
         }
 
-    def export(self, weights, rtdetr, imgsz, attach):
+    def export(self, weights, family, imgsz, attach):
         self.attached.append(attach)
         self.sizes.append(("export", imgsz))
-        self.calls.append(("export", weights.name, rtdetr))
+        self.calls.append(("export", weights.name, family.name))
         onnx = weights.with_suffix(".onnx")
         onnx.write_bytes(b"onnx")
         return {"version": "8.4.215", "onnx": str(onnx)}
@@ -112,8 +113,8 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys, we
     assert questions == []
     run_dir = tmp_path / "runs" / "001-yolo26m"
     assert trainer.calls[0] == ("train", str(weights_cache / "yolo26m.pt"), folder / "data.yaml", run_dir, "0")
-    assert trainer.calls[1] == ("evaluate", "best.pt", "test", "0", False)
-    assert trainer.calls[2] == ("export", "best.pt", False)
+    assert trainer.calls[1] == ("evaluate", "best.pt", "test", "0", "yolo")
+    assert trainer.calls[2] == ("export", "best.pt", "yolo")
     err = capsys.readouterr().err
     assert "best.pt on the test Split:" in err
     assert "dog" in err and "0.850" in err
@@ -194,7 +195,7 @@ def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path, weights_cache):
 
     assert trainer.calls[0][1] == str(weights_cache / "rtdetr-l.pt")
     assert trainer.calls[0][3].name == "001-rtdetr-l"
-    assert trainer.calls[1][4] is True and trainer.calls[2][2] is True
+    assert trainer.calls[1][4] == "rt-detr" and trainer.calls[2][2] == "rt-detr"
 
 
 def test_the_test_records_f1_and_the_confidence_threshold_where_it_is_best(tmp_path, capsys):
@@ -457,6 +458,25 @@ def test_model_names_get_pt_and_files_become_absolute(tmp_path):
     assert resolve_model(str(weights)) == str(weights)
     with pytest.raises(JdasError, match="no model file"):
         resolve_model(str(tmp_path / "missing.pt"))
+
+
+def test_ultralytics_loads_each_familys_weights_with_its_own_class(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(Ultralytics, "_snippet", lambda self, args, cwd, attach: asked.append(args) or {})
+    trainer = Ultralytics()
+
+    for family in FAMILIES.values():
+        trainer.evaluate(tmp_path / "best.pt", tmp_path / "data.yaml", "test", tmp_path, "0", family, 640)
+        trainer.export(tmp_path / "best.pt", family, 640)
+
+    assert [a["model_class"] for a in asked] == ["YOLO", "YOLO", "RTDETR", "RTDETR"]
+
+
+def test_ultralytics_refuses_a_family_it_does_not_train(tmp_path):
+    other = Family("rf-detr", "RF-DETR", "rf-detr-base")
+
+    with pytest.raises(JdasError, match="Ultralytics does not train the RF-DETR family"):
+        Ultralytics().export(tmp_path / "best.pt", other, 640)
 
 
 def test_the_train_command_runs_ultralytics_through_uvx_with_the_settings(tmp_path):

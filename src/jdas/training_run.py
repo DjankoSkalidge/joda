@@ -149,12 +149,14 @@ def imgsz_of(record: dict | None) -> int:
 
 @dataclass(frozen=True)
 class Family:
-    """A model family `jdas train` knows: its command name, default model and trainer."""
+    """A model family `jdas train` knows: its command name, default model and settings.
+
+    Which training tool trains it, and how, is that Trainer's business (`jdas.trainers`).
+    """
 
     name: str
     title: str
     default_model: str
-    rtdetr: bool  # Ultralytics loads RT-DETR weights with its own class
     own_settings: tuple[tuple[str, object], ...] = ()  # on top of SETTINGS, and before them in a clash
     models: tuple[str, ...] = ()  # the pretrained models to offer, smallest first; any other name or .pt works too
 
@@ -167,12 +169,12 @@ class Family:
 FAMILIES = {
     # Newest version first, each smallest first: the versions Ultralytics has pretrained detection
     # weights for that are still worth training (v10, v9 and v5u are superseded by 26 and 11).
-    "yolo": Family("yolo", "YOLO", "yolo26m", rtdetr=False, models=tuple(
+    "yolo": Family("yolo", "YOLO", "yolo26m", models=tuple(
         f"yolo{version}{size}" for version in ("26", "12", "11", "v8") for size in "nsmlx")),
     # A transformer: Ultralytics' optimizer=auto picks AdamW at about 20x the learning rate the
     # RT-DETR paper trains with, and training can blow up to NaN part-way through (ADR 0021).
     # Naming the optimizer loses what auto also sets: warmup_bias_lr=0, or the biases warm up at 0.1.
-    "rt-detr": Family("rt-detr", "RT-DETR", "rtdetr-l", rtdetr=True,
+    "rt-detr": Family("rt-detr", "RT-DETR", "rtdetr-l",
                       own_settings=(("optimizer", "AdamW"), ("lr0", 0.0001), ("warmup_bias_lr", 0.0)),
                       models=("rtdetr-l", "rtdetr-x")),  # the two Ultralytics has pretrained weights for
 }
