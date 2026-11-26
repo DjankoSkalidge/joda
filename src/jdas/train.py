@@ -95,6 +95,10 @@ OPTIONS = (
     Option("lrf", "Final learning rate (lrf)", "float",
            "the learning rate at the last epoch, as a share of lr0", metavar="F", low=0, above=True, high=1,
            default=0.01),
+    Option("warmup_epochs", "Warmup epochs", "float",
+           "the epochs over which the learning rate climbs from near 0 to lr0 at the start, a fraction too; "
+           "longer steadies a run that blows up early. 0 for none; above 0, at least 100 batches",
+           metavar="E", low=0, high=50, default=3.0),
     Option("weight_decay", "Weight decay", "float",
            "how hard large weights are pulled back towards 0; more fights overfitting on a small Pool",
            metavar="W", low=0, high=0.1, default=0.0005),

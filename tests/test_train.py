@@ -275,6 +275,7 @@ def test_without_options_a_run_is_tested_and_exported_at_the_default_size(tmp_pa
     ["--imgsz", "650"], ["--imgsz", "0"], ["--batch", "1.5"], ["--batch", "0"], ["--epochs", "0"],
     ["--patience", "2.5"], ["--epochs", "many"], ["--lr0", "0"], ["--lr0", "2"], ["--lrf", "0"],
     ["--weight-decay", "-0.1"], ["--weight-decay", "0.5"], ["--optimizer", "adamw"],
+    ["--warmup-epochs", "-1"], ["--warmup-epochs", "51"],
 ])
 def test_a_training_setting_it_cannot_train_with_is_refused_before_anything_starts(tmp_path, capsys, option):
     folder = training_set(tmp_path / "set")
@@ -289,6 +290,7 @@ def test_a_training_setting_it_cannot_train_with_is_refused_before_anything_star
 @pytest.mark.parametrize(("key", "value", "expected"), [
     ("batch", 0.7, 0.7), ("batch", 16.0, 16), ("imgsz", 1280, 1280), ("epochs", 3.0, 3), ("patience", 1, 1),
     ("lr0", 1, 1.0), ("lrf", 0.1, 0.1), ("weight_decay", 0, 0.0), ("optimizer", "AdamW", "AdamW"),
+    ("warmup_epochs", 5, 5.0), ("warmup_epochs", 0.5, 0.5), ("warmup_epochs", 0, 0.0),
 ])
 def test_check_option_gives_the_value_as_ultralytics_takes_it(key, value, expected):
     checked = check_option(key, value)
@@ -308,9 +310,9 @@ def test_a_run_can_change_the_optimizer_and_its_learning_rates(tmp_path):
     folder = training_set(tmp_path / "set")
 
     _, trainer, _ = run(["yolo", str(folder), "--optimizer", "SGD", "--lr0", "0.005", "--lrf", "0.05",
-                         "--weight-decay", "0.001", "-y"])
+                         "--weight-decay", "0.001", "--warmup-epochs", "5", "-y"])
 
-    changed = {"optimizer": "SGD", "lr0": 0.005, "lrf": 0.05, "weight_decay": 0.001}
+    changed = {"optimizer": "SGD", "lr0": 0.005, "lrf": 0.05, "weight_decay": 0.001, "warmup_epochs": 5.0}
     assert trainer.settings == {**SETTINGS, **changed}
 
 

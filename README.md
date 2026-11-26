@@ -244,6 +244,7 @@ jdas train yolo ~/projects/cats --optimizer AdamW --lr0 0.001 --lrf 0.05 --weigh
 | `--optimizer` | `auto` (RT-DETR: `AdamW`) | `auto`, `SGD`, `AdamW` or `Adam`. `auto` picks one and its learning rate itself, from the Pool's size |
 | `--lr0 LR` | picked by `auto` (RT-DETR: 0.0001) | The starting learning rate. Refused with `--optimizer auto`, which would ignore it |
 | `--lrf F` | 0.01 | The last epoch's learning rate, as a share of `lr0` |
+| `--warmup-epochs E` | 3 | Epochs the learning rate climbs from near 0 to `lr0` over; a fraction too, 0 for none |
 | `--weight-decay W` | 0.0005 | 0 to 0.1; more fights overfitting on a small Pool |
 
 Naming `AdamW` or `Adam` also sets `warmup_bias_lr=0.0`, as `auto` does. The run's
