@@ -43,10 +43,9 @@ from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
-from jdas.reserve_test import testing, tests_of
 from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
-from jdas.train import LOCK_FILENAME, RunState, read_record, run_state
+from jdas.training_run import LOCK_FILENAME, RunState, read_record, run_state, testing, tests_of
 
 RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch
 

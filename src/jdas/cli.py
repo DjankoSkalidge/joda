@@ -159,7 +159,7 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
-    from jdas.train import FAMILIES
+    from jdas.training_run import FAMILIES
 
     train = sub.add_parser(
         "train",
@@ -234,8 +234,8 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
 
 
 def _add_train_options(parser: argparse.ArgumentParser, settings: dict) -> None:
-    """--epochs, --lr0 and the rest: the settings one run may change, one flag per train.OPTIONS (ADR 0024, 0026)."""
-    from jdas.train import OPTIONS, option_default
+    """--epochs, --lr0 and the rest: the settings one run may change, one flag per training_run.OPTIONS (ADR 0024, 0026)."""
+    from jdas.training_run import OPTIONS, option_default
 
     group = parser.add_argument_group("training settings", "change one of the settings above for this run only")
     for option in OPTIONS:
@@ -249,7 +249,7 @@ def _add_train_options(parser: argparse.ArgumentParser, settings: dict) -> None:
 
 def _option(key: str, kind: str) -> Callable[[str], int | float | str]:
     """An argparse type for one of the training settings, checked as `jdas train` will use it."""
-    from jdas.train import check_option
+    from jdas.training_run import check_option
 
     def parse(text: str) -> int | float | str:
         value: int | float | str = text
@@ -591,7 +591,7 @@ def _inspect(
 
 def starting_threshold(model: Path) -> float:
     """Where the window starts: the run's best-F1 threshold, within the slider's range, or the default."""
-    from jdas.train import best_confidence
+    from jdas.training_run import best_confidence
 
     best = best_confidence(model)
     if best is None:
@@ -676,7 +676,8 @@ def _train(
     ask: Callable[[str], bool | None] | None,
 ) -> int:
     from jdas.project import resolve_pool
-    from jdas.train import FAMILIES, OPTIONS, Ultralytics, ask_in_terminal, run_training
+    from jdas.train import Ultralytics, ask_in_terminal, run_training
+    from jdas.training_run import FAMILIES, OPTIONS
 
     args.folder = resolve_pool(args.folder)
     outcome = run_training(

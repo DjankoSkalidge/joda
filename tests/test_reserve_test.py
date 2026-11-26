@@ -10,7 +10,7 @@ from jdas.lock import hold
 from jdas.pool import Pool
 from jdas.project import PROJECT_FILENAME
 from jdas.structure import current_test_fingerprint
-from jdas.train import LOCK_FILENAME, TEST_LOCK_FILENAME
+from jdas.training_run import LOCK_FILENAME, TEST_LOCK_FILENAME
 
 
 def a_project_with_a_run(tmp_path, *options):
@@ -76,7 +76,7 @@ def test_the_test_set_is_kept_in_the_run_with_its_labels_in_the_runs_class_order
 
 
 def test_inspect_starts_at_the_threshold_of_the_newest_test(tmp_path):
-    from jdas.train import best_confidence
+    from jdas.training_run import best_confidence
 
     project = a_project_with_a_run(tmp_path)
     change_a_reserved_box(project)

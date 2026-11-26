@@ -405,7 +405,7 @@ class FamilyConfig(BaseModel):
 
 
 class OptionConfig(BaseModel):
-    """A training setting one run may change (train.OPTIONS), for a field of the Train dialog."""
+    """A training setting one run may change (training_run.OPTIONS), for a field of the Train dialog."""
 
     key: str
     label: str

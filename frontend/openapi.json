@@ -1099,7 +1099,7 @@
         "type": "object"
       },
       "OptionConfig": {
-        "description": "A training setting one run may change (train.OPTIONS), for a field of the Train dialog.",
+        "description": "A training setting one run may change (training_run.OPTIONS), for a field of the Train dialog.",
         "properties": {
           "above": {
             "title": "Above",

@@ -8,20 +8,16 @@ from jdas.box import Box
 from jdas.cli import _build_parser, main
 from jdas.errors import JdasError
 from jdas.pool import Pool, TestReserve
-from jdas.train import (
+from jdas.train import StopWithoutTesting, pretrained_weights, sha256_of, train_command, weights_cache
+from jdas.training_run import (
     FAMILIES,
     OPTIONS,
     SETTINGS,
-    StopWithoutTesting,
     best_confidence,
     check_option,
     imgsz_of,
-    pretrained_weights,
     resolve_model,
     run_settings,
-    sha256_of,
-    train_command,
-    weights_cache,
 )
 
 SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
@@ -847,7 +843,7 @@ def test_sigterm_between_test_and_export_keeps_the_scores_and_skips_the_export(t
 
 def test_run_state_reads_every_ending_from_the_folder(tmp_path):
     from jdas.lock import hold
-    from jdas.train import RunState, run_state
+    from jdas.training_run import RunState, run_state
 
     def folder(name, record=None, lock=None):
         run_dir = tmp_path / name
@@ -900,7 +896,7 @@ def test_the_record_is_written_before_training_and_ended_after(tmp_path):
     (FakeTrainer(interrupt="before"), "training was stopped before the first epoch finished"),
 ], ids=["failed", "stopped-before-an-epoch"])
 def test_a_failed_run_records_why_and_when(tmp_path, trainer, message):
-    from jdas.train import RunState, run_state
+    from jdas.training_run import RunState, run_state
 
     folder = training_set(tmp_path / "set")
 

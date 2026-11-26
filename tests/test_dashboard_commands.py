@@ -28,7 +28,7 @@ from jdas.lock import hold, hold_pool  # noqa: E402
 from jdas.pool import DEFAULT_RESERVE_FRACTION  # noqa: E402
 from jdas.project import init_project  # noqa: E402
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL  # noqa: E402
-from jdas.train import FAMILIES, SETTINGS  # noqa: E402
+from jdas.training_run import FAMILIES, SETTINGS  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359

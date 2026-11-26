@@ -87,7 +87,7 @@ from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, Pool
 from jdas.project import POOL_DIR
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
-from jdas.train import FAMILIES, OPTIONS, SETTINGS
+from jdas.training_run import FAMILIES, OPTIONS, SETTINGS
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 log = logging.getLogger(__name__)

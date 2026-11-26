@@ -36,7 +36,7 @@ from jdas.errors import JdasError
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.project import POOL_DIR, RUNS_DIR
-from jdas.train import (
+from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
     OPTIONS,

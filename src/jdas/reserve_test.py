@@ -10,7 +10,7 @@ the run's own test, in `metrics`, is never changed.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -20,19 +20,15 @@ from jdas.lock import Holder, LockHeld, hold, holder_of
 from jdas.pool import Pool
 from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.structure import Plan, test_fingerprint, test_split, write_yolo
-from jdas.train import (
+from jdas.train import Attach, Evaluation, Trainer, _evaluation, _write_record, format_evaluation
+from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
     TEST_LOCK_FILENAME,
-    Attach,
-    Evaluation,
-    Trainer,
-    _evaluation,
-    _write_record,
-    format_evaluation,
     imgsz_of,
     read_record,
     running_in,
+    tests_of,
 )
 from jdas.yolo_folder import DATA_YAML, check_yolo_folder
 
@@ -170,19 +166,6 @@ def _write_test_set(plan: Plan, output: Path):
     data = output / DATA_YAML
     data.write_text("train: images/test\nval: images/test\n" + data.read_text())
     return check_yolo_folder(output)
-
-
-def tests_of(record: dict) -> Iterator[dict]:
-    """The tests `jdas test` added to a run's record, oldest first; anything malformed is left out."""
-    tests = record.get("tests")
-    for test in tests if isinstance(tests, list) else []:
-        if isinstance(test, dict):
-            yield test
-
-
-def testing(run_dir: Path) -> Holder | None:
-    """Who is testing the run now, if anyone."""
-    return holder_of(run_dir / TEST_LOCK_FILENAME)
 
 
 def _busy(holder: Holder) -> JdasError:
