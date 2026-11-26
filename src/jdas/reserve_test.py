@@ -20,10 +20,13 @@ from jdas.lock import Holder, LockHeld, hold, holder_of
 from jdas.pool import Pool
 from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.structure import Plan, test_fingerprint, test_split, write_yolo
-from jdas.train import Attach, Evaluation, Trainer, _evaluation, _write_record, format_evaluation
+from jdas.scoring import SCORER
+from jdas.train import Attach, Evaluation, Trainer, _write_record, evaluate, format_evaluation
 from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
+    Family,
+    best_weights,
     TEST_LOCK_FILENAME,
     imgsz_of,
     read_record,
@@ -32,7 +35,7 @@ from jdas.training_run import (
 )
 from jdas.yolo_folder import DATA_YAML, check_yolo_folder
 
-TESTS_DIR = "tests"  # in a run's folder: one folder per test, with its Training set and Ultralytics' output
+TESTS_DIR = "tests"  # in a run's folder: one folder per test, with its Training set and its training tool's output
 
 
 @dataclass
@@ -46,11 +49,14 @@ def test_runs(
     project: Path,
     names: list[str],
     all_runs: bool,
-    trainer: Trainer,
+    trainers: Callable[[Family], Trainer],
     command_line: str,
     say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
 ) -> list[Tested]:
-    """Test each run in `names` (or every run, with `all_runs`) on the Project's current Test reserve."""
+    """Test each run in `names` (or every run, with `all_runs`) on the Project's current Test reserve.
+
+    Each run is tested by the Trainer of its family, `trainers(family)` (ADR 0031).
+    """
     if not (project / PROJECT_FILENAME).is_file():
         raise JdasError(f"{project} is not a Project (it has no {PROJECT_FILENAME})")
     runs = project / RUNS_DIR
@@ -61,15 +67,20 @@ def test_runs(
     if busy := running_in(runs):
         raise _busy(busy)
     chosen = _chosen(runs, names, all_runs)
-    device = "0" if trainer.has_gpu() else "cpu"
-    if device == "cpu":
-        say("jdas: warning: no NVIDIA GPU found; testing on the CPU, which is slower")
+    devices: list[str] = []  # found by the first run's Trainer, and warned about once
+
+    def device_of(trainer: Trainer) -> str:
+        if not devices:
+            devices.append("0" if trainer.has_gpu() else "cpu")
+            if devices[0] == "cpu":
+                say("jdas: warning: no NVIDIA GPU found; testing on the CPU, which is slower")
+        return devices[0]
 
     results = []
     for run_dir in chosen:
         if busy := running_in(runs):  # a train started meanwhile
             raise _busy(busy)
-        results.append(_test_one(run_dir, pool, trainer, device, command_line, say))
+        results.append(_test_one(run_dir, pool, trainers, device_of, command_line, say))
     return results
 
 
@@ -78,9 +89,9 @@ def _chosen(runs: Path, names: list[str], all_runs: bool) -> list[Path]:
         if names:
             raise JdasError("name runs, or pass --all, not both")
         chosen = [r for r in sorted(runs.iterdir()) if r.is_dir() and not r.name.startswith(".")] if runs.is_dir() else []
-        chosen = [r for r in chosen if (r / "weights" / "best.pt").is_file()]
+        chosen = [r for r in chosen if _best(r).is_file()]
         if not chosen:
-            raise JdasError(f"no Training run in {runs} has a best.pt to test")
+            raise JdasError(f"no Training run in {runs} has best weights to test")
         return chosen
     if not names:
         raise JdasError("name the runs to test, or pass --all")
@@ -88,14 +99,19 @@ def _chosen(runs: Path, names: list[str], all_runs: bool) -> list[Path]:
     for name in dict.fromkeys(names):
         if "/" in name or name in ("", ".", "..") or not (runs / name).is_dir():
             raise JdasError(f"no Training run {name!r} in {runs}")
-        if not (runs / name / "weights" / "best.pt").is_file():
-            raise JdasError(f"Training run {name} has no weights/best.pt to test")
+        if not (best := _best(runs / name)).is_file():
+            raise JdasError(f"Training run {name} has no weights/{best.name} to test")
         chosen.append(runs / name)
     return chosen
 
 
-def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_line: str,
-              say: Callable[[str], None]) -> Tested:
+def _best(run_dir: Path) -> Path:
+    """The run's best weights, by the family its record names (ADR 0031)."""
+    return best_weights(run_dir, (read_record(run_dir) or {}).get("family"))
+
+
+def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], device_of: Callable[[Trainer], str],
+              command_line: str, say: Callable[[str], None]) -> Tested:
     name = run_dir.name
     record = read_record(run_dir)
     if record is None:
@@ -103,6 +119,7 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
     family = FAMILIES.get(record.get("family"))  # type: ignore[arg-type]
     if family is None:
         raise JdasError(f"Training run {name} names no Model family jdas knows ({record.get('family')!r})")
+    trainer, best = trainers(family), best_weights(run_dir, family)
     labels = record.get("labels")
     if not isinstance(labels, list) or not labels or not all(isinstance(label, str) for label in labels):
         raise JdasError(f"Training run {name}'s record does not say which Labels it trained on")
@@ -115,7 +132,8 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
     fingerprint = test_fingerprint(plan)
     if fingerprint is None:
         raise JdasError(f"the Test reserve has no usable images for {', '.join(labels)}; annotate more first")
-    if any(t.get("test_fingerprint") == fingerprint and t.get("confidence") is not None for t in tests_of(record)):
+    # A test scored by Ultralytics, before jdas scored every run (ADR 0032), is done again.
+    if any(t.get("test_fingerprint") == fingerprint and t.get("scorer") == SCORER for t in tests_of(record)):
         say(f"{name}: already tested on this Test reserve ({fingerprint})")
         return Tested(name, None, "already tested on this Test reserve")
 
@@ -125,15 +143,15 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
                 raise JdasError(f"Training run {name} is running; test it when it has finished")
             started = datetime.now()
             folder = run_dir / TESTS_DIR / f"{started:%Y%m%d-%H%M%S}-{fingerprint}"
+            for n in range(2, 100):  # tested again on the same reserve within the same second
+                if not folder.exists():
+                    break
+                folder = folder.with_name(f"{started:%Y%m%d-%H%M%S}-{fingerprint}-{n}")
             training_set = _write_test_set(plan, folder / "training_set")
             say(f"\nTesting {name} on the current Test reserve "
                 f"({training_set.splits['test'].image_count} images) ...")
-            evaluation = _evaluation(
-                "test",
-                trainer.evaluate(run_dir / "weights" / "best.pt", training_set.data_yaml, "test", folder, device,
-                                 family, imgsz_of(record), attach=Attach()),  # at the size it trained at
-                training_set,
-            )
+            evaluation = evaluate(trainer, best, training_set, "test", family, imgsz_of(record),  # as trained
+                                  device_of(trainer), folder, Attach())
             record = read_record(run_dir) or record  # the latest, in case it changed meanwhile
             record.setdefault("tests", []).append({
                 "date": started.isoformat(timespec="seconds"),
@@ -142,7 +160,8 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
                 "split": "test",
                 "test_fingerprint": fingerprint,
                 "images": training_set.splits["test"].image_count,
-                "ultralytics_version": evaluation.version,
+                "trainer_version": evaluation.version,
+                "scorer": SCORER,
                 "overall": asdict(evaluation.overall),
                 "labels": [asdict(s) for s in evaluation.labels],
                 "confidence": evaluation.confidence,
@@ -151,7 +170,7 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
             _write_record(run_dir, record)
     except LockHeld as held:
         raise JdasError(f"Training run {name} is being tested already: {held.holder.describe()}") from None
-    say(format_evaluation(evaluation, run_dir / "weights" / "best.pt").replace(
+    say(format_evaluation(evaluation, best).replace(
         "on the test Split:", f"({name}) on the current Test reserve:", 1))
     return Tested(name, evaluation)
 
@@ -159,8 +178,8 @@ def _test_one(run_dir: Path, pool: Pool, trainer: Trainer, device: str, command_
 def _write_test_set(plan: Plan, output: Path):
     """`plan`'s test Split as a YOLO Training set.
 
-    Ultralytics will not read a data.yaml without train and val, so both name the test
-    images too; nothing trains on them.
+    Its data.yaml names the test images as train and val too, so that it is a whole
+    Training set a training tool could read; nothing trains on them.
     """
     write_yolo(plan, output)
     data = output / DATA_YAML

@@ -102,6 +102,11 @@ class YoloFolder:
         return "test" in self.splits
 
 
+def images_of(split: Split) -> list[Path]:
+    """The images of a Split, sorted."""
+    return _images_in(split.images)
+
+
 def _images_in(folder: Path) -> list[Path]:
     return sorted(
         p for p in folder.rglob("*")

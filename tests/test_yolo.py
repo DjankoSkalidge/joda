@@ -78,6 +78,7 @@ def test_data_yaml_names_every_label_in_stored_order_and_no_path(plan, tmp_path)
         "train: images/train\n"
         "val: images/val\n"
         "test: images/test\n"
+        "nc: 2\n"  # rfdetr's documented form has it (ADR 0031)
         "names:\n"
         '  0: "cat"\n'
         '  1: "dog"\n'

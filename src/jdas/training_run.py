@@ -40,7 +40,7 @@ class Option:
 
     key: str  # Ultralytics' name; the flag is --key, with - for _
     label: str  # its name in the Train dialog
-    kind: Literal["int", "float", "batch", "choice"]  # batch: a whole number, or a share between 0 and 1
+    kind: Literal["int", "float", "batch", "choice"]  # batch: a whole number, a share between 0 and 1, or auto
     help: str  # what it does, for --help and the Train dialog
     metavar: str = "N"
     low: float | None = None  # the least value, allowed unless `above`
@@ -58,13 +58,15 @@ OPTIONS = (
            f"the size images are scaled to, a multiple of {IMGSZ_STEP}; larger finds smaller objects but needs more "
            "GPU memory and time. The run is tested and exported at this size too",
            metavar="PIXELS", low=IMGSZ_STEP, step=IMGSZ_STEP),
-    Option("batch", "Batch", "batch", "images per batch, or below 1 the share of GPU memory to fill, e.g. 0.7",
+    Option("batch", "Batch", "batch",
+           "images per batch; for Ultralytics also below 1 the share of GPU memory to fill, e.g. 0.7, and for "
+           "RF-DETR also auto, the largest batch that fits in the GPU's memory",
            metavar="B"),
     Option("optimizer", "Optimizer", "choice",
            "auto picks SGD or AdamW and its own learning rate from the Pool's size, ignoring lr0; "
            "name one to choose lr0 yourself", metavar="NAME", choices=("auto", "SGD", "AdamW", "Adam"), default="auto"),
     Option("lr0", "Learning rate (lr0)", "float",
-           "the learning rate at the start, after warmup; needs an optimizer other than auto. "
+           "the learning rate at the start, after warmup; for Ultralytics it needs an optimizer other than auto. "
            "Typical: 0.01 for SGD, 0.001 or less for AdamW",
            metavar="LR", low=0, above=True, high=1),
     Option("lrf", "Final learning rate (lrf)", "float",
@@ -90,14 +92,18 @@ def check_option(key: str, value: object) -> int | float | str:
         if value not in option.choices:
             raise ValueError(f"{key} must be one of {', '.join(option.choices)}, not {value!r}")
         return str(value)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f"{key} must be a number, not {value!r}")
     if option.kind == "batch":
+        if value == "auto":
+            return "auto"
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"batch must be a whole number of images, a share of GPU memory or auto, not {value!r}")
         if 0 < value < 1:
             return float(value)
         if value >= 1 and float(value).is_integer():
             return int(value)
         raise ValueError(f"batch must be a whole number of images, or a share of GPU memory between 0 and 1, not {value:g}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{key} must be a number, not {value!r}")
     number: int | float
     if option.kind == "int":
         if not float(value).is_integer():
@@ -119,15 +125,33 @@ def option_default(key: str, settings: dict) -> int | float | str | None:
     return settings.get(key, _OPTION[key].default)
 
 
-def run_settings(family: Family, options: dict[str, object] | None = None) -> dict:
-    """What a run of `family` trains with: the family's settings, with the given `options` over them.
+def family_options(family: Family) -> tuple[Option, ...]:
+    """The settings a run of `family` may change, in the table's order."""
+    return tuple(option for option in OPTIONS if option.key in family.options) if family.options else OPTIONS
 
-    Raises ValueError for a value it cannot train with, and for lr0 with optimizer auto, which
-    Ultralytics would ignore. Choosing auto drops a family's own lr0 for the same reason; choosing
-    an Adam optimizer warms the biases up from 0, as auto does (ADR 0021).
+
+def run_settings(family: Family, options: dict[str, object] | None = None, model: str | None = None) -> dict:
+    """What a run of `family` from `model` trains with: the family's settings, with the given `options` over them.
+
+    Raises ValueError for a setting the family does not take, a value it cannot train with, and
+    for lr0 with optimizer auto, which Ultralytics would ignore. Choosing auto drops a family's own
+    lr0 for the same reason; choosing an Adam optimizer warms the biases up from 0, as auto does
+    (ADR 0021). A family whose models each have their own size trains at the model's (ADR 0031).
     """
     chosen = {key: check_option(key, value) for key, value in (options or {}).items() if value is not None}
+    taken = {option.key for option in family_options(family)}
+    if refused := [key for key in chosen if key not in taken]:
+        raise ValueError(f"{family.title} does not take {', '.join(refused)}; it takes {', '.join(sorted(taken))}")
+    batch = chosen.get("batch")
+    if batch == "auto" and family.batch_share:
+        raise ValueError("batch auto is RF-DETR's; for this family, give a number of images or a share of GPU memory")
+    if isinstance(batch, float) and not family.batch_share:
+        raise ValueError(f"{family.title} takes batch as a number of images or auto, not a share of GPU memory")
     settings = {**family.settings, **chosen}
+    if "imgsz" not in settings and family.sizes:
+        settings["imgsz"] = family.size_of(base_model(model or family.default_model, family))
+    if family.trainer != "ultralytics":
+        return settings
     if settings.get("optimizer", "auto") == "auto":
         if "lr0" in chosen:
             raise ValueError("lr0 needs an optimizer other than auto, e.g. --optimizer AdamW: with optimizer auto, "
@@ -149,9 +173,10 @@ def imgsz_of(record: dict | None) -> int:
 
 @dataclass(frozen=True)
 class Family:
-    """A model family `jdas train` knows: its command name, default model and settings.
+    """A model family `jdas train` knows: its command name, default model, settings and Trainer.
 
-    Which training tool trains it, and how, is that Trainer's business (`jdas.trainers`).
+    How its Trainer trains it is that Trainer's business (`jdas.trainers`); everything else in
+    jdas knows a run's family only from this (ADR 0031).
     """
 
     name: str
@@ -159,11 +184,23 @@ class Family:
     default_model: str
     own_settings: tuple[tuple[str, object], ...] = ()  # on top of SETTINGS, and before them in a clash
     models: tuple[str, ...] = ()  # the pretrained models to offer, smallest first; any other name or .pt works too
+    trainer: str = "ultralytics"  # which Trainer trains it (jdas.trainers.trainer_for)
+    shared_settings: bool = True  # trains with SETTINGS under its own; False: its own settings only
+    options: tuple[str, ...] = ()  # the OPTIONS a run may change; empty: all of them
+    batch_share: bool = True  # batch may be a share of GPU memory; False: a number or auto instead
+    suffix: str = ".pt"  # of its weights files: a bare model name gets it added
+    best_files: tuple[str, ...] = ("best.pt",)  # a run's best weights in weights/, the first one there wins
+    sizes: tuple[tuple[str, int], ...] = ()  # each model's own imgsz, when they differ (otherwise SETTINGS')
 
     @property
     def settings(self) -> dict:
-        """Everything this family trains with."""
-        return {**SETTINGS, **dict(self.own_settings)}
+        """Everything this family trains with, before the size of its model (`run_settings`)."""
+        return {**(SETTINGS if self.shared_settings else {}), **dict(self.own_settings)}
+
+    def size_of(self, model: str | None) -> int:
+        """The imgsz `model` (a name of this family's) trains at by default; the default model's for others."""
+        sizes = dict(self.sizes)
+        return sizes.get(model or "", sizes.get(self.default_model, int(SETTINGS["imgsz"])))
 
 
 FAMILIES = {
@@ -177,17 +214,74 @@ FAMILIES = {
     "rt-detr": Family("rt-detr", "RT-DETR", "rtdetr-l",
                       own_settings=(("optimizer", "AdamW"), ("lr0", 0.0001), ("warmup_bias_lr", 0.0)),
                       models=("rtdetr-l", "rtdetr-x")),  # the two Ultralytics has pretrained weights for
+    # Roboflow's rfdetr, its own Trainer (ADR 0031): the sizes with an Apache 2.0 licence, by the names
+    # of rfdetr's pretrained weights. Large is the 2026 one; rfdetr's plain rf-detr-large is older.
+    "rf-detr": Family(
+        "rf-detr", "RF-DETR", "rf-detr-medium",
+        own_settings=(("epochs", 100), ("patience", 20), ("batch", "auto"), ("lr0", 0.0001),
+                      ("weight_decay", 0.0001), ("warmup_epochs", 0.0)),
+        models=("rf-detr-nano", "rf-detr-small", "rf-detr-medium", "rf-detr-large-2026"),
+        trainer="rfdetr", shared_settings=False,
+        options=("epochs", "patience", "imgsz", "batch", "lr0", "weight_decay", "warmup_epochs"),
+        batch_share=False, suffix=".pth",
+        # rfdetr writes checkpoint_best_total.pth only as training ends; EMA's best is kept after every epoch.
+        best_files=("checkpoint_best_total.pth", "checkpoint_best_ema.pth"),
+        sizes=(("rf-detr-nano", 384), ("rf-detr-small", 512), ("rf-detr-medium", 576), ("rf-detr-large-2026", 704)),
+    ),
 }
 
 
-def resolve_model(model: str) -> str:
-    """An existing file becomes an absolute path; a bare name gets `.pt` added (see `pretrained_weights`)."""
+def resolve_model(model: str, family: Family | None = None) -> str:
+    """An existing file becomes an absolute path; a bare name gets the family's suffix, `.pt` or `.pth`, added.
+
+    For a family whose weights hold no architecture (RF-DETR), a file must lead back to one of its
+    pretrained models (`base_model`), so it can be built before its weights are loaded.
+    """
+    suffix = family.suffix if family else ".pt"
     path = Path(model).expanduser()
     if path.is_file():
-        return str(path.resolve())
+        resolved = str(path.resolve())
+        if family and family.sizes and base_model(resolved, family) is None:
+            raise JdasError(
+                f"{model} is not from a {family.title} Training run jdas knows, so its size cannot be told: "
+                f"continue from the weights of a run whose jdas_train.json is two folders up, or start from "
+                f"one of {', '.join(family.models)}")
+        return resolved
     if path.parent != Path(".") or model.startswith("~"):
         raise JdasError(f"no model file at {model}")
-    return model if model.endswith(".pt") else f"{model}.pt"
+    return model if model.endswith(suffix) else f"{model}{suffix}"
+
+
+def base_model(model: str, family: Family) -> str | None:
+    """The pretrained model of `family` that `model` (a name, or a run's weights) was trained from.
+
+    A run's weights lie in its weights/, so its record is two folders up; a run trained from
+    another run's weights leads back to that one (ADR 0031, provisional). None when it cannot be told.
+    """
+    for _ in range(64):  # a chain of runs; a cycle cannot be, but a broken record must not hang
+        name = Path(model).name.removesuffix(family.suffix)
+        if name in family.models:
+            return name
+        path = Path(model)
+        if not path.is_absolute():
+            return None
+        record = read_record(path.parent.parent)
+        if not record or record.get("family") != family.name or not isinstance(record.get("model"), str):
+            return None
+        model = record["model"]
+    return None
+
+
+def best_weights(run_dir: Path, family: Family | str | None) -> Path:
+    """A run's best weights: in weights/, the first of the family's `best_files` there (ADR 0031).
+
+    For an unknown family, Ultralytics' best.pt. The first name when none is there yet.
+    """
+    if isinstance(family, str) or family is None:
+        family = FAMILIES.get(family or "")
+    names = family.best_files if family else ("best.pt",)
+    weights = run_dir / "weights"
+    return next((weights / name for name in names if (weights / name).is_file()), weights / names[0])
 
 
 def next_run_name(runs: Path, model: str) -> str:

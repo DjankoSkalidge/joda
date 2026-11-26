@@ -349,6 +349,8 @@ def _write_data_yaml(plan: Plan, output: Path) -> None:
     for split in SPLITS:
         if plan.splits[split]:
             lines.append(f"{split}: images/{split}")
+    # nc as well: rfdetr's documented form has it (ADR 0031); Ultralytics counts names itself.
+    lines.append(f"nc: {len(plan.labels)}")
     lines.append("names:")
     lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.labels)]
     (output / DATA_YAML).write_text("\n".join(lines) + "\n")

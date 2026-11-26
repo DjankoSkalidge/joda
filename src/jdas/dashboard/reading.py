@@ -45,7 +45,7 @@ from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
 from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
-from jdas.training_run import LOCK_FILENAME, RunState, read_record, run_state, testing, tests_of
+from jdas.training_run import LOCK_FILENAME, RunState, best_weights, read_record, run_state, testing, tests_of
 
 RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch
 
@@ -181,7 +181,7 @@ def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | N
         from_pool=pool is not None and trained_from_pool(record, pool),
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
-        ultralytics_version=_str(record.get("ultralytics_version")),
+        ultralytics_version=_str(record.get("trainer_version") or record.get("ultralytics_version")),
         settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
         label_scores=tests[-1].label_scores if tests else [],
         split_counts=split_counts(_str(record.get("training_set"))),
@@ -408,8 +408,9 @@ def train_nudge(
     if any(run_state(run, read_record(run)) is RunState.RUNNING for run in runs):
         return None
     for run in reversed(runs):  # newest first
-        if (run / "weights" / "best.pt").is_file():
-            return _new_data(project, run, read_record(run) or {}, test_fingerprint)
+        record = read_record(run) or {}
+        if best_weights(run, record.get("family")).is_file():
+            return _new_data(project, run, record, test_fingerprint)
     return _first_model(pool())
 
 

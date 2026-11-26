@@ -41,6 +41,7 @@ from jdas.training_run import (
     LOCK_FILENAME,
     OPTIONS,
     TEST_LOCK_FILENAME,
+    best_weights,
     check_option,
     next_run_name,
     read_record,
@@ -306,7 +307,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         raise Refused(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
                       "wait for it to finish, or stop it")
     try:
-        model = resolve_model(request.model or family.default_model)
+        model = resolve_model(request.model or family.default_model, family)
     except JdasError as e:
         raise BadRequest(str(e)) from None
     name = request.name or next_run_name(runs, model)
@@ -321,7 +322,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
     if without is not None and (not without or any(not f.strip() or "," in f for f in without)):
         raise BadRequest("--without-folders needs one or more Source folders, without commas")
     try:  # checked as train will, so a bad value is refused before anything starts
-        run_settings(family, request.options)
+        run_settings(family, request.options, model)
     except ValueError as e:
         raise BadRequest(str(e)) from None
     options = [  # in the table's order, with the flag train takes
@@ -351,8 +352,9 @@ def test_args(project: Path, run_dirs: list[Path]) -> list[str]:
     runs = project / RUNS_DIR
     if holder := running_in(runs):
         raise Refused(f"{holder.describe()} is training or testing, and uses the GPU; try again when it has finished")
-    if missing := [r.name for r in run_dirs if not (r / "weights" / "best.pt").is_file()]:
-        raise BadRequest(f"no weights/best.pt to test in {', '.join(missing)}")
+    bests = {r: best_weights(r, (read_record(r) or {}).get("family")) for r in run_dirs}
+    if missing := [f"no weights/{best.name} to test in {r.name}" for r, best in bests.items() if not best.is_file()]:
+        raise BadRequest("; ".join(missing))
     return ["--", str(project), *dict.fromkeys(r.name for r in run_dirs)]
 
 

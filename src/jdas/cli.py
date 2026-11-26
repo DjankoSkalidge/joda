@@ -146,7 +146,7 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
     test = sub.add_parser(
         "test",
         help="score Training runs again on the current Test reserve",
-        description="Test each RUN's best.pt on the Project's current Test reserve, for the Labels the run "
+        description="Test each RUN's best weights (best.pt, or RF-DETR's checkpoint) on the Project's current Test reserve, for the Labels the run "
         "trained on, and add the scores to its jdas_train.json (under 'tests'; the run's own test is kept). "
         "The Test reserve grows as images are annotated, so runs trained at different times are scored on "
         "different test Splits; testing them again on the current one makes their scores comparable "
@@ -155,7 +155,7 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
     )
     test.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
     test.add_argument("runs", nargs="*", metavar="RUN", help="the Training runs to test, by folder name (e.g. 003-rtdetr-l)")
-    test.add_argument("--all", action="store_true", help="test every run that has a best.pt")
+    test.add_argument("--all", action="store_true", help="test every run that has best weights")
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
@@ -164,22 +164,25 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
     train = sub.add_parser(
         "train",
         help="train a model on a Pool or a Training set, test it and export it to ONNX",
-        description="Train a model family on a Pool (or a YOLO Training set) with Ultralytics (run "
-        "through uvx, so PyTorch is not a jdas dependency), then test the best model and offer to "
-        "export it to ONNX.",
+        description="Train a model family on a Pool (or a YOLO Training set) with its training tool, "
+        "Ultralytics or rfdetr (run through uvx, so PyTorch is not a jdas dependency), then test the "
+        "best model and offer to export it to ONNX.",
     )
     families = train.add_subparsers(dest="family", required=True, metavar="FAMILY")
     for family in FAMILIES.values():
         settings = " ".join(f"{key}={value}" for key, value in family.settings.items())
+        if family.sizes:
+            settings += ", imgsz the model's own (" + ", ".join(f"{m} {size}" for m, size in family.sizes) + ")"
+        tool = "Ultralytics" if family.trainer == "ultralytics" else "Roboflow's rfdetr"
         parser = families.add_parser(
             family.name,
             help=f"train a model of the {family.title} family (default {family.default_model})",
             description=f"Train a model of the {family.title} family on FOLDER. FOLDER is a Pool "
             "(with jdas_metadata.json): the run gets its own Training set, with the Pool's Test reserve "
             "as its test Split and the other annotated images divided into train and val. Or FOLDER is "
-            "a YOLO Training set made elsewhere (with data.yaml, images/ and labels/). Training output "
-            "is shown as it runs. Then best.pt is tested on the test Split (or val, if there is none) "
-            f"and, after asking, exported to ONNX. Settings: {settings}; on the GPU if there is one.",
+            f"a YOLO Training set made elsewhere (with data.yaml, images/ and labels/). It trains with {tool}, "
+            "whose output is shown as it runs. Then the best weights are tested on the test Split (or val, if "
+            f"there is none) and, after asking, exported to ONNX. Settings: {settings}; on the GPU if there is one.",
         )
         parser.add_argument("folder", type=Path, help="the Pool or its Project, or a Training set (with data.yaml)")
         parser.add_argument(
@@ -217,8 +220,9 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         parser.add_argument(
             "--model", metavar="MODEL",
             help=f"a model name, such as {', '.join(family.models)} (downloaded once into the Weights "
-            "cache, ~/.cache/jdas/weights, which every Project shares) or a .pt file to "
-            f"continue from (default: {family.default_model})",
+            f"cache, ~/.cache/jdas/weights, which every Project shares) or a {family.suffix} file to "
+            f"continue from{', from a Training run of this family' if family.sizes else ''} "
+            f"(default: {family.default_model})",
         )
         parser.add_argument(
             "--name", metavar="NAME",
@@ -229,17 +233,20 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "--note", metavar="TEXT",
             help="why this run is made, e.g. 'fixed loose Boxes'; kept in jdas_train.json",
         )
-        _add_train_options(parser, family.settings)
+        _add_train_options(parser, family)
         parser.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
 
 
-def _add_train_options(parser: argparse.ArgumentParser, settings: dict) -> None:
-    """--epochs, --lr0 and the rest: the settings one run may change, one flag per training_run.OPTIONS (ADR 0024, 0026)."""
-    from jdas.training_run import OPTIONS, option_default
+def _add_train_options(parser: argparse.ArgumentParser, family) -> None:
+    """--epochs, --lr0 and the rest: the settings one run of `family` may change, one flag per
+    training_run.OPTIONS it takes (ADR 0024, 0026, 0031)."""
+    from jdas.training_run import family_options, option_default
 
     group = parser.add_argument_group("training settings", "change one of the settings above for this run only")
-    for option in OPTIONS:
-        default = option_default(option.key, settings)
+    for option in family_options(family):
+        default = option_default(option.key, family.settings)
+        if option.key == "imgsz" and family.sizes:
+            default = "the model's own"
         group.add_argument(
             f"--{option.key.replace('_', '-')}", dest=option.key, type=_option(option.key, option.kind),
             metavar=option.metavar if not option.choices else "{" + ",".join(option.choices) + "}",
@@ -253,7 +260,7 @@ def _option(key: str, kind: str) -> Callable[[str], int | float | str]:
 
     def parse(text: str) -> int | float | str:
         value: int | float | str = text
-        if kind != "choice":
+        if kind != "choice" and not (kind == "batch" and text == "auto"):
             try:
                 value = int(text) if kind == "int" else float(text)
             except ValueError:
@@ -677,33 +684,35 @@ def _train(
 ) -> int:
     from jdas.project import resolve_pool
     from jdas.train import ask_in_terminal, run_training
-    from jdas.trainers.ultralytics import Ultralytics
-    from jdas.training_run import FAMILIES, OPTIONS
+    from jdas.trainers import trainer_for
+    from jdas.training_run import FAMILIES, family_options
 
+    family = FAMILIES[args.family]
     args.folder = resolve_pool(args.folder)
     outcome = run_training(
-        FAMILIES[args.family],
+        family,
         args.folder,
         args.runs,
         model=args.model,
         name=args.name,
         yes=args.yes,
         ask=ask or ask_in_terminal,
-        trainer=trainer or Ultralytics(),
+        trainer=trainer or trainer_for(family),
         command_line=command_line,
         plan=_plan_for_training(args),
         note=args.note,
         log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
-        options={option.key: getattr(args, option.key) for option in OPTIONS},
+        options={option.key: getattr(args, option.key) for option in family_options(family)},
     )
     return 130 if outcome.interrupted else 0
 
 
 def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) -> int:
     from jdas.reserve_test import test_runs
-    from jdas.trainers.ultralytics import Ultralytics
+    from jdas.trainers import trainer_for
 
-    tested = test_runs(args.project.expanduser().resolve(), args.runs, args.all, trainer or Ultralytics(), command_line)
+    trainers = (lambda family: trainer) if trainer else trainer_for
+    tested = test_runs(args.project.expanduser().resolve(), args.runs, args.all, trainers, command_line)
     done = [t.run for t in tested if t.evaluation]
     skipped = [t.run for t in tested if t.skipped]
     print(f"\nTested {len(done)} {'run' if len(done) == 1 else 'runs'}"

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from conftest import make_image
@@ -6,10 +7,12 @@ from test_yolo_folder import DATA_YAML, training_set
 
 from jdas.box import Box
 from jdas.cli import _build_parser, main
+from jdas.detector import Prediction
 from jdas.errors import JdasError
 from jdas.pool import Pool, TestReserve
-from jdas.train import StopWithoutTesting, pretrained_weights, sha256_of, weights_cache
-from jdas.trainers.ultralytics import Ultralytics, train_command
+from jdas.scoring import label_boxes
+from jdas.train import Predicted, StopWithoutTesting, pretrained_weights, sha256_of, weights_cache
+from jdas.trainers.ultralytics import SIDE, Ultralytics, train_args
 from jdas.training_run import (
     FAMILIES,
     Family,
@@ -22,13 +25,14 @@ from jdas.training_run import (
     run_settings,
 )
 
-SCORES = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
-
-
 class FakeTrainer:
-    """Stands in for Ultralytics: writes best.pt and records what it was asked."""
+    """Stands in for Ultralytics: writes best.pt and records what it was asked.
 
-    def __init__(self, gpu=True, interrupt=None, exit_code=0, confidence=0.183):
+    It predicts every Box of the label files at 0.9, and one extra Box at just below
+    `confidence`, so jdas scores 1.0 everywhere at the Confidence threshold `confidence`.
+    """
+
+    def __init__(self, gpu=True, interrupt=None, exit_code=0, confidence=0.18):
         self.confidence = confidence
         self.gpu = gpu
         self.interrupt = interrupt  # None, "before" or "after" the first best.pt, or "term" (SIGTERM) after it
@@ -48,7 +52,7 @@ class FakeTrainer:
         (folder / name).write_bytes(b"pretrained " + name.encode())
         return folder / name
 
-    def train(self, model, data, run_dir, device, settings, attach):
+    def train(self, model, data, run_dir, device, family, settings, attach):
         self.calls.append(("train", model, data, run_dir, device))
         self.settings = settings
         self.attached.append(attach)
@@ -64,16 +68,18 @@ class FakeTrainer:
             raise StopWithoutTesting
         return self.exit_code
 
-    def evaluate(self, weights, data, split, run_dir, device, family, imgsz, attach):
+    def predict(self, weights, images, labels, family, imgsz, device, cwd, attach):
         self.attached.append(attach)
-        self.sizes.append(("evaluate", imgsz))
-        self.calls.append(("evaluate", weights.name, split, device, family.name))
-        return {
-            "version": "8.4.215",
-            "overall": {"label": "all", "images": None, "instances": 3, **SCORES, "f1": 0.75},
-            "labels": [{"label": "dog", "images": 1, "instances": 3, **SCORES, "f1": 0.75}],
-            "confidence": self.confidence,
-        }
+        self.sizes.append(("predict", imgsz))
+        self.calls.append(("predict", weights.name, images[0].parent.name, device, family.name))
+        predictions = {}
+        for image in images:
+            boxes = label_boxes(image, dict(enumerate(labels)))
+            found = [Prediction(box, 0.9) for box in boxes]
+            if boxes:
+                found.append(Prediction(Box(boxes[0].label, 0.05, 0.05, 0.05, 0.05), round(self.confidence - 0.01, 2)))
+            predictions[str(image)] = found
+        return Predicted("8.4.215", predictions)
 
     def export(self, weights, family, imgsz, attach):
         self.attached.append(attach)
@@ -113,11 +119,11 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys, we
     assert questions == []
     run_dir = tmp_path / "runs" / "001-yolo26m"
     assert trainer.calls[0] == ("train", str(weights_cache / "yolo26m.pt"), folder / "data.yaml", run_dir, "0")
-    assert trainer.calls[1] == ("evaluate", "best.pt", "test", "0", "yolo")
+    assert trainer.calls[1] == ("predict", "best.pt", "test", "0", "yolo")
     assert trainer.calls[2] == ("export", "best.pt", "yolo")
     err = capsys.readouterr().err
     assert "best.pt on the test Split:" in err
-    assert "dog" in err and "0.850" in err
+    assert "dog" in err and "1.000" in err
 
 
 def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
@@ -135,10 +141,10 @@ def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
     assert record["labels"] == ["cat", "dog"]  # from data.yaml, by class ID
     assert record["test_fingerprint"] == "0123456789abcdef"
     assert record["settings"] == {**SETTINGS, "device": "0"}
-    assert record["ultralytics_version"] == "8.4.215"
-    assert record["metrics"]["split"] == "test"
-    assert record["metrics"]["overall"]["map50"] == 0.85
-    assert record["metrics"]["overall"]["images"] == 1  # filled in from the Training set
+    assert record["trainer_version"] == "8.4.215"
+    assert record["metrics"]["split"] == "test" and record["metrics"]["scorer"] == "jdas"
+    assert record["metrics"]["overall"]["map50"] == 1.0
+    assert record["metrics"]["overall"]["images"] == 1
     assert record["onnx"].endswith("best.onnx")
     assert record["command"].startswith("jdas train yolo ")
 
@@ -204,21 +210,28 @@ def test_the_test_records_f1_and_the_confidence_threshold_where_it_is_best(tmp_p
     run(["yolo", str(folder), "-y"])
 
     metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())["metrics"]
-    assert metrics["confidence"] == 0.183
-    assert metrics["overall"]["f1"] == 0.75 and metrics["labels"][0]["f1"] == 0.75
+    assert metrics["confidence"] == 0.18
+    assert metrics["overall"]["f1"] == 1.0 and metrics["labels"][0]["f1"] == 1.0
     err = capsys.readouterr().err
-    assert "F1" in err and "0.750" in err
+    assert "F1" in err and "1.000" in err
     assert "Confidence threshold 0.18, where F1 is best" in err
 
 
-@pytest.mark.parametrize("confidence", [None, 0.0, 1.5, float("nan")])
-def test_a_missing_or_impossible_confidence_threshold_is_recorded_as_none(tmp_path, confidence):
-    folder = training_set(tmp_path / "set")
+def test_the_scores_are_jdass_own_from_the_predictions_and_the_label_files(tmp_path):
+    folder = training_set(tmp_path / "set")  # one dog Box per Split
 
-    run(["yolo", str(folder), "-y"], trainer=FakeTrainer(confidence=confidence))
+    class HalfRight(FakeTrainer):
+        def predict(self, weights, images, labels, family, imgsz, device, cwd, attach):
+            image = str(images[0])  # the dog found at 0.6, and a wrong one above it at 0.8
+            return Predicted("8.4.215", {image: [Prediction(Box("dog", 0.5, 0.5, 0.2, 0.2), 0.6),
+                                                 Prediction(Box("dog", 0.1, 0.1, 0.1, 0.1), 0.8)]})
+
+    run(["yolo", str(folder), "-y"], trainer=HalfRight())
 
     metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())["metrics"]
-    assert metrics["confidence"] is None
+    assert metrics["overall"]["map50"] == pytest.approx(0.5)
+    assert metrics["confidence"] == 0.05  # both kept: P 0.5, R 1, the best F1 (0.667) there is
+    assert metrics["overall"]["precision"] == 0.5 and metrics["overall"]["f1"] == pytest.approx(2 / 3)
 
 
 def test_best_confidence_is_read_from_the_record_of_the_run_the_model_belongs_to(tmp_path):
@@ -226,7 +239,7 @@ def test_best_confidence_is_read_from_the_record_of_the_run_the_model_belongs_to
     run(["yolo", str(folder), "-y"])
     onnx = tmp_path / "runs" / "001-yolo26m" / "weights" / "best.onnx"
 
-    assert best_confidence(onnx) == 0.183
+    assert best_confidence(onnx) == 0.18
     elsewhere = tmp_path / "copy" / "weights" / "best.onnx"  # a copy: its folder has no record naming it
     elsewhere.parent.mkdir(parents=True)
     elsewhere.write_bytes(b"onnx")
@@ -262,13 +275,13 @@ def test_a_run_can_change_epochs_patience_imgsz_and_batch_and_is_tested_and_expo
     assert trainer.settings == {**FAMILIES["rt-detr"].settings, **changed}
     record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "jdas_train.json").read_text())
     assert record["settings"] == {**FAMILIES["rt-detr"].settings, **changed, "device": "0"}
-    assert trainer.sizes == [("evaluate", 960), ("export", 960)]
+    assert trainer.sizes == [("predict", 960), ("export", 960)]
 
 
 def test_without_options_a_run_is_tested_and_exported_at_the_default_size(tmp_path):
     _, trainer, _ = run(["yolo", str(training_set(tmp_path / "set")), "-y"])
 
-    assert trainer.sizes == [("evaluate", SETTINGS["imgsz"]), ("export", SETTINGS["imgsz"])]
+    assert trainer.sizes == [("predict", SETTINGS["imgsz"]), ("export", SETTINGS["imgsz"])]
 
 
 @pytest.mark.parametrize("option", [
@@ -403,7 +416,7 @@ def test_ctrl_c_after_an_epoch_offers_to_test_and_export_the_best_so_far(tmp_pat
 
     assert code == 130
     assert questions == ["Test the best model so far (best.pt)? [Y/n] ", "Export best.pt to ONNX? [Y/n] "]
-    assert actions(trainer) == ["train", "evaluate", "export"]
+    assert actions(trainer) == ["train", "predict", "export"]
     record = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
     assert record["interrupted"] is True
 
@@ -462,14 +475,33 @@ def test_model_names_get_pt_and_files_become_absolute(tmp_path):
 
 def test_ultralytics_loads_each_familys_weights_with_its_own_class(tmp_path, monkeypatch):
     asked = []
-    monkeypatch.setattr(Ultralytics, "_snippet", lambda self, args, cwd, attach: asked.append(args) or {})
+    monkeypatch.setattr(Ultralytics, "_side",
+                        lambda self, args, cwd, attach: asked.append(args) or {"version": "x", "predictions": {}})
     trainer = Ultralytics()
 
-    for family in FAMILIES.values():
-        trainer.evaluate(tmp_path / "best.pt", tmp_path / "data.yaml", "test", tmp_path, "0", family, 640)
+    for family in (f for f in FAMILIES.values() if f.trainer == "ultralytics"):
+        trainer.predict(tmp_path / "best.pt", [tmp_path / "a.jpg"], ["cat"], family, 640, "0", tmp_path)
         trainer.export(tmp_path / "best.pt", family, 640)
 
     assert [a["model_class"] for a in asked] == ["YOLO", "YOLO", "RTDETR", "RTDETR"]
+
+
+def test_ultralytics_runs_its_side_program_isolated_with_its_arguments_in_a_file(tmp_path, monkeypatch):
+    commands = []
+
+    def fake_run(command, cwd, attach):
+        commands.append(command)
+        arguments = json.loads(Path(command[-1]).read_text())
+        Path(arguments["out"]).write_text(json.dumps({"version": "8.4.215", "onnx": "x.onnx", "args": arguments}))
+        return 0
+
+    monkeypatch.setattr("jdas.trainers.sides.run_process", fake_run)
+
+    result = Ultralytics().export(tmp_path / "best.pt", FAMILIES["yolo"], 640)
+
+    assert commands[0][:3] == ["uvx", "--from", "ultralytics@latest"]
+    assert commands[0][-4:-1] == ["python", "-I", str(SIDE)] and SIDE.name == "ultralytics_side.py"
+    assert result["args"]["action"] == "export" and result["args"]["imgsz"] == 640
 
 
 def test_ultralytics_refuses_a_family_it_does_not_train(tmp_path):
@@ -479,20 +511,19 @@ def test_ultralytics_refuses_a_family_it_does_not_train(tmp_path):
         Ultralytics().export(tmp_path / "best.pt", other, 640)
 
 
-def test_the_train_command_runs_ultralytics_through_uvx_with_the_settings(tmp_path):
-    command = train_command("rtdetr-l.pt", tmp_path / "data.yaml", tmp_path / "runs" / "r1", "0",
-                            FAMILIES["rt-detr"].settings)
+def test_ultralytics_trains_in_its_side_program_with_the_settings_as_they_are(tmp_path):
+    args = train_args("rtdetr-l.pt", tmp_path / "data.yaml", tmp_path / "runs" / "r1", "0",
+                      FAMILIES["rt-detr"], FAMILIES["rt-detr"].settings)
 
-    assert command[:3] == ["uvx", "--from", "ultralytics@latest"]
-    assert command[command.index("yolo"):][:3] == ["yolo", "detect", "train"]
-    assert "batch=0.85" in command and "cache=ram" in command and "patience=30" in command
-    assert f"project={tmp_path / 'runs'}" in command and "name=r1" in command
-    assert "device=0" in command
-    assert "optimizer=AdamW" in command and "lr0=0.0001" in command and "warmup_bias_lr=0.0" in command
+    assert args["action"] == "train" and args["model_class"] == "RTDETR" and args["model"] == "rtdetr-l.pt"
+    assert args["settings"]["batch"] == 0.85 and args["settings"]["cache"] == "ram"  # typed, not text
+    assert args["settings"]["optimizer"] == "AdamW" and args["settings"]["warmup_bias_lr"] == 0.0
+    assert args["project"] == str(tmp_path / "runs") and args["name"] == "r1" and args["device"] == "0"
 
 
 def test_every_family_has_a_default_model():
-    assert {name: f.default_model for name, f in FAMILIES.items()} == {"yolo": "yolo26m", "rt-detr": "rtdetr-l"}
+    assert {name: f.default_model for name, f in FAMILIES.items()} == {
+        "yolo": "yolo26m", "rt-detr": "rtdetr-l", "rf-detr": "rf-detr-medium"}
 
 
 def test_every_family_offers_its_default_model_among_its_models():
@@ -809,9 +840,9 @@ class SignalledTrainer(FakeTrainer):
         self._maybe("start")
         return True
 
-    def evaluate(self, *args, **kwargs):
-        self._maybe("evaluate")
-        return super().evaluate(*args, **kwargs)
+    def predict(self, *args, **kwargs):
+        self._maybe("predict")
+        return super().predict(*args, **kwargs)
 
 
 def record_of(tmp_path):
@@ -832,7 +863,7 @@ def test_sigterm_before_training_stops_cleanly_without_a_model(tmp_path, capsys)
 def test_sigterm_while_testing_is_recorded_as_stopped_during_the_test(tmp_path):
     folder = training_set(tmp_path / "set")
 
-    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("evaluate", StopWithoutTesting()))
+    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("predict", StopWithoutTesting()))
 
     assert code == 130
     assert actions(trainer) == ["train"]
@@ -843,7 +874,7 @@ def test_sigterm_while_testing_is_recorded_as_stopped_during_the_test(tmp_path):
 def test_ctrl_c_while_testing_ends_without_a_traceback(tmp_path, capsys):
     folder = training_set(tmp_path / "set")
 
-    code, _, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("evaluate", KeyboardInterrupt()))
+    code, _, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("predict", KeyboardInterrupt()))
 
     assert code == 130
     assert record_of(tmp_path)["stopped_during"] == "test"
@@ -853,13 +884,13 @@ def test_ctrl_c_while_testing_ends_without_a_traceback(tmp_path, capsys):
 def test_sigterm_between_test_and_export_keeps_the_scores_and_skips_the_export(tmp_path):
     folder = training_set(tmp_path / "set")
 
-    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("evaluate"))
+    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("predict"))
 
     assert code == 130
     assert "export" not in actions(trainer)
     record = record_of(tmp_path)
     assert record["stopped_during"] == "export"
-    assert record["metrics"]["overall"]["map50"] == 0.85
+    assert record["metrics"]["overall"]["map50"] == 1.0
 
 
 def test_run_state_reads_every_ending_from_the_folder(tmp_path):

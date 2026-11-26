@@ -3,9 +3,11 @@
 From a Pool, each Training run gets its own Training set, written inside the
 run's folder with hard links to the Pool's images.
 
-The training tool itself is a Trainer (`jdas.trainers`; Ultralytics for now),
-run as separate processes, so PyTorch never becomes a jdas dependency. Their
-output goes straight to the terminal, or into the run's log when there is none.
+The training tool itself is a Trainer (`jdas.trainers`: Ultralytics, or rfdetr
+for RF-DETR; ADR 0031), run as separate processes, so PyTorch never becomes a jdas
+dependency. Their output goes straight to the terminal, or into the run's log when
+there is none. A Trainer trains, predicts and exports; jdas scores what it predicts
+(`jdas.scoring`), the same way for every family (ADR 0032).
 
 While a run trains, tests and exports, it holds a lock on `jdas_train.lock` in its
 folder, which tells anyone looking (the Dashboard) that it is running (ADR 0013).
@@ -36,9 +38,11 @@ from pathlib import Path
 from typing import IO, Protocol
 
 from jdas.atomic import atomic_replace
+from jdas.detector import Prediction
 from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold
 from jdas.project import RUNS_DIR
+from jdas.scoring import SCORER, label_boxes, score
 from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
 from jdas.training_run import (
     LOCK_FILENAME,
@@ -46,13 +50,13 @@ from jdas.training_run import (
     RECORD_FILENAME,
     TRAINING_SET_NAME,
     Family,
-    finite,
+    best_weights,
     next_run_name,
     resolve_model,
     run_settings,
     running_in,
 )
-from jdas.yolo_folder import YoloFolder, check_yolo_folder
+from jdas.yolo_folder import YoloFolder, check_yolo_folder, images_of
 
 @dataclass(frozen=True)
 class Scores:
@@ -65,7 +69,7 @@ class Scores:
     recall: float
     map50: float
     map50_95: float
-    f1: float | None = None  # at `confidence`, like precision and recall; None from Ultralytics without it
+    f1: float | None = None  # at `confidence`, like precision and recall; None in old records without it
 
 
 @dataclass(frozen=True)
@@ -75,8 +79,16 @@ class Evaluation:
     overall: Scores
     labels: list[Scores]
     # The Confidence threshold with the best mean F1 over the Labels: precision, recall and F1 are
-    # measured there (one threshold for every Label). None when Ultralytics does not show it (ADR 0022).
+    # measured there (one threshold for every Label, ADR 0022). None when there was nothing to find.
     confidence: float | None = None
+
+
+@dataclass(frozen=True)
+class Predicted:
+    """What a Trainer's model found on a Split's images."""
+
+    version: str  # of the training tool
+    predictions: dict[str, list[Prediction]]  # image path → Predictions, down to MIN_CONFIDENCE
 
 
 class StopWithoutTesting(KeyboardInterrupt):
@@ -100,14 +112,17 @@ class Trainer(Protocol):
         """Download the pretrained weights `name` into `folder`; returns where they ended up."""
         ...
 
-    def train(self, model: str, data: Path, run_dir: Path, device: str, settings: dict,
+    def train(self, model: str, data: Path, run_dir: Path, device: str, family: Family, settings: dict,
               attach: Attach = Attach()) -> int:
         """Train with `settings` (a family's settings); returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
         ...
 
-    def evaluate(self, weights: Path, data: Path, split: str, run_dir: Path, device: str, family: Family,
-                 imgsz: int, attach: Attach = Attach()) -> dict:
-        """Test `weights` on `split` at `imgsz`, the size it trained at."""
+    def predict(self, weights: Path, images: list[Path], labels: list[str], family: Family, imgsz: int,
+                device: str, cwd: Path, attach: Attach = Attach()) -> Predicted:
+        """What `weights` finds on `images` at `imgsz`, the size it trained at, down to MIN_CONFIDENCE.
+
+        `labels` are the run's, by class ID. jdas scores the Predictions itself (`evaluate`, ADR 0032).
+        """
         ...
 
     def export(self, weights: Path, family: Family, imgsz: int, attach: Attach = Attach()) -> dict:
@@ -144,7 +159,7 @@ def pretrained_weights(model: str, trainer: Trainer, say: Callable[[str], None],
         return cached
     cache.mkdir(parents=True, exist_ok=True)
     say(f"Downloading {model} into the Weights cache, {cache} ...")
-    failed = f"could not download {model}; is it a model name Ultralytics knows? (see the output above)"
+    failed = f"could not download {model}; is it a model name its training tool knows? (see the output above)"
     with tempfile.TemporaryDirectory(dir=cache, prefix=".download-") as tmp:
         try:
             got = trainer.download(model, Path(tmp), attach=attach)
@@ -269,12 +284,12 @@ def run_training(
     Only one run trains at a time in a runs folder; the run holds its lock for as
     long as it trains, tests and exports (ADR 0013).
     """
+    model = resolve_model(model or family.default_model, family)
     try:
-        settings = run_settings(family, options)
+        settings = run_settings(family, options, model)
     except ValueError as e:
         raise JdasError(str(e)) from None
     training_set = None if plan else check_yolo_folder(folder)
-    model = resolve_model(model or family.default_model)
     runs = (runs or default_runs(folder)).expanduser().resolve()
     name = name or next_run_name(runs, model)
     if "/" in name or name in ("", ".", ".."):
@@ -386,6 +401,9 @@ def _train_test_export(
     device = "0" if trainer.has_gpu() else "cpu"
     if device == "cpu":
         say("jdas: warning: no NVIDIA GPU found; training on the CPU, which can take many hours")
+        if settings.get("batch") == "auto":  # rfdetr finds the batch that fits on CUDA only
+            settings = {**settings, "batch": 4}
+            say("jdas: batch auto needs a GPU; training with batch 4")
     counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
     # Written now, so a run in progress shows what it is; updated after every step (ADR 0013).
     record = _record(family, model, training_set, device, command_line, note, settings)
@@ -403,13 +421,13 @@ def _train_test_export(
 
         interrupted = skip_testing = False
         try:
-            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, settings,
+            code = trainer.train(str(weights), training_set.data_yaml, run_dir, device, family, settings,
                                  attach=attach)
         except KeyboardInterrupt as stopped:
             interrupted, code = True, None
             skip_testing = isinstance(stopped, StopWithoutTesting)
 
-        best = run_dir / "weights" / "best.pt"
+        best = best_weights(run_dir, family)
         if not best.is_file():
             if interrupted:
                 raise JdasError("training was stopped before the first epoch finished; there is no model")
@@ -437,16 +455,12 @@ def _train_test_export(
         split = "test" if training_set.has_test else "val"
         say(f"\nTesting {best} on the {split} Split ...")
         try:
-            evaluation = _evaluation(
-                split,
-                trainer.evaluate(best, training_set.data_yaml, split, run_dir, device, family,
-                                 settings["imgsz"], attach=attach),
-                training_set,
-            )
+            evaluation = evaluate(trainer, best, training_set, split, family, settings["imgsz"], device,
+                                  run_dir, attach)
         except KeyboardInterrupt:  # Ctrl+C or SIGTERM while testing
             return _stopped_during("test", run_dir, record, None, say)
-        record["ultralytics_version"] = evaluation.version
-        record["metrics"] = {"split": split, "overall": asdict(evaluation.overall),
+        record["trainer_version"] = evaluation.version
+        record["metrics"] = {"split": split, "scorer": SCORER, "overall": asdict(evaluation.overall),
                              "labels": [asdict(s) for s in evaluation.labels], "confidence": evaluation.confidence}
         _write_record(run_dir, record)
         say("")
@@ -505,7 +519,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
         "command": command_line,
         "note": note,  # why the run was made; no other file knows
         "family": family.name,
-        "trainer": "ultralytics",
+        "trainer": family.trainer,
         "model": model,  # as asked for: a name such as yolo26m.pt, or a file
         "pretrained": None,  # the weights file it started from (for a name, in the Weights cache)
         "pretrained_sha256": None,  # which weights those were: a name can be re-released (ADR 0018)
@@ -518,7 +532,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
         "settings": {**settings, "device": device},  # what it trained with; imgsz is also what it is tested at
         "interrupted": False,  # stopped while training
         "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
-        "ultralytics_version": None,
+        "trainer_version": None,  # the training tool's; Ultralytics' was ultralytics_version before
         "metrics": None,
         "onnx": None,
         "error": None,  # why the run failed, when it did
@@ -531,17 +545,22 @@ def _write_record(run_dir: Path, record: dict) -> None:
         tmp.write_text(json.dumps(record, indent=2) + "\n")
 
 
-def _evaluation(split: str, raw: dict, training_set: YoloFolder) -> Evaluation:
-    def scores(d: dict) -> Scores:
-        return Scores(d["label"], d.get("images"), d.get("instances"), d["precision"], d["recall"],
-                      d["map50"], d["map50_95"], finite(d.get("f1")))
+def evaluate(trainer: Trainer, weights: Path, training_set: YoloFolder, split: str, family: Family, imgsz: int,
+             device: str, cwd: Path, attach: Attach = Attach()) -> Evaluation:
+    """Test `weights` on `split`: its Trainer predicts, and jdas scores, for every family alike (ADR 0032)."""
+    images = images_of(training_set.splits[split])
+    labels = [training_set.names[i] for i in sorted(training_set.names)]
+    predicted = trainer.predict(weights, images, labels, family, imgsz, device, cwd, attach)
+    # Only the Labels trained on: rfdetr also names some Predictions __background__.
+    predictions = {image: [p for p in found if p.box.label in labels] for image, found in predicted.predictions.items()}
+    scored = score(predictions, {str(image): label_boxes(image, training_set.names) for image in images}, labels)
 
-    overall = scores(raw["overall"])
-    if overall.images is None:
-        overall = Scores(**{**asdict(overall), "images": training_set.splits[split].image_count})
-    confidence = finite(raw.get("confidence"))
-    return Evaluation(split, raw.get("version", "?"), overall, [scores(d) for d in raw["labels"]],
-                      confidence if confidence is not None and 0 < confidence < 1 else None)
+    def scores(d: dict) -> Scores:
+        return Scores(d["label"], d["images"], d["instances"], d["precision"], d["recall"],
+                      d["map50"], d["map50_95"], d["f1"])
+
+    return Evaluation(split, predicted.version, scores(scored["overall"]), [scores(d) for d in scored["labels"]],
+                      scored["confidence"])
 
 
 def format_evaluation(evaluation: Evaluation, weights: Path) -> str:

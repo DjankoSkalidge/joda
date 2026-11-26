@@ -41,7 +41,7 @@ def test_a_run_is_tested_again_at_the_image_size_it_trained_at(tmp_path):
 
     _, trainer = run_test([str(project), "001-yolo26m"])
 
-    assert trainer.sizes == [("evaluate", 960)]
+    assert trainer.sizes == [("predict", 960)]
 
 
 def test_a_run_is_tested_on_the_current_test_reserve_and_the_test_is_added_to_its_record(tmp_path):
@@ -52,13 +52,14 @@ def test_a_run_is_tested_on_the_current_test_reserve_and_the_test_is_added_to_it
     code, trainer = run_test([str(project), "001-yolo26m"])
 
     assert code == 0
-    assert trainer.calls[0][0] == "evaluate" and trainer.calls[0][2] == "test"
+    assert trainer.calls[0][0] == "predict" and trainer.calls[0][2] == "test"
     after = record(project)
     assert after["metrics"] == own  # the run's own test is never changed
     [tested] = after["tests"]
     assert tested["test_fingerprint"] == current_test_fingerprint(Pool.open(project / "pool"), ["cat", "dog"])
     assert tested["test_fingerprint"] != after["test_fingerprint"]
-    assert tested["images"] == 10 and tested["confidence"] == 0.183 and tested["overall"]["f1"] == 0.75
+    assert tested["images"] == 10 and tested["confidence"] == 0.18 and tested["overall"]["f1"] == 1.0
+    assert tested["scorer"] == "jdas"
     assert tested["command"].startswith("jdas test")
 
 
@@ -69,7 +70,7 @@ def test_the_test_set_is_kept_in_the_run_with_its_labels_in_the_runs_class_order
 
     folder = next((project / "runs" / "001-yolo26m" / "tests").iterdir())
     data = (folder / "training_set" / "data.yaml").read_text()
-    assert data.startswith("train: images/test\nval: images/test\ntest: images/test\nnames:\n  0: \"cat\"\n  1: \"dog\"\n")
+    assert data.startswith("train: images/test\nval: images/test\ntest: images/test\nnc: 2\nnames:\n  0: \"cat\"\n  1: \"dog\"\n")
     assert sorted(p.name for p in (folder / "training_set" / "images" / "test").iterdir()) == sorted(
         Pool.open(project / "pool").reserved())
     assert (folder / "training_set" / "labels" / "test" / "p009.txt").read_text().startswith("0 ")
@@ -84,7 +85,7 @@ def test_inspect_starts_at_the_threshold_of_the_newest_test(tmp_path):
 
     run_test([str(project), "001-yolo26m"], trainer=FakeTrainer(confidence=0.31))
 
-    assert best_confidence(onnx) == 0.31  # not the 0.183 of the run's own test
+    assert best_confidence(onnx) == 0.31  # not the 0.18 of the run's own test
 
 
 def test_a_run_already_tested_on_this_test_reserve_is_skipped(tmp_path, capsys):
@@ -97,6 +98,20 @@ def test_a_run_already_tested_on_this_test_reserve_is_skipped(tmp_path, capsys):
     assert trainer.calls == []
     assert len(record(project)["tests"]) == 1
     assert "already tested on this Test reserve" in capsys.readouterr().err
+
+
+def test_a_test_scored_by_ultralytics_is_done_again_by_jdas(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+    run_test([str(project), "001-yolo26m"])
+    path = project / "runs" / "001-yolo26m" / "jdas_train.json"
+    old = json.loads(path.read_text())
+    del old["tests"][0]["scorer"]  # as tested before jdas scored every run (ADR 0032)
+    path.write_text(json.dumps(old))
+
+    _, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert [c[0] for c in trainer.calls] == ["predict"]
+    assert [t.get("scorer") for t in record(project)["tests"]] == [None, "jdas"]
 
 
 def test_a_run_trained_on_some_labels_is_tested_on_those_only(tmp_path):
@@ -118,7 +133,7 @@ def test_all_tests_every_run_with_weights(tmp_path):
     code, trainer = run_test([str(project), "--all"])
 
     assert code == 0
-    assert [c[0] for c in trainer.calls] == ["evaluate", "evaluate"]
+    assert [c[0] for c in trainer.calls] == ["predict", "predict"]
     assert len(record(project, "002-yolo26m")["tests"]) == 1
 
 

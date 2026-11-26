@@ -264,7 +264,9 @@ without a label file are trained as Negative samples, with a warning.
 **After training**, `best.pt` is scored on the test Split, or on val if there is none (which
 flatters it: val picked the best epoch), and a table shows P, R, F1, mAP50 and mAP50-95 per Label.
 P, R and F1 are measured at the Confidence threshold where F1 is best, which is shown and
-recorded too; mAP does not depend on a threshold (ADR 0022).
+recorded too; mAP does not depend on a threshold (ADR 0022). jdas computes these scores itself
+from the model's predictions, the same way for every family, rather than taking the training
+tool's own (ADR 0032).
 Then `Export best.pt to ONNX? [Y/n]`; `-y` exports without asking, and without a terminal
 nothing is exported. `Ctrl+C` stops training; if an epoch finished, the best model so far can
 still be tested and exported. `kill PID` (SIGTERM) stops it too, keeping `best.pt` but skipping
@@ -277,10 +279,9 @@ need Linux or macOS and a local disk. Without a terminal (output to a file or an
 `train` writes its output, Ultralytics' included, to `jdas_train.log` in the run's folder.
 
 Each Training run's folder holds Ultralytics' results (`weights/best.pt`, `results.png`, ...),
-the test results in `test/` (or `val/`), `best.onnx` when exported, `jdas_train.log` when there
-was no terminal, and `jdas_train.json`: the
+`best.onnx` when exported, `jdas_train.log` when there was no terminal, and `jdas_train.json`: the
 command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
-Ultralytics version, scores and ONNX path. It is written before training starts and updated
+the training tool's version, scores and ONNX path. It is written before training starts and updated
 after every step, with when the run started (`date`) and ended (`ended`), and why it failed
 (`error`), when it did.
 
@@ -295,9 +296,10 @@ Scores each run's `best.pt` again on the Project's current Test reserve, for the
 trained on (ADR 0023). The Test reserve grows as images are annotated, so runs trained at
 different times were scored on different test Splits; testing them again on the current one
 makes their scores comparable, and gives older runs their F1 and Confidence threshold
-(ADR 0022). A run already tested on this Test reserve is skipped. Each test is added to the
-run's `jdas_train.json` under `tests`, and its Training set and Ultralytics' output are kept in
-`tests/<date>-<fingerprint>/` in the run's folder; the run's own test stays as it was. The
+(ADR 0022). A run already tested on this Test reserve is skipped, unless that test still has
+Ultralytics' own scores from before jdas scored every run (ADR 0032): `jdas test --all` once makes
+every run's newest scores jdas's. Each test is added to the run's `jdas_train.json` under `tests`,
+and its Training set is kept in `tests/<date>-<fingerprint>/` in the run's folder; the run's own test stays as it was. The
 Dashboard shows a run's newest test, lists the others, and inspect starts at the newest test's
 threshold. It refuses while a run trains or is tested, since both use the GPU, and train
 refuses while a run is tested.
