@@ -1,0 +1,46 @@
+// A stand-in for jdas serve: records every request the page sends and answers it.
+type Sent = { method: string; path: string; body: unknown };
+type Answer = { status?: number; body: unknown };
+type Handler = (request: Sent) => Answer | undefined;
+
+let sent: Sent[] = [];
+let handlers: Handler[] = [];
+
+/** Answer requests: the first handler that returns an answer wins; otherwise 404. */
+export function answer(handler: Handler): void {
+  handlers.push(handler);
+}
+
+/** The requests sent so far, optionally only those to `path` with `method`. */
+export function requests(method?: string, path?: string): Sent[] {
+  return sent.filter((r) => (!method || r.method === method) && (!path || r.path === path));
+}
+
+/** The body of the one request sent to `path` with `method`. */
+export function bodyOf(method: string, path: string): unknown {
+  const matching = requests(method, path);
+  if (matching.length !== 1) throw new Error(`expected one ${method} ${path}, got ${matching.length}`);
+  return matching[0]?.body;
+}
+
+export function resetApi(): void {
+  sent = [];
+  handlers = [];
+}
+
+export async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const request = input instanceof Request ? input : new Request(input, init);
+  const text = await request.text();
+  const record: Sent = { method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined };
+  sent.push(record);
+  for (const handler of handlers) {
+    const reply = handler(record);
+    if (reply) {
+      return new Response(JSON.stringify(reply.body), {
+        status: reply.status ?? 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+  return new Response(JSON.stringify({ detail: "not found" }), { status: 404, headers: { "Content-Type": "application/json" } });
+}

@@ -421,7 +421,8 @@ something must also come from the Dashboard's own page (its `Origin`), as JSON w
 uv run pytest
 ```
 
-The Dashboard's page is a React + TypeScript app in `frontend/` (needs Node.js 20.19 or newer).
+The Dashboard's page is a React + TypeScript app in `frontend/` (needs Node.js 20.19 or newer;
+its tests, and so `./build_release.sh`, need 22.22 or newer).
 To work on it, run the Vite dev server and `jdas serve` side by side, and open the link
 `jdas serve` prints: the dev server passes the API on to it, and reloads the page on every save.
 
@@ -430,7 +431,10 @@ cd frontend && npm install && npm run dev        # http://127.0.0.1:5173, the pa
 jdas serve ~/projects/cats --dev-page http://127.0.0.1:5173
 ```
 
-`npm run typecheck` checks the page against the API. Its types are generated from
+`npm test` runs the page's tests (Vitest, in `frontend/src/**/*.test.ts(x)`): the logic that lives
+only in the page, such as which test set Compare runs scores on, and what the add-to-pool and
+Train forms send. They run against a fake API (`src/test/fakeApi.ts`), so no `jdas serve` is
+needed. `npm run typecheck` checks the page against the API. Its types are generated from
 `frontend/openapi.json` before every dev, build and typecheck run. `./build_release.sh` builds
 the page into `src/jdas/dashboard/static/` and then the wheel, and refuses a wheel without it.
 

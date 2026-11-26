@@ -1,0 +1,55 @@
+// What jdas serve answers, as typed objects: a field the API renames or adds breaks the type check.
+import type { Config, RunDetail, RunTest, Scores } from "../api/client";
+
+export const config: Config = {
+  add_to_pool: {
+    types: ["images", "videos", "both"],
+    default_types: "both",
+    share_types: ["equal", "square", "random"],
+    default_share_type: "equal",
+    min_size: 320,
+    blur_threshold: 50,
+    frame_gap: 60,
+    max_frames_per_video: 10,
+    running_low: 100,
+  },
+  train: {
+    families: [
+      { name: "yolo", title: "YOLO", default_model: "yolo26m", models: ["yolo26n", "yolo26m"], settings: {} },
+      {
+        name: "rt-detr", title: "RT-DETR", default_model: "rtdetr-l", models: ["rtdetr-l"],
+        settings: { optimizer: "AdamW", lr0: 0.0001 },
+      },
+    ],
+    val: 0.2,
+    negatives: 0.1,
+    settings: { epochs: 150, patience: 30, imgsz: 640, batch: 0.85, cache: "ram" },
+    options: [
+      { key: "epochs", label: "Epochs", kind: "int", help: "train at most N epochs", low: 1, above: false, high: null, step: null, choices: [], default: null },
+      {
+        key: "optimizer", label: "Optimizer", kind: "choice", help: "auto picks one", low: null, above: false, high: null,
+        step: null, choices: ["auto", "SGD", "AdamW", "Adam"], default: "auto",
+      },
+      { key: "lr0", label: "Learning rate (lr0)", kind: "float", help: "the learning rate", low: 0, above: true, high: 1, step: null, choices: [], default: null },
+    ],
+  },
+  inspect: { min_confidence: 0.25, min_confidence_lowest: 0.05, min_confidence_highest: 0.95, statuses: ["annotated", "negative"] },
+  test_reserve: { fraction: 0.1, negative_ratio: 0.1 },
+  windows: { available: true, reason: null },
+};
+
+export function scores(map50_95: number): Scores {
+  return { label: "all", images: 10, instances: 20, precision: 0.8, recall: 0.7, map50: 0.9, map50_95, f1: 0.75 };
+}
+
+export function test(fingerprint: string | null, date: string, map50_95 = 0.5, split = "test"): RunTest {
+  return {
+    by: "test", confidence: 0.3, date, images: 10, label_scores: [], scores: scores(map50_95), split,
+    test_fingerprint: fingerprint,
+  };
+}
+
+/** A run with only what Compare runs reads; the rest of RunDetail is left out. */
+export function run(name: string, tests: RunTest[]): RunDetail {
+  return { name, tests } as RunDetail;
+}

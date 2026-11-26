@@ -193,7 +193,7 @@ const IMAGES_ONLY = "Only for video frames; Pick from is set to images.";
  * form gains every other option, with dividers and tips. Advanced values live only while the
  * advanced view is open: leaving it clears them, so none is ever sent unseen.
  */
-function AddForm(props: {
+export function AddForm(props: {
   config: Config;
   pool?: PoolSummary;
   advanced: boolean;

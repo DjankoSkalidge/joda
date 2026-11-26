@@ -12,7 +12,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 # The front end's types come from the committed schema; it must match the API.
 uv run pytest -q tests/test_dashboard.py -k committed_schema
 
-(cd frontend && npm ci && npm run build)
+(cd frontend && npm ci && npm test && npm run build)
 test -f src/jdas/dashboard/static/index.html
 
 rm -rf dist
