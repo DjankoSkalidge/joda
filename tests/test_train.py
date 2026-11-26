@@ -8,7 +8,8 @@ from jdas.box import Box
 from jdas.cli import _build_parser, main
 from jdas.errors import JdasError
 from jdas.pool import Pool, TestReserve
-from jdas.train import StopWithoutTesting, pretrained_weights, sha256_of, train_command, weights_cache
+from jdas.train import StopWithoutTesting, pretrained_weights, sha256_of, weights_cache
+from jdas.trainers.ultralytics import train_command
 from jdas.training_run import (
     FAMILIES,
     OPTIONS,
@@ -743,7 +744,7 @@ def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
     import threading
     import time
 
-    from jdas.train import _run
+    from jdas.train import run_process
 
     ready, stopped = tmp_path / "ready", tmp_path / "stopped"
     child = (
@@ -760,7 +761,7 @@ def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
 
     threading.Thread(target=terminate_once_ready, daemon=True).start()
     with pytest.raises(StopWithoutTesting):
-        _run([sys.executable, "-c", child, str(ready), str(stopped)], cwd=tmp_path)
+        run_process([sys.executable, "-c", child, str(ready), str(stopped)], cwd=tmp_path)
 
     assert stopped.exists()  # it got Ctrl+C, and was waited for until it had finished
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL

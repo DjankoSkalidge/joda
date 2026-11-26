@@ -676,7 +676,8 @@ def _train(
     ask: Callable[[str], bool | None] | None,
 ) -> int:
     from jdas.project import resolve_pool
-    from jdas.train import Ultralytics, ask_in_terminal, run_training
+    from jdas.train import ask_in_terminal, run_training
+    from jdas.trainers.ultralytics import Ultralytics
     from jdas.training_run import FAMILIES, OPTIONS
 
     args.folder = resolve_pool(args.folder)
@@ -700,7 +701,7 @@ def _train(
 
 def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) -> int:
     from jdas.reserve_test import test_runs
-    from jdas.train import Ultralytics
+    from jdas.trainers.ultralytics import Ultralytics
 
     tested = test_runs(args.project.expanduser().resolve(), args.runs, args.all, trainer or Ultralytics(), command_line)
     done = [t.run for t in tested if t.evaluation]
