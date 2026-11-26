@@ -13,6 +13,7 @@ from jdas.pool import Box, Pool, TestReserve
 class FakeDetector:
     labels = ["cat", "dog"]
     device = "CPU"
+    input_size = (640, 640)
 
     def predict(self, image):
         return [Prediction(Box("cat", 0.5, 0.5, 0.2, 0.2), 0.8)]
@@ -485,3 +486,62 @@ def test_a_box_of_a_label_the_model_does_not_know_is_no_mistake(tmp_path):
     ui.session._index = ui.session.images.index("t2.jpg")
     assert ui.session.manual_status is ManualStatus.ANNOTATED
     assert ui.session.disagreement.missed == 0  # the bird is not counted against the model
+
+
+# --- --tiled (ADR 0029) ---------------------------------------------------------------
+
+
+def test_tiles_start_off_and_tiled_starts_them_on(tmp_path):
+    make_image(tmp_path / "images", "a.jpg")
+
+    _, off, _ = run(["inspect", "best.onnx", str(tmp_path / "images")])
+    _, on, _ = run(["inspect", "best.onnx", str(tmp_path / "images"), "--tiled"])
+
+    assert off.session.can_tile and not off.session.tiled
+    assert on.session.tiled
+
+
+class SizeRecordingDetector(FakeDetector):
+    def __init__(self):
+        self.sizes = []
+
+    def predict(self, image):
+        self.sizes.append(image.size)
+        return []
+
+
+def test_tiles_are_the_models_input_size_and_overlap_as_given(tmp_path):
+    make_image(tmp_path / "images", "big.jpg", size=(1000, 500))
+    detector = SizeRecordingDetector()
+
+    _, ui, _ = run(["inspect", "best.onnx", str(tmp_path / "images"), "--tiled", "--tile-overlap", "0.5"],
+                   load_model=lambda model, min_score: detector)
+    ui.session.predictions
+
+    # the whole image, then tiles starting at 0, 320 and 360
+    assert detector.sizes == [(1000, 500), (640, 500), (640, 500), (640, 500)]
+
+
+def test_an_overlap_out_of_range_is_refused(tmp_path, capsys):
+    make_image(tmp_path / "images", "a.jpg")
+
+    with pytest.raises(SystemExit):
+        run(["inspect", "best.onnx", str(tmp_path / "images"), "--tile-overlap", "0.9"])
+
+    assert "--tile-overlap must be from 0.05 to 0.75" in capsys.readouterr().err
+
+
+class TileTogglingUI:
+    def __call__(self, session, labels):
+        session.toggle_tiled()
+
+
+def test_the_command_to_continue_follows_whether_tiles_were_on_at_the_end(tmp_path, capsys):
+    make_image(tmp_path, "a.jpg")
+    load = lambda model, min_score: FakeDetector()
+
+    main(["inspect", "best.onnx", str(tmp_path)], inspect_ui=TileTogglingUI(), load_model=load)
+    assert f"to continue: jdas inspect best.onnx {tmp_path} --tiled --start-from a.jpg" in capsys.readouterr().err
+
+    main(["inspect", "best.onnx", str(tmp_path), "--tiled"], inspect_ui=TileTogglingUI(), load_model=load)
+    assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from a.jpg" in capsys.readouterr().err

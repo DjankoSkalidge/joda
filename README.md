@@ -304,6 +304,7 @@ jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --test-rese
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated negative incomplete
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --mistakes   # only where the model is wrong
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --tiled      # also tiles, for small objects
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid

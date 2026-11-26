@@ -272,6 +272,7 @@ class Detector:
         model_input = self._session.get_inputs()[0]
         self._input_name = model_input.name
         self._width, self._height = input_size(model_input.shape, metadata.get("imgsz"))
+        self.input_size = (self._width, self._height)  # jdas only: the tile size of a Tiled inspection
         self._dtype = np.float16 if model_input.type == "tensor(float16)" else np.float32
         self._min_score = min_score
         self.rtdetr = is_rtdetr(metadata.get("description", ""))

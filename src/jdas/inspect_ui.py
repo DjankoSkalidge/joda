@@ -58,6 +58,10 @@ class InspectionWindow:
         if session.has_manual:
             self.mistakes_button = tk.Button(actions, command=self._do(self.toggle_mistakes))
             self.mistakes_button.pack(side="right", padx=4)
+        self.tiles_button = None
+        if session.can_tile:
+            self.tiles_button = tk.Button(actions, command=self._do(session.toggle_tiled))
+            self.tiles_button.pack(side="right", padx=4)
         self.mark_button = tk.Button(actions, command=self._do(session.toggle_mark))
         self.mark_button.pack(side="right", padx=4)
         self.manual_button = None
@@ -69,6 +73,8 @@ class InspectionWindow:
         if session.has_manual:
             hint += "    ·    Manual Boxes are dashed, with the Label in italics below"
             hint += "    ·    W shows only the Mistakes"
+        if session.can_tile:
+            hint += "    ·    T adds Predictions from tiles at full resolution, tagged ▪"
         tk.Label(root, text=hint, fg="gray", anchor="w").pack(fill="x", padx=8, pady=(0, 6))
 
         self.canvas.bind("<Configure>", lambda _e: self.render())
@@ -83,6 +89,7 @@ class InspectionWindow:
             ("<KeyPress-b>", session.toggle_manual),
             ("<KeyPress-m>", session.toggle_mark),
             ("<KeyPress-w>", self.toggle_mistakes),
+            ("<KeyPress-t>", session.toggle_tiled),
         ]:
             root.bind(key, lambda _e, action=action: self._do(action)())
         root.bind("<KeyPress-space>", self.on_space_press)
@@ -176,9 +183,15 @@ class InspectionWindow:
             return
         s = self.session
         index, total = s.position
-        predictions = s.predictions  # runs the model the first time an image is shown
+        if s.tiles_pending:  # seconds on a large image: say so before the window stops answering
+            self.status.config(text=f"{index} / {total}    {s.image_name}    running the model on tiles…", fg="black")
+            self.root.update_idletasks()
+        predictions = s.predictions  # runs the model the first time an image is shown (and its tiles)
+        from_tiles = {id(p) for p in s.tile_predictions}
         parts = [f"{index} / {total}", s.image_name, f"threshold {s.threshold:.2f}",
                  f"{len(predictions)} Prediction{'' if len(predictions) == 1 else 's'}"]
+        if s.tiled:
+            parts.append(f"tiles on: {len(from_tiles)} from tiles")
         if s.manual_status is not None:
             parts.append(f"[{s.manual_status.value}]")
         if s.only_mistakes:
@@ -198,6 +211,8 @@ class InspectionWindow:
             self.manual_button.config(text=f"{verb} manual bounding boxes (B)")
         if self.mistakes_button is not None:
             self.mistakes_button.config(text=f"Only Mistakes: {'on' if s.only_mistakes else 'off'} (W)")
+        if self.tiles_button is not None:
+            self.tiles_button.config(text=f"Tiles: {'on' if s.tiled else 'off'} (T)")
 
         self.canvas.delete("all")
         image = s.image
@@ -218,7 +233,8 @@ class InspectionWindow:
         if not self.hide_predictions:
             for prediction in reversed(predictions):  # best drawn last, on top
                 box = prediction.box
-                self._draw(view, box, f"{box.label} {prediction.confidence:.2f}")
+                mark = " ▪" if id(prediction) in from_tiles else ""
+                self._draw(view, box, f"{box.label} {prediction.confidence:.2f}{mark}")
         if s.in_test_reserve:
             self._badge(view, "TEST RESERVE")
 

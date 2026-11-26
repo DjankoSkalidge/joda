@@ -34,6 +34,7 @@ from jdas.project_log import now as log_now
 from jdas.annotation import AnnotationSession, Summary
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.source_folders import BY_HAND
+from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP, predict_tiles
 from jdas.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
@@ -313,6 +314,18 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         "Confidence threshold miss a Manual Box or add one; toggle it in the window with W. "
         "FOLDER needs Manual Boxes (default: every image)",
     )
+    parser.add_argument(
+        "--tiled", action="store_true",
+        help="start with tiles on: the model also runs on overlapping tiles of each image the size of its "
+        "input, at full resolution, and what it finds there that it did not on the whole image is added, "
+        "tagged ▪; toggle it in the window with T. Finds small objects in large photos, but takes a run "
+        "per tile, and the threshold was measured without tiles (default: tiles off)",
+    )
+    parser.add_argument(
+        "--tile-overlap", type=float, default=DEFAULT_OVERLAP, metavar="F",
+        help=f"how much of a tile's width and height the next tile shares, {MIN_OVERLAP} to {MAX_OVERLAP}; "
+        f"an object smaller than the overlap is always whole in some tile (default: {DEFAULT_OVERLAP})",
+    )
     parser.set_defaults(inspect_parser=parser)
 
 
@@ -506,6 +519,8 @@ def _inspect(
 ) -> int:
     if args.min_confidence is not None and not MIN_THRESHOLD <= args.min_confidence <= MAX_THRESHOLD:
         args.inspect_parser.error(f"--min-confidence must be from {MIN_THRESHOLD} to {MAX_THRESHOLD}")
+    if not MIN_OVERLAP <= args.tile_overlap <= MAX_OVERLAP:
+        args.inspect_parser.error(f"--tile-overlap must be from {MIN_OVERLAP} to {MAX_OVERLAP}")
     if not args.folder.is_dir():
         raise JdasError(f"{args.folder} is not a folder")
     if args.mistakes and args.status and not {STATUSES[s] for s in args.status} & JUDGED:
@@ -544,9 +559,13 @@ def _inspect(
     threshold = args.min_confidence
     if threshold is None:
         threshold = starting_threshold(args.model)
+    tile, overlap = model.input_size, args.tile_overlap
     session = InspectionSession(
-        args.folder, images, model.predict, threshold, manual, start, args.mistakes, labels=list(model.labels)
+        args.folder, images, model.predict, threshold, manual, start, args.mistakes, labels=list(model.labels),
+        predict_tiles=lambda image: predict_tiles(model.predict, image, tile, overlap), tiled=args.tiled,
     )
+    print(f"Tiles of {tile[0]}x{tile[1]} with overlap {overlap}: {'on' if args.tiled else 'off'}, T toggles",
+          file=sys.stderr)
     ui(session, labels)
 
     marked = session.marked
@@ -559,7 +578,7 @@ def _inspect(
     index, total = session.position
     print(
         f"Stopped at {session.image_name} ({index} of {total}); to continue: "
-        f"{_continue_command(command_line, session.image_name, session.only_mistakes)}",
+        f"{_continue_command(command_line, session.image_name, session.only_mistakes, session.tiled)}",
         file=sys.stderr,
     )
     return 0
@@ -587,8 +606,8 @@ def _start_index(args: argparse.Namespace, images: list[str]) -> int:
     raise JdasError(f"--start-from {args.start_from} is not an image in {args.folder}")
 
 
-def _continue_command(command_line: str, image: str, mistakes: bool) -> str:
-    """The inspect command as typed, with --start-from set to `image` and --mistakes as it ended."""
+def _continue_command(command_line: str, image: str, mistakes: bool, tiled: bool = False) -> str:
+    """The inspect command as typed, with --start-from set to `image` and --mistakes and --tiled as it ended."""
     words = shlex.split(command_line)
     kept: list[str] = []
     skip = False
@@ -597,9 +616,9 @@ def _continue_command(command_line: str, image: str, mistakes: bool) -> str:
             skip = False
         elif word == "--start-from":
             skip = True
-        elif not word.startswith("--start-from=") and word != "--mistakes":
+        elif not word.startswith("--start-from=") and word not in ("--mistakes", "--tiled"):
             kept.append(word)
-    options = [*(["--mistakes"] if mistakes else []), "--start-from", image]
+    options = [*(["--mistakes"] if mistakes else []), *(["--tiled"] if tiled else []), "--start-from", image]
     if "--" in kept:  # as the Dashboard starts it: options go before the positionals
         at = kept.index("--")
         return shlex.join([*kept[:at], *options, *kept[at:]])

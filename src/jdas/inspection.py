@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 from jdas.detector import Prediction
 from jdas.media import SOURCE_IMAGE_EXTENSIONS
 from jdas.pool import METADATA_FILENAME, Box, Pool
+from jdas.tiling import merge
 from jdas.yolo_folder import DATA_YAML, read_data_yaml_names
 
 MIN_THRESHOLD = 0.05
@@ -275,6 +276,8 @@ class InspectionSession:
         start: int = 0,
         only_mistakes: bool = False,
         labels: list[str] | None = None,
+        predict_tiles: Callable[[Image.Image], list[Prediction]] | None = None,
+        tiled: bool = False,
     ):
         if not images:
             raise ValueError("an Inspection needs at least one image")
@@ -293,6 +296,13 @@ class InspectionSession:
         self._marked: set[str] = set()
         self._predictions: dict[str, list[Prediction]] = {}
         self._errors: dict[str, str] = {}
+        # Tiled inspection (ADR 0029): the tiles' Predictions, cached apart from the whole
+        # image's, so switching tiles off and on again never runs the model again.
+        self._predict_tiles = predict_tiles
+        self.tiled = tiled and predict_tiles is not None
+        self._tile_predictions: dict[str, list[Prediction]] = {}
+        self._tile_errors: dict[str, str] = {}
+        self._merged: tuple[str, float, list[Prediction]] | None = None
         self._image: tuple[str, Image.Image | None] | None = None
 
     # --- where we are
@@ -340,6 +350,9 @@ class InspectionSession:
     def error(self) -> str | None:
         """Why the current image or its Predictions could not be shown, if so."""
         self._all_predictions()
+        if self.tiled:
+            self._all_tile_predictions()
+            return self._errors.get(self.image_name) or self._tile_errors.get(self.image_name)
         return self._errors.get(self.image_name)
 
     def _all_predictions(self) -> list[Prediction]:
@@ -355,10 +368,58 @@ class InspectionSession:
             self._predictions[name] = found
         return self._predictions[name]
 
+    def _all_tile_predictions(self) -> list[Prediction]:
+        """The current image's tile Predictions, at every confidence, not yet merged; run once per image."""
+        name = self.image_name
+        if self._predict_tiles is None or name in self._errors:  # no image, or the model already failed on it
+            return []
+        if name not in self._tile_predictions:
+            picture = self.image
+            found: list[Prediction] = []
+            if picture is not None:
+                try:
+                    found = self._predict_tiles(picture)
+                except Exception as e:  # as for the whole image: shown, not fatal
+                    self._tile_errors[name] = f"the model failed on a tile of this image: {e}"
+            self._tile_predictions[name] = found
+        return self._tile_predictions[name]
+
     @property
     def predictions(self) -> list[Prediction]:
-        """The current image's Predictions at or above the Confidence threshold, best first."""
-        return [p for p in self._all_predictions() if p.confidence >= self.threshold]
+        """The current image's Predictions at or above the Confidence threshold, best first.
+
+        With tiles on, those of the tiles that add to the whole image's are among them.
+        """
+        whole = [p for p in self._all_predictions() if p.confidence >= self.threshold]
+        if not self.tiled:
+            return whole
+        return sorted([*whole, *self.tile_predictions], key=lambda p: p.confidence, reverse=True)
+
+    @property
+    def tile_predictions(self) -> list[Prediction]:
+        """The Predictions that tiles add at the Confidence threshold; none with tiles off (ADR 0029)."""
+        if not self.tiled:
+            return []
+        name = self.image_name
+        if self._merged is None or self._merged[:2] != (name, self.threshold):
+            whole = [p for p in self._all_predictions() if p.confidence >= self.threshold]
+            tiles = [p for p in self._all_tile_predictions() if p.confidence >= self.threshold]
+            self._merged = (name, self.threshold, merge(whole, tiles))
+        return self._merged[2]
+
+    @property
+    def tiles_pending(self) -> bool:
+        """Whether showing the current image will first run the model on its tiles."""
+        name = self.image_name
+        return self.tiled and name not in self._tile_predictions and name not in self._errors
+
+    @property
+    def can_tile(self) -> bool:
+        return self._predict_tiles is not None
+
+    def toggle_tiled(self) -> None:
+        if self.can_tile:
+            self.tiled = not self.tiled
 
     # --- Confidence threshold
 

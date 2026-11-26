@@ -596,3 +596,103 @@ def test_a_training_set_has_no_test_reserve_to_show(tmp_path):
 
     assert not session.in_test_reserve
     assert session.disagreement is not None  # label files are judged too
+
+
+# --- Tiled inspection (ADR 0029) ----------------------------------------------------------
+
+
+def at_tile(cx, confidence, label="cat"):
+    return Prediction(Box(label, cx, 0.5, 0.1, 0.1), confidence)
+
+
+def tiled_session(tmp_path, whole, tiles, **kwargs):
+    whole_model, tile_model = FakeModel(whole), FakeModel(tiles)
+    session = session_for(tmp_path, ["a.jpg", "b.jpg"], whole_model, predict_tiles=tile_model, **kwargs)
+    return session, whole_model, tile_model
+
+
+def test_without_a_tile_predictor_there_is_nothing_to_toggle(tmp_path):
+    session = session_for(tmp_path, ["a.jpg"], tiled=True)
+
+    assert not session.can_tile and not session.tiled
+    session.toggle_tiled()
+    assert not session.tiled
+
+
+def test_tiles_are_off_until_toggled_and_then_add_their_predictions(tmp_path):
+    whole = [at_tile(0.2, 0.9)]
+    added = at_tile(0.8, 0.7)
+    session, _, tile_model = tiled_session(tmp_path, whole, [added])
+
+    assert session.predictions == whole and session.tile_predictions == []
+    assert tile_model.calls == 0
+
+    session.toggle_tiled()
+    assert session.predictions == [*whole, added]
+    assert session.tile_predictions == [added]
+
+
+def test_a_tile_prediction_of_what_the_whole_image_found_is_not_added(tmp_path):
+    session, _, _ = tiled_session(tmp_path, [at_tile(0.2, 0.5)], [at_tile(0.2, 0.9)], tiled=True)
+
+    assert [p.confidence for p in session.predictions] == [0.5]
+
+
+def test_tile_predictions_merge_at_the_threshold(tmp_path):
+    # Below the threshold, the whole image's Prediction must not hide the tile's.
+    whole = [at_tile(0.2, 0.2)]
+    from_tile = at_tile(0.2, 0.6)
+    session, _, _ = tiled_session(tmp_path, whole, [from_tile], tiled=True, threshold=0.1)
+
+    assert session.tile_predictions == []
+    session.set_threshold(0.3)
+    assert session.predictions == [from_tile]
+
+
+def test_toggling_tiles_runs_each_model_once_per_image(tmp_path):
+    session, whole_model, tile_model = tiled_session(tmp_path, [], [at_tile(0.8, 0.7)])
+
+    for _ in range(3):
+        session.toggle_tiled()
+        session.predictions
+    session.next()
+    session.predictions  # tiles are on: both run on b.jpg
+    session.previous()
+    session.predictions
+
+    assert (whole_model.calls, tile_model.calls) == (2, 2)
+    assert session.tiles_pending is False
+
+
+def test_tiles_failing_show_an_error_but_not_with_tiles_off(tmp_path):
+    def failing(image):
+        raise RuntimeError("out of memory")
+
+    session = session_for(tmp_path, ["a.jpg"], FakeModel([at_tile(0.2, 0.9)]), predict_tiles=failing, tiled=True)
+
+    assert "a tile of this image: out of memory" in session.error
+    assert len(session.predictions) == 1
+    session.toggle_tiled()
+    assert session.error is None
+
+
+def test_an_image_the_whole_model_failed_on_runs_no_tiles(tmp_path):
+    def failing(image):
+        raise RuntimeError("bad model")
+
+    tile_model = FakeModel([at_tile(0.8, 0.7)])
+    session = session_for(tmp_path, ["a.jpg"], failing, predict_tiles=tile_model, tiled=True)
+
+    assert session.predictions == []
+    assert tile_model.calls == 0
+
+
+def test_mistakes_are_judged_with_the_tiles_when_they_are_on(tmp_path):
+    # 41 has a Manual cat the whole image misses and a tile finds.
+    cat = Prediction(CAT, 0.9)
+    model = mistakes_pool(tmp_path, {}, {41: [CAT]})
+    session = mistakes_session(tmp_path, model, predict_tiles=lambda image: [cat])
+
+    assert session.disagreement == Disagreement(missed=1, extra=0)
+    session.toggle_tiled()
+    assert session.disagreement == Disagreement(missed=0, extra=0)
