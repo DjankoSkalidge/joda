@@ -317,9 +317,10 @@ jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --tiled    
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid
-rectangle with the Label and confidence. `MODEL` is the ONNX export (`yolo export ... format=onnx`),
-the same file another tool uses; YOLO and RT-DETR exports both work. Nothing in the
-folder is changed.
+rectangle with the Label and confidence. `MODEL` is the ONNX export a Training run wrote into its
+`weights/` (or `yolo export ... format=onnx`); YOLO, RT-DETR and RF-DETR exports all work, RF-DETR's
+(`rfdetr-medium.onnx`, ...) read by the metadata rfdetr writes into them (ADR 0031). YOLO and RT-DETR
+exports are the same files another tool uses. Nothing in the folder is changed.
 
 `--status` shows only the Pool images with the given statuses, one or more of: `annotated`,
 `negative` (Negative samples), `incomplete`, `unannotated` and `discarded`. It needs a Pool (a folder

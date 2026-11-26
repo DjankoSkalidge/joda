@@ -1,4 +1,4 @@
-"""Running a YOLO detection model, exported to ONNX by Ultralytics, on ONNX Runtime (ADR 0006).
+"""Running a detection model exported to ONNX, by Ultralytics or rfdetr, on ONNX Runtime (ADR 0006, 0031).
 
 Copied from another tool; the two copies
 are independent, so a fix in one should be made in the other.
@@ -15,6 +15,14 @@ understood:
 - an RT-DETR export, also shape (1, N, 6) but centre-x, centre-y, width, height
   as fractions of the model input, score, label number. It is told apart by the
   model's description ("Ultralytics rt-detr-l model ...").
+
+An RF-DETR export (jdas only, ADR 0031) is told apart by the `rfdetr_inference`
+metadata rfdetr writes into it, which says how to feed it and read it: the image
+stretched to the input size (no letterbox) and normalised with a mean and std, and
+two outputs, boxes as centre-x, centre-y, width, height in fractions of the image,
+and one logit per label for each of N queries, plus a background slot. It is read
+as rfdetr reads it, so inspect sees what the run's test scored: a sigmoid per label,
+the most confident (query, label) pairs, and no duplicate removal.
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +47,7 @@ IOU_THRESHOLD = 0.45  # overlap above which two boxes of one label count as the 
 MAX_BOXES = 3000  # most boxes considered for duplicate removal, best first
 _PAD_VALUE = 114  # grey that fills the padding around a letterboxed image, as in Ultralytics
 _PRECISION = 6  # decimals of normalised coordinates, as for drawn Boxes
+RFDETR_METADATA = "rfdetr_inference"  # the metadata key rfdetr writes into its exports
 
 INSTALL_HINT = (
     "jdas inspect needs ONNX Runtime; install it with './install.sh --extra inspect' "
@@ -152,6 +162,77 @@ def decode_rtdetr(
     return boxes[kept], scores[kept], labels[kept]
 
 
+@dataclass(frozen=True)
+class RfdetrLayout:
+    """How an RF-DETR export is fed and read, from the metadata rfdetr writes into it."""
+
+    names: list[str]
+    mean: np.ndarray  # per channel, of pixels scaled by pixel_scale
+    std: np.ndarray
+    pixel_scale: float
+    boxes: str  # the output with the boxes
+    logits: str  # the output with the label logits
+    top_k: int  # (query, label) pairs kept, the most confident first
+
+
+def rfdetr_layout(text: str) -> RfdetrLayout:
+    """Read an RF-DETR export's metadata; ValueError when it is not a layout this module understands."""
+    try:
+        meta = json.loads(text)
+        expected = {"task": "detect", "box_format": "cxcywh_normalized", "channel_order": "RGB",
+                    "resize_interpolation": "bilinear", "resize_antialias": False}
+        if unexpected := [f"{key} {meta.get(key)!r}" for key, value in expected.items() if meta.get(key) != value]:
+            raise ValueError(f"an RF-DETR export with {', '.join(unexpected)}, which jdas cannot read")
+        names = meta["class_names"]
+        if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+            raise ValueError("an RF-DETR export without label names")
+        mean, std = (np.array(meta[key], dtype=np.float32).reshape(3) for key in ("means", "stds"))
+        return RfdetrLayout(names, mean, std, float(meta["pixel_scale"]), str(meta["outputs"]["pred_boxes"]),
+                            str(meta["outputs"]["pred_logits"]), int(meta.get("num_select", 300)))
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ValueError(f"cannot read its {RFDETR_METADATA} metadata ({error!r})") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"cannot read its {RFDETR_METADATA} metadata") from error
+
+
+def stretch(image: np.ndarray, width: int, height: int) -> np.ndarray:
+    """An image resized to width x height, ignoring its shape, bilinear without antialiasing.
+
+    As torch's resize(antialias=False), which rfdetr uses: PIL antialiases when it
+    shrinks, which would feed the model softer images than it trained on. Returns floats.
+    """
+    in_height, in_width = image.shape[:2]
+    ys = np.clip((np.arange(height) + 0.5) * in_height / height - 0.5, 0, in_height - 1)
+    xs = np.clip((np.arange(width) + 0.5) * in_width / width - 0.5, 0, in_width - 1)
+    y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
+    y1, x1 = np.minimum(y0 + 1, in_height - 1), np.minimum(x0 + 1, in_width - 1)
+    wy, wx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
+    pixels = image.astype(np.float32)
+    top = pixels[y0][:, x0] * (1 - wx) + pixels[y0][:, x1] * wx
+    bottom = pixels[y1][:, x0] * (1 - wx) + pixels[y1][:, x1] * wx
+    return (top * (1 - wy) + bottom * wy).astype(np.float32)
+
+
+def decode_rfdetr(
+    boxes: np.ndarray, logits: np.ndarray, label_count: int, min_score: float, top_k: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Turn RF-DETR's outputs into (boxes as centre-x/centre-y/width/height fractions, scores, labels).
+
+    One sigmoid per label (a query can be two labels at once); the last slot, past the
+    labels, is the background and is left out.
+    """
+    if boxes.ndim != 3 or boxes.shape[0] != 1 or boxes.shape[2] != 4 or logits.ndim != 3 \
+            or logits.shape[:2] != boxes.shape[:2] or logits.shape[2] not in (label_count, label_count + 1):
+        raise UnsupportedOutput(f"RF-DETR output of shapes {list(boxes.shape)} and {list(logits.shape)} "
+                                f"for a model with {label_count} labels")
+    scores = 1 / (1 + np.exp(-np.clip(logits[0, :, :label_count].astype(np.float32), -50, 50)))
+    flat = scores.ravel()
+    best = np.argsort(-flat, kind="stable")[:top_k]
+    best = best[flat[best] >= min_score]
+    queries, labels = np.divmod(best, label_count)
+    return boxes[0][queries].astype(np.float32), flat[best], labels.astype(np.int64)
+
+
 def is_rtdetr(description: str) -> bool:
     """Whether an Ultralytics model description names an RT-DETR model."""
     return re.search(r"rt-?detr", description, re.IGNORECASE) is not None
@@ -256,18 +337,26 @@ class Detector:
     def __init__(self, model: Path, min_score: float) -> None:
         self._session = _create_session(model)
         metadata = self._session.get_modelmeta().custom_metadata_map
-        if "names" not in metadata:
-            raise ModelUnavailable(
-                f"{model} has no label names; export it with Ultralytics "
-                "(yolo export model=... format=onnx)"
-            )
-        task = metadata.get("task", "detect")
-        if task != "detect":
-            raise ModelUnavailable(f"{model} is a {task} model; jdas inspect needs a detect model")
-        try:
-            self._names = parse_names(metadata["names"])
-        except ValueError as error:
-            raise ModelUnavailable(f"{model}: {error}") from error
+        self._rfdetr: RfdetrLayout | None = None
+        if RFDETR_METADATA in metadata:
+            try:
+                self._rfdetr = rfdetr_layout(metadata[RFDETR_METADATA])
+            except ValueError as error:
+                raise ModelUnavailable(f"{model}: {error}") from error
+            self._names = dict(enumerate(self._rfdetr.names))
+        else:
+            if "names" not in metadata:
+                raise ModelUnavailable(
+                    f"{model} has no label names; export it with Ultralytics "
+                    "(yolo export model=... format=onnx) or rfdetr (jdas train rf-detr)"
+                )
+            task = metadata.get("task", "detect")
+            if task != "detect":
+                raise ModelUnavailable(f"{model} is a {task} model; jdas inspect needs a detect model")
+            try:
+                self._names = parse_names(metadata["names"])
+            except ValueError as error:
+                raise ModelUnavailable(f"{model}: {error}") from error
         self.labels = [self._names[number] for number in sorted(self._names)]
 
         model_input = self._session.get_inputs()[0]
@@ -276,7 +365,7 @@ class Detector:
         self.input_size = (self._width, self._height)  # jdas only: the tile size of a Tiled inspection
         self._dtype = np.float16 if model_input.type == "tensor(float16)" else np.float32
         self._min_score = min_score
-        self.rtdetr = is_rtdetr(metadata.get("description", ""))
+        self.rtdetr = self._rfdetr is None and is_rtdetr(metadata.get("description", ""))
         self.device = "GPU" if self._session.get_providers()[0] == "CUDAExecutionProvider" else "CPU"
 
         try:  # one run on a blank image checks the output layout before any real work
@@ -284,7 +373,7 @@ class Detector:
         except UnsupportedOutput as error:
             raise ModelUnavailable(
                 f"{model} gives an {error}, which jdas cannot read; "
-                "export a YOLO detect model with Ultralytics (format=onnx, optionally nms=True)"
+                "export a detect model with Ultralytics (format=onnx, optionally nms=True) or rfdetr"
             ) from error
 
     def predict(self, image: Image.Image) -> list[Prediction]:
@@ -299,6 +388,9 @@ class Detector:
         return sorted(predictions, key=lambda p: p.confidence, reverse=True)
 
     def _run(self, pixels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(boxes as left/top/right/bottom in the image's pixels, scores, label numbers)."""
+        if self._rfdetr:
+            return self._run_rfdetr(pixels, self._rfdetr)
         boxed, transform = letterbox(pixels, self._width, self._height)
         tensor = (boxed.transpose(2, 0, 1)[None] / 255.0).astype(self._dtype)
         output = np.asarray(self._session.run(None, {self._input_name: tensor})[0])
@@ -307,6 +399,20 @@ class Detector:
         else:
             boxes, scores, labels = decode(output, len(self._names), self._min_score)
         return transform.to_image(boxes, pixels.shape[1], pixels.shape[0]), scores, labels
+
+    def _run_rfdetr(self, pixels: np.ndarray, layout: RfdetrLayout) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        scaled = stretch(pixels, self._width, self._height) * layout.pixel_scale
+        tensor = ((scaled - layout.mean) / layout.std).transpose(2, 0, 1)[None].astype(self._dtype)
+        boxes, logits = (np.asarray(o) for o in self._session.run([layout.boxes, layout.logits],
+                                                                  {self._input_name: tensor}))
+        found, scores, labels = decode_rfdetr(boxes, logits, len(self._names), self._min_score, layout.top_k)
+        # Fractions of the stretched input are fractions of the image itself.
+        height, width = pixels.shape[:2]
+        centre_x, centre_y = found[:, 0] * width, found[:, 1] * height
+        half_width, half_height = found[:, 2] * width / 2, found[:, 3] * height / 2
+        corners = np.stack([(centre_x - half_width).clip(0, width), (centre_y - half_height).clip(0, height),
+                            (centre_x + half_width).clip(0, width), (centre_y + half_height).clip(0, height)], axis=1)
+        return corners, scores, labels
 
 
 def load_detector(model: Path, min_score: float) -> Detector:
