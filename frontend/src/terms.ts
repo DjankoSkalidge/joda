@@ -89,7 +89,7 @@ export const TERM_GROUPS: TermGroup[] = [
       },
       {
         term: "Confidence threshold",
-        text: "The lowest confidence a Prediction needs to count. A setting, not a score: higher is not better. Each run records the one where its F1 is best.",
+        text: "The lowest confidence a Prediction needs to count. A setting, not a score: higher is not better. Each run records the one where its F1 is best, and each Label's own: where that Label's F1 was best on val.",
       },
       {
         term: "IoU",

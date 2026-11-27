@@ -239,6 +239,22 @@ def test_a_run_shows_its_f1_and_the_confidence_threshold_it_was_measured_at(tmp_
     assert runs["002-yolo26m"]["scores"]["f1"] is None
 
 
+def test_a_run_shows_each_labels_own_threshold_and_hides_a_malformed_one(tmp_path):
+    folder = project(tmp_path)
+    tested = record()
+    tested["metrics"]["labels"][0]["own"] = {"confidence": 0.31, "precision": 1.0, "recall": 0.9, "f1": 0.947}
+    run_folder(folder, "001-yolo26m", tested)
+    broken = record()
+    broken["metrics"]["labels"][0]["own"] = {"confidence": 2, "precision": 1.0, "recall": 0.9, "f1": 0.947}
+    run_folder(folder, "002-yolo26m", broken)
+
+    c = client(folder)
+    [dog] = c.get("/api/runs/001-yolo26m").json()["label_scores"]
+    assert dog["own"] == {"confidence": 0.31, "precision": 1.0, "recall": 0.9, "f1": 0.947}
+    [dog] = c.get("/api/runs/002-yolo26m").json()["label_scores"]
+    assert dog["own"] is None and dog["map50"] is not None  # only its own threshold is hidden
+
+
 def test_a_run_shows_how_many_images_each_split_of_its_training_set_had(tmp_path):
     folder = project(tmp_path)
     training_set = tmp_path / "training_set"

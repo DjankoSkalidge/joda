@@ -2,7 +2,7 @@ import pytest
 
 from jdas.box import Box
 from jdas.detector import Prediction
-from jdas.scoring import average_precision, matches, score
+from jdas.scoring import average_precision, matches, own_thresholds, score
 
 CAT = Box("cat", 0.3, 0.3, 0.2, 0.2)
 DOG = Box("dog", 0.7, 0.7, 0.2, 0.2)
@@ -88,3 +88,46 @@ def test_unconfident_but_well_ranked_predictions_still_have_full_ap():
 def test_average_precision_of_nothing_is_zero():
     assert average_precision([], 3) == 0.0
     assert average_precision([(0.9, False)], 3) == 0.0
+
+
+# --- A Confidence threshold per Label, chosen on val (ADR 0033)
+
+def test_each_label_gets_the_threshold_where_its_own_f1_is_best():
+    # cat's true Predictions are at 0.9, with a false one at 0.4; dog's only one is at 0.3.
+    val = {"a.jpg": found((CAT, 0.9), (DOG, 0.3)), "b.jpg": found((Box("cat", 0.5, 0.5, 0.1, 0.1), 0.4)),
+           "c.jpg": found((BIG_CAT, 0.9))}
+
+    assert own_thresholds(val, BOXES, ["cat", "dog"]) == {"cat": 0.41, "dog": 0.05}
+
+
+def test_a_label_without_val_boxes_gets_no_threshold_of_its_own():
+    assert own_thresholds({"a.jpg": found((CAT, 0.9))}, {"a.jpg": [CAT]}, ["cat", "dog"]) == {"cat": 0.05,
+                                                                                              "dog": None}
+
+
+def test_a_label_below_the_lowest_threshold_gets_the_lowest():
+    assert own_thresholds({"a.jpg": found((CAT, 0.02))}, {"a.jpg": [CAT]}, ["cat"]) == {"cat": 0.05}
+
+
+def test_each_label_is_measured_on_test_at_its_own_threshold_beside_the_shared_one():
+    test = {"a.jpg": found((CAT, 0.9), (DOG, 0.3)), "c.jpg": found((BIG_CAT, 0.9))}
+
+    result = score(test, BOXES, ["cat", "dog"], own={"cat": 0.41, "dog": 0.31})
+
+    cat, dog = result["labels"]
+    assert cat["own"] == {"confidence": 0.41, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+    assert dog["own"] == {"confidence": 0.31, "precision": 0.0, "recall": 0.0, "f1": 0.0}  # 0.3 is below it
+    assert dog["recall"] == 1.0  # at the shared threshold, as before
+    assert "own" not in result["overall"]
+
+
+def test_without_val_every_label_has_no_threshold_of_its_own():
+    result = score({"a.jpg": found((CAT, 0.9))}, {"a.jpg": [CAT]}, ["cat"], own=None)
+
+    assert result["labels"][0]["own"] is None
+
+
+def test_a_label_without_a_threshold_of_its_own_has_no_own_scores():
+    result = score({"a.jpg": found((CAT, 0.9))}, {"a.jpg": [CAT]}, ["cat"], own={"cat": None})
+
+    assert result["labels"][0]["own"] is None

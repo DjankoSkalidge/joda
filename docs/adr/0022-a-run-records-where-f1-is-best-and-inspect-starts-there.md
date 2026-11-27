@@ -1,5 +1,7 @@
 # A run records where F1 is best, and inspect starts there
 
+Updated by ADR 0033: each Label also gets a threshold of its own, chosen on val, beside the shared one.
+
 A detector gives every Prediction a confidence, and a Confidence threshold decides which ones count: lower finds more objects (recall), higher keeps fewer false ones (precision). When Ultralytics tests a model it tries every threshold from 0 to 1 and reports precision and recall at the one where F1, their balance, is best (the mean F1 over the Labels, smoothed). mAP does not depend on a threshold.
 
 jdas recorded that precision and recall, but not the threshold they were measured at, nor F1. Now the test step also records:

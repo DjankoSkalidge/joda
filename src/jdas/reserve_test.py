@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -21,7 +21,7 @@ from jdas.pool import Pool
 from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.structure import Plan, test_fingerprint, test_split, write_yolo
 from jdas.scoring import SCORER
-from jdas.train import Attach, Evaluation, Trainer, _write_record, evaluate, format_evaluation
+from jdas.train import Attach, Evaluation, Trainer, _write_record, evaluate, evaluation_record, format_evaluation
 from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
@@ -33,7 +33,7 @@ from jdas.training_run import (
     running_in,
     tests_of,
 )
-from jdas.yolo_folder import DATA_YAML, check_yolo_folder
+from jdas.yolo_folder import DATA_YAML, YoloFolder, check_yolo_folder
 
 TESTS_DIR = "tests"  # in a run's folder: one folder per test, with its Training set and its training tool's output
 
@@ -132,8 +132,9 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
     fingerprint = test_fingerprint(plan)
     if fingerprint is None:
         raise JdasError(f"the Test reserve has no usable images for {', '.join(labels)}; annotate more first")
-    # A test scored by Ultralytics, before jdas scored every run (ADR 0032), is done again.
-    if any(t.get("test_fingerprint") == fingerprint and t.get("scorer") == SCORER for t in tests_of(record)):
+    # A test scored by Ultralytics, before jdas scored every run (ADR 0032), or before each Label had a
+    # threshold of its own (ADR 0033), is done again.
+    if any(_done(t, fingerprint) for t in tests_of(record)):
         say(f"{name}: already tested on this Test reserve ({fingerprint})")
         return Tested(name, None, "already tested on this Test reserve")
 
@@ -151,7 +152,7 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
             say(f"\nTesting {name} on the current Test reserve "
                 f"({training_set.splits['test'].image_count} images) ...")
             evaluation = evaluate(trainer, best, training_set, "test", family, imgsz_of(record),  # as trained
-                                  device_of(trainer), folder, Attach())
+                                  device_of(trainer), folder, Attach(), run_dir=run_dir, val_set=_val_set(record))
             record = read_record(run_dir) or record  # the latest, in case it changed meanwhile
             record.setdefault("tests", []).append({
                 "date": started.isoformat(timespec="seconds"),
@@ -162,9 +163,7 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
                 "images": training_set.splits["test"].image_count,
                 "trainer_version": evaluation.version,
                 "scorer": SCORER,
-                "overall": asdict(evaluation.overall),
-                "labels": [asdict(s) for s in evaluation.labels],
-                "confidence": evaluation.confidence,
+                **evaluation_record(evaluation),
                 "folder": str(folder),
             })
             _write_record(run_dir, record)
@@ -173,6 +172,24 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
     say(format_evaluation(evaluation, best).replace(
         "on the test Split:", f"({name}) on the current Test reserve:", 1))
     return Tested(name, evaluation)
+
+
+def _done(test: dict, fingerprint: str) -> bool:
+    """Whether `test` is a test on the Test reserve of `fingerprint` as jdas tests now."""
+    labels = test.get("labels")
+    return (test.get("test_fingerprint") == fingerprint and test.get("scorer") == SCORER
+            and isinstance(labels, list) and all(isinstance(row, dict) and "own" in row for row in labels))
+
+
+def _val_set(record: dict) -> YoloFolder | None:
+    """The run's own Training set, for its val Split; None when it is gone or unreadable."""
+    folder = record.get("training_set")
+    if not isinstance(folder, str):
+        return None
+    try:
+        return check_yolo_folder(Path(folder))
+    except JdasError:
+        return None
 
 
 def _write_test_set(plan: Plan, output: Path):

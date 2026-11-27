@@ -120,7 +120,8 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys, we
     run_dir = tmp_path / "runs" / "001-yolo26m"
     assert trainer.calls[0] == ("train", str(weights_cache / "yolo26m.pt"), folder / "data.yaml", run_dir, "0")
     assert trainer.calls[1] == ("predict", "best.pt", "test", "0", "yolo")
-    assert trainer.calls[2] == ("export", "best.pt", "yolo")
+    assert trainer.calls[2] == ("predict", "best.pt", "val", "0", "yolo")  # for each Label's own threshold
+    assert trainer.calls[3] == ("export", "best.pt", "yolo")
     err = capsys.readouterr().err
     assert "best.pt on the test Split:" in err
     assert "dog" in err and "1.000" in err
@@ -201,7 +202,7 @@ def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path, weights_cache):
 
     assert trainer.calls[0][1] == str(weights_cache / "rtdetr-l.pt")
     assert trainer.calls[0][3].name == "001-rtdetr-l"
-    assert trainer.calls[1][4] == "rt-detr" and trainer.calls[2][2] == "rt-detr"
+    assert trainer.calls[1][4] == "rt-detr" and trainer.calls[3][2] == "rt-detr"
 
 
 def test_the_test_records_f1_and_the_confidence_threshold_where_it_is_best(tmp_path, capsys):
@@ -275,13 +276,13 @@ def test_a_run_can_change_epochs_patience_imgsz_and_batch_and_is_tested_and_expo
     assert trainer.settings == {**FAMILIES["rt-detr"].settings, **changed}
     record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "jdas_train.json").read_text())
     assert record["settings"] == {**FAMILIES["rt-detr"].settings, **changed, "device": "0"}
-    assert trainer.sizes == [("predict", 960), ("export", 960)]
+    assert trainer.sizes == [("predict", 960), ("predict", 960), ("export", 960)]
 
 
 def test_without_options_a_run_is_tested_and_exported_at_the_default_size(tmp_path):
     _, trainer, _ = run(["yolo", str(training_set(tmp_path / "set")), "-y"])
 
-    assert trainer.sizes == [("predict", SETTINGS["imgsz"]), ("export", SETTINGS["imgsz"])]
+    assert trainer.sizes == [("predict", SETTINGS["imgsz"])] * 2 + [("export", SETTINGS["imgsz"])]
 
 
 @pytest.mark.parametrize("option", [
@@ -416,7 +417,7 @@ def test_ctrl_c_after_an_epoch_offers_to_test_and_export_the_best_so_far(tmp_pat
 
     assert code == 130
     assert questions == ["Test the best model so far (best.pt)? [Y/n] ", "Export best.pt to ONNX? [Y/n] "]
-    assert actions(trainer) == ["train", "predict", "export"]
+    assert actions(trainer) == ["train", "predict", "predict", "export"]
     record = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
     assert record["interrupted"] is True
 
@@ -702,7 +703,7 @@ def test_a_run_holds_its_lock_while_it_trains_and_lets_go_after(tmp_path):
     run_dir = tmp_path / "runs" / "001-yolo26m"
     assert not (run_dir / "jdas_train.lock").exists()
     # every step's processes keep the lock open, so it lasts until they have ended
-    assert len(trainer.attached) == 3 and all(len(a.pass_fds) == 1 for a in trainer.attached)
+    assert len(trainer.attached) == 4 and all(len(a.pass_fds) == 1 for a in trainer.attached)
 
 
 def test_a_second_run_in_the_same_runs_folder_is_refused_while_one_is_running(tmp_path, capsys):
@@ -1087,3 +1088,58 @@ def test_the_weights_cache_follows_jdas_cache_then_xdg_cache_home(tmp_path, monk
     monkeypatch.setenv("XDG_CACHE_HOME", "relative")  # not absolute: ignored, as the XDG spec says
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     assert weights_cache() == tmp_path / "home" / ".cache" / "jdas" / "weights"
+
+
+# --- val Predictions and a threshold per Label (ADR 0033) ---------------------------------
+
+
+def val_predictions_of(tmp_path, run="001-yolo26m"):
+    return json.loads((tmp_path / "runs" / run / "predictions" / "val.json").read_text())
+
+
+def test_a_run_keeps_its_val_predictions_and_records_each_labels_own_threshold(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    run(["yolo", str(folder), "-y"], FakeTrainer(confidence=0.31))
+
+    kept = val_predictions_of(tmp_path)
+    assert kept["split"] == "val" and kept["imgsz"] == SETTINGS["imgsz"] and kept["min_confidence"] == 0.01
+    assert kept["labels"] == ["cat", "dog"]
+    assert kept["weights_sha256"] == sha256_of(tmp_path / "runs" / "001-yolo26m" / "weights" / "best.pt")
+    val_images = sorted(f"images/val/{p.name}" for p in (folder / "images" / "val").iterdir())
+    assert sorted(kept["images"]) == val_images  # every val image, also one without Predictions
+    rows = [row for found in kept["images"].values() for row in found]
+    assert rows and all(len(row) == 6 for row in rows)
+
+    [dog] = record_of(tmp_path)["metrics"]["labels"]
+    assert dog["own"] == {"confidence": 0.31, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+    assert "own" not in record_of(tmp_path)["metrics"]["overall"]
+    assert "Each Label at its own threshold, chosen on val: dog 0.31" in capsys.readouterr().err
+
+
+def test_without_a_test_split_val_is_predicted_once_for_both(tmp_path):
+    folder = training_set(tmp_path / "set", DATA_YAML.replace("test: images/test\n", ""),
+                          splits=("train", "val"))
+
+    _, trainer, _ = run(["yolo", str(folder), "-y"])
+
+    assert actions(trainer) == ["train", "predict", "export"]
+    assert val_predictions_of(tmp_path)["split"] == "val"
+    assert record_of(tmp_path)["metrics"]["labels"][0]["own"]["confidence"] == 0.18
+
+
+class StoppedOnVal(FakeTrainer):
+    def predict(self, weights, images, labels, family, imgsz, device, cwd, attach):
+        if images[0].parent.name == "val":
+            raise KeyboardInterrupt
+        return super().predict(weights, images, labels, family, imgsz, device, cwd, attach)
+
+
+def test_a_stop_while_predicting_val_is_a_stop_while_testing_and_keeps_no_val_predictions(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    code, _, _ = run(["yolo", str(folder), "-y"], StoppedOnVal())
+
+    assert code == 130
+    assert record_of(tmp_path)["stopped_during"] == "test" and record_of(tmp_path)["metrics"] is None
+    assert not (tmp_path / "runs" / "001-yolo26m" / "predictions" / "val.json").exists()

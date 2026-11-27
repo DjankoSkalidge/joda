@@ -151,6 +151,15 @@ class Nudges(BaseModel):
     train: TrainNudge | None
 
 
+class OwnScores(BaseModel):
+    """A Label's scores at the Confidence threshold where its own F1 was best on val (ADR 0033)."""
+
+    confidence: float
+    precision: float
+    recall: float
+    f1: float
+
+
 class Scores(BaseModel):
     """Test (or val) scores for one Label, or for all of them together (label `all`)."""
 
@@ -163,6 +172,8 @@ class Scores(BaseModel):
     map50_95: float
     f1: float | None = Field(None, description="at the run's `confidence`, like precision and recall; "
                              "null for runs tested before it was recorded")
+    own: OwnScores | None = Field(None, description="a Label's scores at its own Confidence threshold, chosen on "
+                                  "val (ADR 0033); null for `all`, a Label without val Boxes, or a test before it")
 
 
 class RunTest(BaseModel):

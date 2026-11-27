@@ -9,13 +9,15 @@ scores of every family are counted the same way, and a new score is added in one
 - AP is interpolated at COCO's 101 recall points.
 - Precision, recall and F1 are measured at one Confidence threshold for every Label: the one,
   in steps of 0.01 from 0.05 to 0.95 (the range inspect can show), with the best mean F1 (ADR 0022).
+- Beside that, each Label is measured at a threshold of its own, chosen where its F1 is best
+  on another Split, val, so that it is not chosen on the images it is measured on (ADR 0033).
 - A Label with no Boxes in the Split is left out, as Ultralytics leaves it out; "all" is the
   mean over the Labels that are scored.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -67,20 +69,50 @@ def _at(hits: Hits, boxes: int, threshold: float) -> tuple[float, float, float]:
     return precision, recall, (2 * precision * recall / (precision + recall) if precision + recall else 0.0)
 
 
+def _count(boxes: Mapping[str, Sequence[Box]], label: str) -> int:
+    return sum(1 for image in boxes.values() for box in image if box.label == label)
+
+
+def _hits(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, Sequence[Box]], label: str,
+          threshold_iou: float) -> Hits:
+    return [hit for name, image in boxes.items() for hit in matches(predictions.get(name, ()), image, label,
+                                                                     threshold_iou)]
+
+
+def _best(candidates: Sequence[float], f1: Callable[[float], float]) -> float:
+    """The first threshold with the best F1: ties go to the lower one, which keeps more Predictions."""
+    return max(candidates, key=lambda t: (f1(t), -t))
+
+
+def own_thresholds(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, Sequence[Box]],
+                   labels: Sequence[str]) -> dict[str, float | None]:
+    """Each Label's Confidence threshold where its own F1 is best (ADR 0033); None for a Label without Boxes.
+
+    Given the val Split, so that test can measure each Label at a threshold not chosen on it.
+    """
+    chosen: dict[str, float | None] = {}
+    for label in labels:
+        count = _count(boxes, label)
+        hits = _hits(predictions, boxes, label, MATCH_IOU)
+        chosen[label] = _best(THRESHOLDS, lambda t: _at(hits, count, t)[2]) if count else None
+    return chosen
+
+
 def score(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, Sequence[Box]],
-          labels: Sequence[str]) -> dict:
+          labels: Sequence[str], own: Mapping[str, float | None] | None = None) -> dict:
     """The scores of `predictions` (image → Predictions) against `boxes` (image → Boxes), as Ultralytics gives them.
 
     Every image of the Split is in `boxes`, a Negative sample with no Boxes; an image missing
-    from `predictions` had none.
+    from `predictions` had none. `own` is each Label's threshold of its own (`own_thresholds`
+    on val): each Label row gets its precision, recall and F1 there as `own`, or None without
+    one (no `own` at all: val could not be predicted).
     """
     scored = []
     for label in labels:
-        count = sum(1 for image in boxes.values() for box in image if box.label == label)
+        count = _count(boxes, label)
         if not count:
             continue
-        by_iou = {t: [hit for name, image in boxes.items()
-                      for hit in matches(predictions.get(name, ()), image, label, t)] for t in IOUS}
+        by_iou = {t: _hits(predictions, boxes, label, t) for t in IOUS}
         scored.append({
             "label": label, "count": count, "hits": by_iou[MATCH_IOU],
             "images": sum(1 for image in boxes.values() if any(box.label == label for box in image)),
@@ -92,17 +124,24 @@ def score(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, S
                  "map50": 0.0, "map50_95": 0.0, "f1": 0.0}
         return {"overall": empty, "labels": [], "confidence": None}
 
-    # The first threshold with the best mean F1: ties go to the lower one, which keeps more Predictions.
-    confidence = max(THRESHOLDS, key=lambda t: (np.mean([_at(s["hits"], s["count"], t)[2] for s in scored]), -t))
+    confidence = _best(THRESHOLDS, lambda t: float(np.mean([_at(s["hits"], s["count"], t)[2] for s in scored])))
     rows = []
     for s in scored:
         precision, recall, f1 = _at(s["hits"], s["count"], confidence)
         rows.append({"label": s["label"], "images": s["images"], "instances": s["count"], "precision": precision,
-                     "recall": recall, "map50": s["map50"], "map50_95": s["map50_95"], "f1": f1})
+                     "recall": recall, "map50": s["map50"], "map50_95": s["map50_95"], "f1": f1,
+                     "own": _own(s, (own or {}).get(s["label"]))})
     overall = {"label": "all", "images": len(boxes), "instances": sum(r["instances"] for r in rows)}
     for key in ("precision", "recall", "map50", "map50_95", "f1"):
         overall[key] = float(np.mean([r[key] for r in rows]))
     return {"overall": overall, "labels": rows, "confidence": confidence}
+
+
+def _own(scored: dict, threshold: float | None) -> dict | None:
+    if threshold is None:
+        return None
+    precision, recall, f1 = _at(scored["hits"], scored["count"], threshold)
+    return {"confidence": threshold, "precision": precision, "recall": recall, "f1": f1}
 
 
 def label_boxes(image: Path, names: Mapping[int, str]) -> list[Box]:

@@ -212,9 +212,10 @@ function RunTests(props: { detail: RunDetail; busy: string | null; onEnd: () => 
   );
 }
 
-function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | null; confidence: number | null }) {
+export function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | null; confidence: number | null }) {
   const rows = [props.overall, ...props.labels];
   const hasF1 = rows.some((row) => row.f1 !== null && row.f1 !== undefined);
+  const hasOwn = props.labels.some((row) => row.own);
   return (
     <table className="numbers">
       <caption>
@@ -233,6 +234,11 @@ function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | 
           {hasF1 && <th className="number">F1</th>}
           <th className="number">mAP50</th>
           <th className="number">mAP50-95</th>
+          {hasOwn && (
+            <th className="number" title="Each Label's own Confidence threshold: where its F1 was best on the val Split, with its F1 on this Split there (ADR 0033)">
+              Own threshold
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -244,10 +250,22 @@ function ScoreTable(props: { overall: Scores; labels: Scores[]; split: string | 
             {hasF1 && <td className="number">{formatScore(row.f1)}</td>}
             <td className="number">{formatScore(row.map50)}</td>
             <td className="number">{formatScore(row.map50_95)}</td>
+            {hasOwn && <OwnCell row={row} />}
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+function OwnCell(props: { row: Scores }) {
+  const { own, label } = props.row;
+  if (label === "all") return <td className="number" />;
+  if (!own) return <td className="number" title="No threshold of its own: no val Boxes of this Label, or no val Split to choose one on">–</td>;
+  return (
+    <td className="number" title={`At ${own.confidence.toFixed(2)}: precision ${formatScore(own.precision)}, recall ${formatScore(own.recall)}`}>
+      {own.confidence.toFixed(2)} · F1 {formatScore(own.f1)}
+    </td>
   );
 }
 

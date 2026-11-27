@@ -190,3 +190,61 @@ def test_a_folder_that_is_not_a_project_is_refused(tmp_path, capsys):
 
     assert code == 1
     assert "is not a Project" in capsys.readouterr().err
+
+
+# --- val Predictions and a threshold per Label (ADR 0033) ---------------------------------
+
+
+def test_a_test_reuses_the_runs_val_predictions(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+    change_a_reserved_box(project)
+
+    _, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert [call[2] for call in trainer.calls] == ["test"]  # val.json fits: val is not predicted again
+    [cat] = record(project)["tests"][0]["labels"]
+    assert cat["own"] == {"confidence": 0.18, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+
+
+def test_val_is_predicted_again_when_the_weights_changed(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+    (project / "runs" / "001-yolo26m" / "weights" / "best.pt").write_bytes(b"other weights")
+
+    _, trainer = run_test([str(project), "001-yolo26m"], trainer=FakeTrainer(confidence=0.31))
+
+    assert [call[2] for call in trainer.calls] == ["test", "val"]
+    assert record(project)["tests"][0]["labels"][0]["own"]["confidence"] == 0.31
+
+
+def test_a_run_without_val_predictions_is_tested_again_with_them(tmp_path):
+    project = a_project_with_a_run(tmp_path)
+    run_test([str(project), "001-yolo26m"])
+    path = project / "runs" / "001-yolo26m" / "jdas_train.json"
+    old = json.loads(path.read_text())
+    for row in old["tests"][0]["labels"]:
+        del row["own"]  # as tested before each Label had a threshold of its own
+    path.write_text(json.dumps(old))
+    (project / "runs" / "001-yolo26m" / "predictions" / "val.json").unlink()
+
+    _, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert [call[2] for call in trainer.calls] == ["test", "val"]
+    tests = record(project)["tests"]
+    assert len(tests) == 2 and "own" in tests[1]["labels"][0]
+    assert (project / "runs" / "001-yolo26m" / "predictions" / "val.json").is_file()
+
+
+def test_a_run_whose_training_set_is_gone_is_tested_without_thresholds_of_its_own_once(tmp_path, capsys):
+    import shutil
+
+    project = a_project_with_a_run(tmp_path)
+    shutil.rmtree(project / "runs" / "001-yolo26m" / "training_set")
+    (project / "runs" / "001-yolo26m" / "predictions" / "val.json").unlink()
+
+    run_test([str(project), "001-yolo26m"])
+    _, trainer = run_test([str(project), "001-yolo26m"])
+
+    [tested] = record(project)["tests"]
+    assert tested["labels"][0]["own"] is None
+    assert "No Confidence thresholds per Label: the run's val Split is gone" in capsys.readouterr().err
+    assert trainer.calls == []  # counted as done: not tried again

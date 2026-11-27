@@ -1235,6 +1235,35 @@
         "title": "OptionConfig",
         "type": "object"
       },
+      "OwnScores": {
+        "description": "A Label's scores at the Confidence threshold where its own F1 was best on val (ADR 0033).",
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "f1": {
+            "title": "F1",
+            "type": "number"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "title": "Recall",
+            "type": "number"
+          }
+        },
+        "required": [
+          "confidence",
+          "precision",
+          "recall",
+          "f1"
+        ],
+        "title": "OwnScores",
+        "type": "object"
+      },
       "PickFolderRequest": {
         "properties": {
           "start": {
@@ -2126,6 +2155,17 @@
           "map50_95": {
             "title": "Map50 95",
             "type": "number"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnScores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a Label's scores at its own Confidence threshold, chosen on val (ADR 0033); null for `all`, a Label without val Boxes, or a test before it"
           },
           "precision": {
             "title": "Precision",

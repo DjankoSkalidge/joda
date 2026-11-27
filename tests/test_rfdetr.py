@@ -129,8 +129,9 @@ def test_an_rf_detr_run_trains_tests_and_exports_its_best_total_weights(tmp_path
     run_dir = tmp_path / "runs" / "001-rf-detr-medium"
     assert trainer.calls[0] == ("train", str(weights_cache / "rf-detr-medium.pth"), folder / "data.yaml", run_dir, "0")
     assert trainer.calls[1:] == [("predict", "checkpoint_best_total.pth", "test", "0", "rf-detr"),
+                                 ("predict", "checkpoint_best_total.pth", "val", "0", "rf-detr"),
                                  ("export", "checkpoint_best_total.pth", "rf-detr")]
-    assert trainer.sizes == [("predict", 576), ("export", 576)]
+    assert trainer.sizes == [("predict", 576), ("predict", 576), ("export", 576)]
     record = json.loads((run_dir / "jdas_train.json").read_text())
     assert record["trainer"] == "rfdetr" and record["family"] == "rf-detr"
     assert record["trainer_version"] == "8.4.215"  # whatever the Trainer says
@@ -252,7 +253,8 @@ def test_rfdetrs_predictions_are_scored_by_jdas_without_its_background(tmp_path,
     monkeypatch.setattr(RFDETR, "_side", side)
     weights = a_run(tmp_path / "runs", "001-rf-detr-medium", "rf-detr-medium.pth")
 
-    result = evaluate(RFDETR(), weights, check_yolo_folder(folder), "test", RF, 576, "0", tmp_path)
+    result = evaluate(RFDETR(), weights, check_yolo_folder(folder), "test", RF, 576, "0", tmp_path,
+                      run_dir=tmp_path, val_set=None)
 
     assert asked[0]["action"] == "predict" and asked[0]["images"] == [image]
     assert asked[0]["labels"] == ["cat", "dog"] and asked[0]["resolution"] == 576 and asked[0]["device"] == "cuda"

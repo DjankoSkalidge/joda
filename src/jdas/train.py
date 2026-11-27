@@ -38,11 +38,13 @@ from pathlib import Path
 from typing import IO, Protocol
 
 from jdas.atomic import atomic_replace
+from jdas.box import Box
 from jdas.detector import Prediction
 from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold
 from jdas.project import RUNS_DIR
-from jdas.scoring import SCORER, label_boxes, score
+from jdas.scoring import MIN_CONFIDENCE, SCORER, label_boxes, own_thresholds, score
+from jdas.stored_predictions import VAL_PREDICTIONS, read_val_predictions, write_val_predictions
 from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
 from jdas.training_run import (
     LOCK_FILENAME,
@@ -70,6 +72,19 @@ class Scores:
     map50: float
     map50_95: float
     f1: float | None = None  # at `confidence`, like precision and recall; None in old records without it
+    # A Label's precision, recall and F1 at its own threshold, chosen on val (ADR 0033): `Own`, or None
+    # when it has none. Not for "all", which has only the threshold every Label shares.
+    own: Own | None = None
+
+
+@dataclass(frozen=True)
+class Own:
+    """A Label's scores at the Confidence threshold where its own F1 was best on val (ADR 0033)."""
+
+    confidence: float
+    precision: float
+    recall: float
+    f1: float
 
 
 @dataclass(frozen=True)
@@ -81,6 +96,7 @@ class Evaluation:
     # The Confidence threshold with the best mean F1 over the Labels: precision, recall and F1 are
     # measured there (one threshold for every Label, ADR 0022). None when there was nothing to find.
     confidence: float | None = None
+    note: str | None = None  # why the Labels have no thresholds of their own, when they have none
 
 
 @dataclass(frozen=True)
@@ -456,12 +472,11 @@ def _train_test_export(
         say(f"\nTesting {best} on the {split} Split ...")
         try:
             evaluation = evaluate(trainer, best, training_set, split, family, settings["imgsz"], device,
-                                  run_dir, attach)
+                                  run_dir, attach, run_dir=run_dir, val_set=training_set)
         except KeyboardInterrupt:  # Ctrl+C or SIGTERM while testing
             return _stopped_during("test", run_dir, record, None, say)
         record["trainer_version"] = evaluation.version
-        record["metrics"] = {"split": split, "scorer": SCORER, "overall": asdict(evaluation.overall),
-                             "labels": [asdict(s) for s in evaluation.labels], "confidence": evaluation.confidence}
+        record["metrics"] = {"split": split, "scorer": SCORER, **evaluation_record(evaluation)}
         _write_record(run_dir, record)
         say("")
         say(format_evaluation(evaluation, best))
@@ -546,21 +561,69 @@ def _write_record(run_dir: Path, record: dict) -> None:
 
 
 def evaluate(trainer: Trainer, weights: Path, training_set: YoloFolder, split: str, family: Family, imgsz: int,
-             device: str, cwd: Path, attach: Attach = Attach()) -> Evaluation:
-    """Test `weights` on `split`: its Trainer predicts, and jdas scores, for every family alike (ADR 0032)."""
-    images = images_of(training_set.splits[split])
+             device: str, cwd: Path, attach: Attach = Attach(), *, run_dir: Path,
+             val_set: YoloFolder | None) -> Evaluation:
+    """Test `weights` on `split`: its Trainer predicts, and jdas scores, for every family alike (ADR 0032).
+
+    Each Label is also measured at a threshold of its own, chosen on the run's val Split
+    (`val_set`, None when it is gone), whose Predictions are kept in `run_dir` (ADR 0033).
+    """
     labels = [training_set.names[i] for i in sorted(training_set.names)]
-    predicted = trainer.predict(weights, images, labels, family, imgsz, device, cwd, attach)
-    # Only the Labels trained on: rfdetr also names some Predictions __background__.
-    predictions = {image: [p for p in found if p.box.label in labels] for image, found in predicted.predictions.items()}
-    scored = score(predictions, {str(image): label_boxes(image, training_set.names) for image in images}, labels)
+    images = images_of(training_set.splits[split])
+    version, predictions = _predict(trainer, weights, images, labels, family, imgsz, device, cwd, attach)
+    own, note = None, None
+    if val_set is None or "val" not in val_set.splits:
+        note = "the run's val Split is gone"
+    elif [val_set.names[i] for i in sorted(val_set.names)] != labels:
+        note = "the run's val Split has other Labels"
+    else:
+        reuse = predictions if split == "val" and val_set.root == training_set.root else None
+        val_predictions = _val_predictions(trainer, weights, val_set, labels, family, imgsz, device, cwd, attach,
+                                           run_dir, reuse)
+        own = own_thresholds(val_predictions, _boxes(val_set, "val"), labels)
+    scored = score(predictions, _boxes(training_set, split), labels, own)
 
     def scores(d: dict) -> Scores:
+        own = d.get("own")
         return Scores(d["label"], d["images"], d["instances"], d["precision"], d["recall"],
-                      d["map50"], d["map50_95"], d["f1"])
+                      d["map50"], d["map50_95"], d["f1"], None if own is None else Own(**own))
 
-    return Evaluation(split, predicted.version, scores(scored["overall"]), [scores(d) for d in scored["labels"]],
-                      scored["confidence"])
+    return Evaluation(split, version, scores(scored["overall"]), [scores(d) for d in scored["labels"]],
+                      scored["confidence"], note)
+
+
+def _predict(trainer: Trainer, weights: Path, images: list[Path], labels: list[str], family: Family, imgsz: int,
+             device: str, cwd: Path, attach: Attach) -> tuple[str, dict[str, list[Prediction]]]:
+    predicted = trainer.predict(weights, images, labels, family, imgsz, device, cwd, attach)
+    # Only the Labels trained on: rfdetr also names some Predictions __background__.
+    return predicted.version, {image: [p for p in found if p.box.label in labels]
+                               for image, found in predicted.predictions.items()}
+
+
+def _boxes(training_set: YoloFolder, split: str) -> dict[str, list[Box]]:
+    return {str(image): label_boxes(image, training_set.names) for image in images_of(training_set.splits[split])}
+
+
+def _val_predictions(trainer: Trainer, weights: Path, val_set: YoloFolder, labels: list[str], family: Family,
+                     imgsz: int, device: str, cwd: Path, attach: Attach, run_dir: Path,
+                     reuse: dict[str, list[Prediction]] | None) -> dict[str, list[Prediction]]:
+    """The val Predictions kept in the run's folder, made (again) when there are none that fit `weights`."""
+    images = images_of(val_set.splits["val"])
+    store = run_dir / VAL_PREDICTIONS
+    fits = (sha256_of(weights), imgsz, MIN_CONFIDENCE, labels)
+    if reuse is None and (kept := read_val_predictions(store, val_set.root, images, *fits)) is not None:
+        return kept
+    predictions = reuse if reuse is not None else _predict(trainer, weights, images, labels, family, imgsz,
+                                                           device, cwd, attach)[1]
+    write_val_predictions(store, val_set.root, predictions, images, *fits)
+    return predictions
+
+
+def evaluation_record(evaluation: Evaluation) -> dict:
+    """The scores as a record keeps them, in `metrics` and each of `tests`."""
+    overall = asdict(evaluation.overall)
+    del overall["own"]  # only the Labels have thresholds of their own
+    return {"overall": overall, "labels": [asdict(s) for s in evaluation.labels], "confidence": evaluation.confidence}
 
 
 def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
@@ -588,6 +651,13 @@ def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
     if evaluation.confidence is not None:
         notes.append(f"P, R and F1 at Confidence threshold {evaluation.confidence:.2f}, where F1 is best; "
                      "inspect starts there")
+    owns = [(s.label, s.own) for s in evaluation.labels if s.own is not None]
+    if owns:
+        notes.append("Each Label at its own threshold, chosen on val: " + ", ".join(
+            f"{label} {own.confidence:.2f} (P {own.precision:.3f}, R {own.recall:.3f}, F1 {own.f1:.3f})"
+            for label, own in owns))
+    elif evaluation.note:
+        notes.append(f"No Confidence thresholds per Label: {evaluation.note}")
     return "\n".join([title, *lines, *notes])
 
 

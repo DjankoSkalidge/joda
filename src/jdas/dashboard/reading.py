@@ -26,6 +26,7 @@ from jdas.dashboard.models import (
     LabelCount,
     LockHolder,
     LogEvent,
+    OwnScores,
     Nudges,
     PoolSummary,
     ProjectSummary,
@@ -326,7 +327,7 @@ def _scores(raw: object) -> Scores | None:
     if not isinstance(raw, dict):
         return None
     try:
-        scores = Scores.model_validate(raw)
+        scores = Scores.model_validate({**raw, "own": None})
     except ValueError:
         return None
     numbers = (scores.precision, scores.recall, scores.map50, scores.map50_95)
@@ -334,7 +335,20 @@ def _scores(raw: object) -> Scores | None:
         return None
     if scores.f1 is not None and not math.isfinite(scores.f1):
         scores = scores.model_copy(update={"f1": None})
-    return scores
+    return scores.model_copy(update={"own": _own(raw.get("own"))})
+
+
+def _own(raw: object) -> OwnScores | None:
+    """A Label's own threshold and scores there; None for anything malformed, which hides only them."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        own = OwnScores.model_validate(raw)
+    except ValueError:
+        return None
+    if _confidence(own.confidence) is None or not all(math.isfinite(n) for n in (own.precision, own.recall, own.f1)):
+        return None
+    return own
 
 
 def _confidence(raw: object) -> float | None:
