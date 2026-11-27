@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 export type AnnotateChoice = {
   /** The Labels to check, for `only_labels`; empty: every Label, an ordinary session. */
   only: string[];
-  /** The button's text. */
-  label: string;
+  /** A second row on the button naming the Labels, so the button grows taller, never wider; null for every Label. */
+  detail: string | null;
   /** The Labels' names, on hover, when the text does not name them. */
   title: string | null;
   /** Why Annotate cannot start: no Label ticked. */
@@ -15,10 +15,10 @@ export type AnnotateChoice = {
 /** `off` holds the unticked Labels, so a Label added later starts ticked. */
 export function annotateChoice(labels: string[], off: ReadonlySet<string>): AnnotateChoice {
   const ticked = labels.filter((label) => !off.has(label));
-  if (ticked.length === labels.length) return { only: [], label: "Annotate", title: null, disabled: null };
-  if (ticked.length === 0) return { only: [], label: "Annotate", title: null, disabled: "Tick at least one Label to annotate" };
-  if (ticked.length === 1) return { only: ticked, label: `Annotate: ${ticked[0]}`, title: `Check the images for ${ticked[0]} only`, disabled: null };
-  return { only: ticked, label: `Annotate: ${ticked.length} Labels`, title: `Check the images for ${ticked.join(", ")} only`, disabled: null };
+  if (ticked.length === labels.length) return { only: [], detail: null, title: null, disabled: null };
+  if (ticked.length === 0) return { only: [], detail: "no Label", title: null, disabled: "Tick at least one Label to annotate" };
+  const detail = ticked.length === 1 ? (ticked[0] as string) : `${ticked.length} Labels`;
+  return { only: ticked, detail, title: `Check the images for ${ticked.join(", ")} only`, disabled: null };
 }
 
 /** The ▾ beside Annotate: the Labels with a checkbox each, to annotate for some of them only. */

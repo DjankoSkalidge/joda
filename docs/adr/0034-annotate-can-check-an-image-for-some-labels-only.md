@@ -8,7 +8,7 @@ Each annotated image records the Labels it was checked for, and an image not che
 - **The Test reserve** is decided at an image's first save, as always (ADR 0008), by whether it has any Box then, of any Label.
 - **Skip, Discard and Previous** stay whole-image actions.
 - **The Project log** records the Labels a session checked (`checked_labels`, null for every Label).
-- **On the Dashboard**, a ▾ button next to Annotate lists the Labels with checkboxes, all ticked to start with. With all ticked, Annotate starts an ordinary session; with some, `--only-labels` those, and the button names them (`Annotate: dog`, or `Annotate: 2 Labels` with the names on hover); with none, Annotate is disabled. The choice lasts until the page is loaded again. Add Label and annotating the Marked images check every Label, as before. The Pool panel's Boxes per Label shows for each Label how many annotated images are not yet checked for it (To check).
+- **On the Dashboard**, a ▾ button next to Annotate lists the Labels with checkboxes, all ticked to start with. With all ticked, Annotate starts an ordinary session; with some, `--only-labels` those, and the button names them on a second row (`dog`, or `2 Labels` with the names on hover), so it grows taller but never wider and the hexagons stay where they are; with none, Annotate is disabled. The choice lasts until the page is loaded again. Add Label and annotating the Marked images check every Label, as before. The Pool panel's Boxes per Label shows for each Label how many annotated images are not yet checked for it (To check).
 
 ## Considered Options
 

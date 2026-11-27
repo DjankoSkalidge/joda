@@ -14,6 +14,8 @@ type Lead = {
   invite?: { note: string; title: string } | null;
   /** Shown on hover when nothing else is. */
   title?: string | null;
+  /** A smaller second row under the label: the button grows taller, never wider, so the hexagons stay put. */
+  detail?: string | null;
   /** Beside the button, e.g. Annotate's Labels menu. */
   menu?: React.ReactNode;
 };
@@ -212,7 +214,12 @@ function Link(props: { lead: Lead; tone: Circle; direction: keyof typeof ARROWS 
             title={reason ?? lead.title ?? invite?.title ?? undefined}
           >
             {lead.busy && <span className="pulse" aria-hidden="true" />}
-            {lead.busy ?? lead.label}
+            {lead.busy ?? (
+              <span className="lead-text">
+                {lead.label}
+                {lead.detail && <span className="lead-detail">{lead.detail}</span>}
+              </span>
+            )}
           </button>
           {!lead.busy && lead.menu}
         </div>

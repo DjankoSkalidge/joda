@@ -8,16 +8,16 @@ const LABELS = ["cat", "dog", "bird"];
 
 describe("what Annotate does with the Labels ticked (ADR 0034)", () => {
   test("all ticked is an ordinary session", () => {
-    expect(annotateChoice(LABELS, new Set())).toEqual({ only: [], label: "Annotate", title: null, disabled: null });
+    expect(annotateChoice(LABELS, new Set())).toEqual({ only: [], detail: null, title: null, disabled: null });
   });
 
-  test("one Label is named on the button", () => {
-    expect(annotateChoice(LABELS, new Set(["cat", "bird"]))).toMatchObject({ only: ["dog"], label: "Annotate: dog" });
+  test("one Label is named on the button's second row", () => {
+    expect(annotateChoice(LABELS, new Set(["cat", "bird"]))).toMatchObject({ only: ["dog"], detail: "dog" });
   });
 
   test("more are counted on the button and named on hover, in Label set order", () => {
     expect(annotateChoice(LABELS, new Set(["dog"]))).toEqual({
-      only: ["cat", "bird"], label: "Annotate: 2 Labels", title: "Check the images for cat, bird only", disabled: null,
+      only: ["cat", "bird"], detail: "2 Labels", title: "Check the images for cat, bird only", disabled: null,
     });
   });
 
@@ -35,7 +35,7 @@ function Menu() {
   return (
     <>
       <AnnotateLabels labels={LABELS} off={off} onChange={setOff} />
-      <output>{annotateChoice(LABELS, off).label}</output>
+      <output>{annotateChoice(LABELS, off).detail}</output>
       <button type="button">elsewhere</button>
     </>
   );
@@ -54,7 +54,7 @@ describe("the Labels menu beside Annotate", () => {
     await user.click(screen.getByRole("checkbox", { name: "cat" }));
     await user.click(screen.getByRole("checkbox", { name: "bird" }));
 
-    expect(screen.getByRole("status")).toHaveTextContent("Annotate: dog");
+    expect(screen.getByRole("status")).toHaveTextContent("dog");
   });
 
   test("closes on a click elsewhere or Escape, keeping the choice", async () => {

@@ -179,7 +179,8 @@ export function App() {
             disabled: null,
           }}
           annotate={{
-            label: choice.label,
+            label: "Annotate",
+            detail: choice.detail,
             onClick: annotate,
             busy: annotating ? "Annotating…" : null,
             disabled: annotating ? "Annotate is open" : (windowsReason ?? poolBusy ?? choice.disabled),
