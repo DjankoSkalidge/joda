@@ -35,6 +35,8 @@ from jdas.dashboard.commands import (
     check_pool_free,
     delete_run,
     inspect_args,
+    reshuffle_args,
+    reshuffle_preview,
     test_args,
     stop_run,
     train_args,
@@ -60,6 +62,8 @@ from jdas.dashboard.models import (
     PickFolderRequest,
     PoolSummary,
     ProjectSummary,
+    ReshufflePreview,
+    ReshuffleRequest,
     RunDetail,
     RunSummary,
     Session,
@@ -364,6 +368,20 @@ def create_app(
         if commands.windows_reason:
             raise Refused(commands.windows_reason)
         return commands.start("inspect", inspect_args(project, find_run(request.run), request), window=True)
+
+    @app.get("/api/reshuffle", name="planReshuffle", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def plan_reshuffle(
+        fraction: float | None = Query(None, ge=0, lt=1, description="null: the Test reserve's current one"),
+        negative_ratio: float | None = Query(None, ge=0, lt=1, description="null: the Test reserve's current one"),
+    ) -> ReshufflePreview:
+        """What a Reshuffle of the Test reserve would do now with these settings, without drawing it (ADR 0035)."""
+        return reshuffle_preview(project, ReshuffleRequest(fraction=fraction, negative_ratio=negative_ratio))
+
+    @app.post("/api/commands/reshuffle", name="startReshuffle", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_reshuffle(request: ReshuffleRequest) -> Command:
+        """Start `jdas reshuffle -y` on the Project: a new Test reserve, for good (ADR 0035)."""
+        return commands.start("reshuffle", reshuffle_args(project, request))
 
     @app.post("/api/runs/{name}/stop", name="stopRun", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

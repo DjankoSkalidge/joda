@@ -29,6 +29,8 @@ from jdas.dashboard.models import (
     CommandDetail,
     CommandName,
     InspectRequest,
+    ReshufflePreview,
+    ReshuffleRequest,
     TrainRequest,
 )
 from jdas.dashboard.reading import trained_from_pool
@@ -37,6 +39,7 @@ from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import Pool
 from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.reshuffle import scored_runs
 from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
@@ -368,6 +371,36 @@ def test_args(project: Path, run_dirs: list[Path]) -> list[str]:
     if missing := [f"no weights/{best.name} to test in {r.name}" for r, best in bests.items() if not best.is_file()]:
         raise BadRequest("; ".join(missing))
     return ["--", str(project), *dict.fromkeys(r.name for r in run_dirs)]
+
+
+def reshuffle_preview(project: Path, request: ReshuffleRequest) -> ReshufflePreview:
+    """What `jdas reshuffle` would do now with `request`'s settings, without drawing it (ADR 0035)."""
+    _check_reshuffle_allowed(project)
+    pool = Pool.open(project / POOL_DIR)
+    try:
+        plan = pool.plan_reshuffle(request.fraction, request.negative_ratio)
+    except JdasError as e:
+        raise Refused(str(e)) from None
+    return ReshufflePreview(
+        draw=plan.draw, fraction=plan.fraction, negative_ratio=plan.negative_ratio, into=plan.moved_in,
+        into_with_boxes=sum(1 for name in plan.reserved if pool.annotation(name)), out_of=plan.moved_out,
+        scored_runs=scored_runs(project / RUNS_DIR, pool.reserve_draw), warnings=plan.warnings,
+    )
+
+
+def reshuffle_args(project: Path, request: ReshuffleRequest) -> list[str]:
+    """`jdas reshuffle -y PROJECT`: the page has asked twice already, so the command does not ask (ADR 0035)."""
+    _check_reshuffle_allowed(project)
+    settings = [*_opt("reserve", request.fraction), *_opt("reserve-negatives", request.negative_ratio)]
+    return [*settings, "-y", "--", str(project)]
+
+
+def _check_reshuffle_allowed(project: Path) -> None:
+    """Refuse at once what `jdas reshuffle` would refuse: the Pool open elsewhere, or a run training or testing."""
+    check_pool_free(project)
+    if holder := running_in(project / RUNS_DIR):
+        raise Refused(f"{holder.describe()} is training or testing, with a Training set built from the Test reserve "
+                      "a Reshuffle replaces; reshuffle when it has finished")
 
 
 def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[str]:

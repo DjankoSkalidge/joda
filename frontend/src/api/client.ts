@@ -30,6 +30,7 @@ export type TrainRequest = Schemas["TrainRequest"];
 export type OptionConfig = Schemas["OptionConfig"];
 export type FamilyConfig = Schemas["FamilyConfig"];
 export type InspectRequest = Schemas["InspectRequest"];
+export type ReshufflePreview = Schemas["ReshufflePreview"];
 export type StatusName = Config["inspect"]["statuses"][number];
 
 /** Why a request got no data: not signed in (an old or missing link), or another error. */

@@ -71,6 +71,7 @@ const COMMAND_WORDS: Record<Command["command"], string> = {
   inspect: "Inspected",
   train: "Started training",
   test: "Tested again on the current Test reserve",
+  reshuffle: "Reshuffled the Test reserve",
 };
 
 /**

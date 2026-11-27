@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, started, type AddToPoolRequest, type Config, type PoolSummary } from "../api/client";
+import { api, started, type AddToPoolRequest, type Config, type PoolSummary, type ReshufflePreview } from "../api/client";
 import { floatOrNull, formatPercent, formatWhen, intOrNull, listOf, usableImages } from "../numbers";
 import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
 import { FolderField } from "./FolderField";
 import { LabelTip, tipId } from "./LabelTip";
+import { Modal } from "./Modal";
 import { UploadZone, useUploadToPool } from "./UploadDrop";
 
 /** Pool details, and the form that adds pictures to it: the main options, or pulled out every one, defaults shown.
@@ -27,7 +28,7 @@ export function PoolPanel(props: {
     <div className={`panel-columns${upload.hovering ? " is-drop-target" : ""}`} {...upload.dropHandlers}>
       <section>
         <h3>Pool details</h3>
-        {pool ? <PoolDetails pool={pool} /> : <p className="muted">…</p>}
+        {pool ? <PoolDetails pool={pool} onStarted={onStarted} /> : <p className="muted">…</p>}
         {pool && pool.source_folders.length > 1 && (
           <SourceFolders
             pool={pool}
@@ -51,7 +52,7 @@ export function PoolPanel(props: {
   );
 }
 
-function PoolDetails({ pool }: { pool: PoolSummary }) {
+function PoolDetails({ pool, onStarted }: { pool: PoolSummary; onStarted: () => void }) {
   const { images, test_reserve: reserve } = pool;
   const rows: [string, number, string?][] = [
     ["Images", images.total],
@@ -109,6 +110,7 @@ function PoolDetails({ pool }: { pool: PoolSummary }) {
           </div>
         )}
       </dl>
+      <ReshuffleReserve pool={pool} onStarted={onStarted} />
       {pool.missing > 0 && (
         <p className="notice">
           {pool.missing} image{pool.missing === 1 ? " is" : "s are"} recorded but no longer in the folder.
@@ -117,6 +119,186 @@ function PoolDetails({ pool }: { pool: PoolSummary }) {
       <p className="muted small">{usableImages(pool).toLocaleString()} usable images.</p>
     </>
   );
+}
+
+/**
+ * Reshuffle the Test reserve (ADR 0035): a warning to confirm, like Delete run, then a dialog with what the
+ * new draw takes, where its settings can be changed, to confirm again. Only then does `jdas reshuffle -y` run.
+ */
+export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => void }) {
+  const [warning, setWarning] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState<ReshufflePreview | null>(null); // with the current settings
+  const [preview, setPreview] = useState<ReshufflePreview | null>(null); // with the settings typed in
+  const [previewOf, setPreviewOf] = useState<string | null>(null); // the settings `preview` is for
+  const [fraction, setFraction] = useState(""); // empty: the current setting
+  const [negatives, setNegatives] = useState("");
+  const [waiting, setWaiting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [commandId, setCommandId] = useState<string | null>(null);
+  const busy = props.pool.open_in ? "The Pool is open in another command" : null;
+
+  const settings = { fraction: floatOrNull(fraction), negative_ratio: floatOrNull(negatives) };
+  const invalid = [settings.fraction, settings.negative_ratio].some((v) => v !== null && !(v >= 0 && v < 1));
+  const key = JSON.stringify(settings);
+
+  const showPreview = async () => {
+    setProblem(null);
+    setWaiting(true);
+    const result = await started(api.GET("/api/reshuffle"));
+    setWaiting(false);
+    if (!result.ok) return setProblem(result.detail);
+    setWarning(false);
+    setCurrent(result.data);
+    setPreview(result.data);
+    setPreviewOf(JSON.stringify({ fraction: null, negative_ratio: null }));
+    setOpen(true);
+  };
+
+  // A setting typed in: what the draw would take with it, once typing pauses.
+  useEffect(() => {
+    if (!open) return;
+    if (key === previewOf) return setProblem(null); // back to the settings shown
+    if (invalid) return setProblem("The share and the Negative ratio must be at least 0 and below 1");
+    setProblem(null);
+    let stale = false;
+    const timer = window.setTimeout(async () => {
+      const { fraction, negative_ratio } = JSON.parse(key) as typeof settings;
+      const query = { fraction: fraction ?? undefined, negative_ratio: negative_ratio ?? undefined };
+      const result = await started(api.GET("/api/reshuffle", { params: { query } }));
+      if (stale) return;
+      if (!result.ok) return setProblem(result.detail);
+      setPreview(result.data);
+      setPreviewOf(key);
+    }, 300);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, key, previewOf, invalid]);
+
+  const reshuffle = async () => {
+    setProblem(null);
+    setWaiting(true);
+    const result = await started(api.POST("/api/commands/reshuffle", { body: settings }));
+    setWaiting(false);
+    if (!result.ok) return setProblem(result.detail);
+    close();
+    setCommandId(result.data.id);
+    props.onStarted();
+  };
+
+  const close = () => {
+    setWarning(false);
+    setOpen(false);
+    setCurrent(null);
+    setPreview(null);
+    setPreviewOf(null);
+    setFraction("");
+    setNegatives("");
+    setProblem(null);
+  };
+
+  const upToDate = preview !== null && previewOf === key && !invalid && problem === null;
+  return (
+    <div className="reshuffle">
+      {!warning || busy ? (
+        <button type="button" className="danger" onClick={() => setWarning(true)} disabled={busy !== null || waiting}
+          title={busy ?? "Draw a new Test reserve from the annotated images not reserved now"}>
+          Reshuffle Test reserve
+        </button>
+      ) : (
+        <div className="confirm" role="alertdialog" aria-label="Reshuffle the Test reserve?">
+          <p>
+            <strong>Reshuffle the Test reserve?</strong> The images reserved now go to train and val, and a new
+            reserve is drawn from the others. Runs trained before it can no longer be tested; their own scores are
+            kept. This cannot be undone.
+          </p>
+          <div className="button-row">
+            <button type="button" className="danger" onClick={showPreview} disabled={waiting}>
+              {waiting ? "Looking…" : "Continue…"}
+            </button>
+            <button type="button" onClick={close} disabled={waiting}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {problem && !open && <p className="hint is-problem" role="alert">{problem}</p>}
+      {open && current && preview && (
+        <Modal open className="pick-dialog reshuffle-dialog" labelledBy="reshuffle-title" onClose={close}>
+          <div className="form">
+            <header className="overlay-head">
+              <h2 id="reshuffle-title">Reshuffle into Reserve draw {preview.draw}?</h2>
+              <button type="button" className="ghost" onClick={close} aria-label="Close">✕</button>
+            </header>
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="reshuffle-fraction">Share of images with Boxes</label>
+                <input id="reshuffle-fraction" type="number" step="0.01" min={0} max={0.99} value={fraction}
+                  onChange={(e) => setFraction(e.target.value)} placeholder={String(current.fraction)} />
+              </div>
+              <div className="field">
+                <label htmlFor="reshuffle-negatives">Negative ratio</label>
+                <input id="reshuffle-negatives" type="number" step="0.01" min={0} max={0.99} value={negatives}
+                  onChange={(e) => setNegatives(e.target.value)} placeholder={String(current.negative_ratio)} />
+              </div>
+            </div>
+            <p className="hint">
+              Empty keeps the current setting. A Negative ratio typed in is refused when there are too few Negative
+              samples; the current one takes all there are.
+            </p>
+            <dl className={`stat-list${upToDate ? "" : " is-stale"}`} aria-busy={!upToDate}>
+              <div>
+                <dt>Into the Test reserve</dt>
+                <dd>
+                  {imagesWord(preview.into)}
+                  <span className="muted">
+                    {" "}({preview.into_with_boxes} with Boxes, {preview.into - preview.into_with_boxes} Negative), none
+                    reserved now
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>Out of it, to train and val</dt>
+                <dd>{imagesWord(preview.out_of)}</dd>
+              </div>
+              <div>
+                <dt>Settings</dt>
+                <dd>
+                  {formatPercent(preview.fraction)} of images with Boxes, {formatPercent(preview.negative_ratio)} Negative
+                </dd>
+              </div>
+            </dl>
+            {preview.warnings.map((warning) => (
+              <p key={warning} className="hint is-problem">{warning}</p>
+            ))}
+            {preview.scored_runs.length > 0 && (
+              <p className="hint is-problem">
+                jdas test will no longer score {preview.scored_runs.join(", ")}:{" "}
+                {preview.scored_runs.length === 1 ? "it was" : "they were"} trained under Reserve draw {preview.draw - 1}.
+              </p>
+            )}
+            <p>
+              <strong>This cannot be undone.</strong> Which images are drawn is decided when it runs.
+            </p>
+            {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+            <div className="button-row end">
+              <button type="button" className="ghost" onClick={close} disabled={waiting}>Cancel</button>
+              <button type="button" className="danger" onClick={reshuffle} disabled={waiting || !upToDate}>
+                {waiting ? "Reshuffling…" : "Reshuffle for good"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      <CommandStatus id={commandId} running="Reshuffling…" done="Reshuffled." onEnd={props.onStarted} />
+    </div>
+  );
+}
+
+function imagesWord(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? "image" : "images"}`;
 }
 
 /** The Source folders, each switched on or off for the next Training run (ADR 0028). */

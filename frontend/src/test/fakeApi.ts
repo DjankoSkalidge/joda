@@ -1,5 +1,5 @@
 // A stand-in for jdas serve: records every request the page sends and answers it.
-type Sent = { method: string; path: string; body: unknown };
+type Sent = { method: string; path: string; query: Record<string, string>; body: unknown };
 type Answer = { status?: number; body: unknown };
 type Handler = (request: Sent) => Answer | undefined;
 
@@ -31,7 +31,11 @@ export function resetApi(): void {
 export async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = input instanceof Request ? input : new Request(input, init);
   const text = await request.text();
-  const record: Sent = { method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined };
+  const url = new URL(request.url);
+  const record: Sent = {
+    method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams),
+    body: text ? JSON.parse(text) : undefined,
+  };
   sent.push(record);
   for (const handler of handlers) {
     const reply = handler(record);

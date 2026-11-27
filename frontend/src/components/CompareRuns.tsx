@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Modal } from "./Modal";
 import { api, problemOf, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
@@ -40,33 +41,6 @@ export function CompareRuns(props: { runs: RunSummary[]; poolLabels?: string[] }
       />
       {compared && <Comparison names={compared} poolLabels={props.poolLabels} onClose={() => setCompared(null)} />}
     </div>
-  );
-}
-
-/** A modal <dialog>; Escape closes it alone, not the Models panel behind it too. */
-function Modal(props: { open: boolean; className: string; labelledBy: string; onClose: () => void; children: ReactNode }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (props.open && !element.open) element.showModal();
-    if (!props.open && element.open) element.close();
-  }, [props.open]);
-  return (
-    <dialog
-      ref={dialog}
-      className={props.className}
-      aria-labelledby={props.labelledBy}
-      onClose={props.onClose}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") event.stopPropagation(); // the dialog closes itself; the panel stays
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) props.onClose(); // a click on the blur around it
-      }}
-    >
-      {props.children}
-    </dialog>
   );
 }
 

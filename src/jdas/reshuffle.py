@@ -46,7 +46,7 @@ def reshuffle_project(
         plan = pool.plan_reshuffle(fraction, negative_ratio)
         for warning in plan.warnings:
             warn(warning)
-        _show(project, pool, plan, _scored_runs(runs, pool.reserve_draw), say)
+        _show(project, pool, plan, scored_runs(runs, pool.reserve_draw), say)
         if not yes:
             answer = ask(QUESTION)
             if answer is None:
@@ -65,7 +65,7 @@ def reshuffle_project(
     return plan
 
 
-def _scored_runs(runs: Path, draw: int) -> list[str]:
+def scored_runs(runs: Path, draw: int) -> list[str]:
     """The runs with weights that `jdas test` scores now, under `draw`, and will not after a Reshuffle."""
     if not runs.is_dir():
         return []

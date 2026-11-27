@@ -296,7 +296,7 @@ class LogEvent(BaseModel):
 
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
-CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test"]
+CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test", "reshuffle"]
 StatusName = Literal["annotated", "negative", "incomplete", "unannotated", "discarded"]
 
 
@@ -389,6 +389,34 @@ class TestRequest(BaseModel):
     """`jdas test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023)."""
 
     runs: list[str] = Field(min_length=1, description="the Training runs' names")
+
+
+class ReshuffleRequest(BaseModel):
+    """`jdas reshuffle PROJECT -y` (ADR 0035); a null setting keeps the Test reserve's current one."""
+
+    fraction: float | None = Field(default=None, ge=0, lt=1,
+                                   description="the share of images with Boxes to reserve (--reserve)")
+    negative_ratio: float | None = Field(
+        default=None, ge=0, lt=1,
+        description="the share of Negative samples the new reserve holds (--reserve-negatives); one given is "
+        "refused when there are too few, while the current one takes all there are, with a warning")
+
+    model_config = {"extra": "forbid"}
+
+
+class ReshufflePreview(BaseModel):
+    """What a Reshuffle would do now (ADR 0035). The counts are fixed; which images are drawn is decided when
+    it runs."""
+
+    draw: int = Field(description="the new Reserve draw's number")
+    fraction: float = Field(description="the share of images with Boxes the new Test reserve takes")
+    negative_ratio: float = Field(description="the share of the new Test reserve that is Negative samples")
+    into: int = Field(description="images that go into the new Test reserve, none of them reserved now")
+    into_with_boxes: int = Field(description="of those, the images with Boxes; the rest are Negative samples")
+    out_of: int = Field(description="annotated images of the current Test reserve, that go to train and val")
+    scored_runs: list[str] = Field(description="the runs with weights trained under the current Reserve draw, "
+                                   "that jdas test will no longer score")
+    warnings: list[str]
 
 
 class StopRequest(BaseModel):

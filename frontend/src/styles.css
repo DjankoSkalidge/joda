@@ -489,6 +489,14 @@ table.numbers .is-total td { font-weight: 600; }
 .run-delete .confirm { justify-self: stretch; display: grid; gap: 0.6rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--failed) 50%, transparent); border-radius: 6px; }
 .run-delete .confirm p { margin: 0; }
 .run-delete .confirm .button-row { justify-content: flex-end; }
+.reshuffle { margin: 0.6rem 0 0.8rem; display: grid; gap: 0.5rem; justify-items: start; }
+.reshuffle .confirm { justify-self: stretch; display: grid; gap: 0.6rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--failed) 50%, transparent); border-radius: 6px; }
+.reshuffle .confirm p { margin: 0; }
+.reshuffle .confirm .button-row { justify-content: flex-end; }
+.reshuffle-dialog { border-color: var(--failed); box-shadow: 0 0 60px color-mix(in srgb, var(--failed) 30%, transparent); }
+.reshuffle-dialog .overlay-head h2 { color: var(--failed); }
+.reshuffle-dialog .form > p { margin: 0; }
+.reshuffle-dialog .stat-list.is-stale { opacity: 0.5; }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--failed) 14%, transparent); }
 
 /* --- forms, buttons ---------------------------------------------------------------------- */

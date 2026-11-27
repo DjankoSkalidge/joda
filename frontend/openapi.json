@@ -272,7 +272,8 @@
               "annotate",
               "train",
               "inspect",
-              "test"
+              "test",
+              "reshuffle"
             ],
             "title": "Command",
             "type": "string"
@@ -367,7 +368,8 @@
               "annotate",
               "train",
               "inspect",
-              "test"
+              "test",
+              "reshuffle"
             ],
             "title": "Command",
             "type": "string"
@@ -1436,6 +1438,104 @@
           "pool"
         ],
         "title": "ProjectSummary",
+        "type": "object"
+      },
+      "ReshufflePreview": {
+        "description": "What a Reshuffle would do now (ADR 0035). The counts are fixed; which images are drawn is decided when\nit runs.",
+        "properties": {
+          "draw": {
+            "description": "the new Reserve draw's number",
+            "title": "Draw",
+            "type": "integer"
+          },
+          "fraction": {
+            "description": "the share of images with Boxes the new Test reserve takes",
+            "title": "Fraction",
+            "type": "number"
+          },
+          "into": {
+            "description": "images that go into the new Test reserve, none of them reserved now",
+            "title": "Into",
+            "type": "integer"
+          },
+          "into_with_boxes": {
+            "description": "of those, the images with Boxes; the rest are Negative samples",
+            "title": "Into With Boxes",
+            "type": "integer"
+          },
+          "negative_ratio": {
+            "description": "the share of the new Test reserve that is Negative samples",
+            "title": "Negative Ratio",
+            "type": "number"
+          },
+          "out_of": {
+            "description": "annotated images of the current Test reserve, that go to train and val",
+            "title": "Out Of",
+            "type": "integer"
+          },
+          "scored_runs": {
+            "description": "the runs with weights trained under the current Reserve draw, that jdas test will no longer score",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scored Runs",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draw",
+          "fraction",
+          "negative_ratio",
+          "into",
+          "into_with_boxes",
+          "out_of",
+          "scored_runs",
+          "warnings"
+        ],
+        "title": "ReshufflePreview",
+        "type": "object"
+      },
+      "ReshuffleRequest": {
+        "additionalProperties": false,
+        "description": "`jdas reshuffle PROJECT -y` (ADR 0035); a null setting keeps the Test reserve's current one.",
+        "properties": {
+          "fraction": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the share of images with Boxes to reserve (--reserve)",
+            "title": "Fraction"
+          },
+          "negative_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the share of Negative samples the new reserve holds (--reserve-negatives); one given is refused when there are too few, while the current one takes all there are, with a warning",
+            "title": "Negative Ratio"
+          }
+        },
+        "title": "ReshuffleRequest",
         "type": "object"
       },
       "RunDetail": {
@@ -3150,6 +3250,105 @@
         "summary": "Startinspect"
       }
     },
+    "/api/commands/reshuffle": {
+      "post": {
+        "description": "Start `jdas reshuffle -y` on the Project: a new Test reserve, for good (ADR 0035).",
+        "operationId": "startReshuffle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReshuffleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Startreshuffle"
+      }
+    },
     "/api/commands/test": {
       "post": {
         "description": "Test Training runs again on the current Test reserve (ADR 0023).",
@@ -3715,6 +3914,137 @@
           }
         },
         "summary": "Getproject"
+      }
+    },
+    "/api/reshuffle": {
+      "get": {
+        "description": "What a Reshuffle of the Test reserve would do now with these settings, without drawing it (ADR 0035).",
+        "operationId": "planReshuffle",
+        "parameters": [
+          {
+            "description": "null: the Test reserve's current one",
+            "in": "query",
+            "name": "fraction",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMaximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "null: the Test reserve's current one",
+              "title": "Fraction"
+            }
+          },
+          {
+            "description": "null: the Test reserve's current one",
+            "in": "query",
+            "name": "negative_ratio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMaximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "null: the Test reserve's current one",
+              "title": "Negative Ratio"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReshufflePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Planreshuffle"
       }
     },
     "/api/runs": {

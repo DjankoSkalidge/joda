@@ -863,3 +863,94 @@ def test_a_run_shows_its_newest_test_and_lists_every_test(project, commands):
         ("train", "old", 9), ("test", "new", 12)]
     assert detail["label_scores"][0]["map50_95"] == 0.6
     assert detail["current_fingerprint"] is None  # the Pool has no annotated images: no test Split
+
+
+# --- reshuffling the Test reserve (ADR 0035) ----------------------------------------------------
+
+
+def a_pool_to_reshuffle(project):
+    """Ten images with Boxes not reserved, and one reserved: a draw at 10 % takes one of the ten."""
+    from jdas.box import Box
+    from jdas.pool import Pool, TestReserve
+
+    names = [f"{n:03d}.jpg" for n in range(3, 13)]
+    boxes = {name: [Box("cat", 0.5, 0.5, 0.2, 0.2)] for name in [*names, "r.jpg"]}
+    Pool.create(project / "pool", ["cat", "dog"], boxes, reserve=TestReserve(reserved={"r.jpg"}, not_reserved=set(names)))
+
+
+def test_the_reshuffle_preview_says_what_would_move_and_which_runs_stop_being_scored(project, commands):
+    a_pool_to_reshuffle(project)
+    a_run_with_weights(project)  # trained under draw 1, the current one
+    c = client(project, commands)
+
+    preview = c.get("/api/reshuffle")
+
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {"draw": 2, "fraction": DEFAULT_RESERVE_FRACTION, "negative_ratio": 0.1, "into": 1,
+                              "into_with_boxes": 1, "out_of": 1, "scored_runs": ["001-yolo26m"], "warnings": []}
+    assert commands.list() == []  # nothing was drawn or started
+
+
+def test_reshuffle_starts_jdas_reshuffle_without_asking(project, commands):
+    a_pool_to_reshuffle(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/reshuffle"))
+
+    assert args_of(detail) == ["reshuffle", "-y", "--", str(project)]
+
+
+def test_reshuffle_is_refused_while_the_pool_is_open_or_a_run_trains_or_is_tested(project, commands):
+    a_pool_to_reshuffle(project)
+    run = a_run_with_weights(project)
+    c = client(project, commands)
+
+    with hold_pool(project / "pool", "jdas annotate cats"):
+        pool_open = [c.get("/api/reshuffle"), post(c, "/api/commands/reshuffle")]
+    with hold(run / "jdas_test.lock", "jdas test cats 001-yolo26m", "{holder}"):
+        testing = [c.get("/api/reshuffle"), post(c, "/api/commands/reshuffle")]
+
+    for answer in pool_open:
+        assert answer.status_code == 409 and "jdas annotate cats" in answer.json()["detail"]
+    for answer in testing:
+        assert answer.status_code == 409 and "jdas test cats 001-yolo26m" in answer.json()["detail"]
+    assert commands.list() == []
+
+
+def test_the_reshuffle_preview_refuses_a_pool_without_images_with_boxes(project, commands):
+    response = client(project, commands).get("/api/reshuffle")
+
+    assert response.status_code == 409
+    assert "no annotated images with Boxes" in response.json()["detail"]
+
+
+def test_the_reshuffle_preview_and_reshuffle_take_new_settings(project, commands):
+    a_pool_to_reshuffle(project)
+    c = client(project, commands)
+
+    preview = c.get("/api/reshuffle", params={"fraction": 0.3})
+    detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"fraction": 0.3, "negative_ratio": 0.05}))
+
+    assert preview.status_code == 200, preview.text
+    assert (preview.json()["fraction"], preview.json()["negative_ratio"], preview.json()["into"]) == (0.3, 0.1, 3)
+    assert args_of(detail) == ["reshuffle", "--reserve=0.3", "--reserve-negatives=0.05", "-y", "--", str(project)]
+
+
+def test_a_negative_ratio_given_that_cannot_be_reached_is_refused_with_the_highest_one(project, commands):
+    a_pool_to_reshuffle(project)  # no Negative samples at all
+
+    response = client(project, commands).get("/api/reshuffle", params={"fraction": 0.3, "negative_ratio": 0.5})
+
+    assert response.status_code == 409
+    assert "needs 3 Negative samples" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("settings", [{"fraction": 1}, {"negative_ratio": -0.1}, {"fraction": "half"}])
+def test_reshuffle_settings_outside_0_to_below_1_are_refused(project, commands, settings):
+    a_pool_to_reshuffle(project)
+    c = client(project, commands)
+
+    assert c.get("/api/reshuffle", params=settings).status_code == 422
+    assert post(c, "/api/commands/reshuffle", settings).status_code == 422
+    assert post(c, "/api/commands/reshuffle", {"reserve": 0.2}).status_code == 422  # only the two settings
+    assert commands.list() == []
