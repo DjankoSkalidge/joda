@@ -99,8 +99,16 @@ One of the named parts of a Training set: **train** (learned from), **val** (sco
 _Avoid_: Section, eval, partition, fold
 
 **Test reserve**:
-The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way.
+The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way until a Reshuffle.
 _Avoid_: Held out, test set, eval set, holdout
+
+**Reshuffle** (`jdas reshuffle`):
+Drawing a new Test reserve from the images that are not reserved now, after the old one has been studied too closely to score fairly; the old reserve goes to train and val. It starts a new Reserve draw (ADR 0035).
+_Avoid_: Redraw, reset, re-split
+
+**Reserve draw**:
+One era of a Pool's Test reserve, numbered from 1 and ended by a Reshuffle. Every Training run records the draw it was trained under; a run from an earlier draw trained on some of today's test images, so it is not scored on them again (ADR 0035).
+_Avoid_: Reserve version, generation, epoch (an epoch is a pass of training)
 
 **Test again** (`jdas test`):
 Scoring a Training run's model once more, on the Test reserve as it is now, so it compares with runs trained later. The run's own test, from when it was trained, is kept beside it (ADR 0023).

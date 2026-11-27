@@ -1487,6 +1487,12 @@
             "description": "when training started (ISO 8601)",
             "title": "Date"
           },
+          "earlier_draw": {
+            "default": false,
+            "description": "trained under an earlier Reserve draw than the Pool's: it learned from some of the images reserved now, so jdas test does not score it and its scores do not compare (ADR 0035)",
+            "title": "Earlier Draw",
+            "type": "boolean"
+          },
           "ended": {
             "anyOf": [
               {
@@ -1602,6 +1608,12 @@
             ],
             "description": "the train process, while running",
             "title": "Pid"
+          },
+          "reserve_draw": {
+            "default": 1,
+            "description": "the Reserve draw it trained under; 1 when its record does not say (ADR 0035)",
+            "title": "Reserve Draw",
+            "type": "integer"
           },
           "scores": {
             "anyOf": [
@@ -1935,6 +1947,12 @@
             ],
             "description": "the train process, while running",
             "title": "Pid"
+          },
+          "reserve_draw": {
+            "default": 1,
+            "description": "the Reserve draw it trained under; 1 when its record does not say (ADR 0035)",
+            "title": "Reserve Draw",
+            "type": "integer"
           },
           "scores": {
             "anyOf": [
@@ -2355,6 +2373,23 @@
       },
       "TestReserveSummary": {
         "properties": {
+          "draw": {
+            "description": "the Reserve draw: 1 until the first jdas reshuffle (ADR 0035)",
+            "title": "Draw",
+            "type": "integer"
+          },
+          "drawn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the Reserve draw was drawn (ISO 8601); null for draw 1",
+            "title": "Drawn"
+          },
           "fraction": {
             "description": "the share of images with Boxes reserved for Test",
             "title": "Fraction",
@@ -2390,7 +2425,9 @@
           "reserved",
           "reserved_with_boxes",
           "reserved_negatives",
-          "undecided"
+          "undecided",
+          "draw",
+          "drawn"
         ],
         "title": "TestReserveSummary",
         "type": "object"
@@ -2453,12 +2490,24 @@
         "type": "object"
       },
       "TrainNudge": {
-        "description": "Why to start a Training run (GLOSSARY).\n\n`new_data`: Annotations were saved after the newest run with a model began.\n`first_model`: there is no model yet, and every Label is in at least `images_per_label` images.",
+        "description": "Why to start a Training run (GLOSSARY).\n\n`new_data`: Annotations were saved after the newest run with a model began.\n`first_model`: there is no model yet, and every Label is in at least `images_per_label` images.\n`new_draw`: the Test reserve was reshuffled after the newest run with a model was trained (ADR 0035).",
         "properties": {
           "annotated": {
             "description": "new_data: images saved with Boxes since, by annotate sessions in the Project log",
             "title": "Annotated",
             "type": "integer"
+          },
+          "draw": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "new_draw: the Pool's Reserve draw, that no model is trained under yet",
+            "title": "Draw"
           },
           "images_per_label": {
             "anyOf": [
@@ -2475,7 +2524,8 @@
           "kind": {
             "enum": [
               "new_data",
-              "first_model"
+              "first_model",
+              "new_draw"
             ],
             "title": "Kind",
             "type": "string"
@@ -2494,7 +2544,7 @@
                 "type": "null"
               }
             ],
-            "description": "new_data: the newest Training run with a model, that the saved Annotations are newer than",
+            "description": "new_data: the newest Training run with a model, that the saved Annotations are newer than; new_draw: the newest Training run with a model, trained under an earlier Reserve draw",
             "title": "Run"
           },
           "sessions": {

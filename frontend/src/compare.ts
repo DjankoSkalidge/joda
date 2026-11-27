@@ -1,6 +1,7 @@
 // Which scores compare when runs are shown side by side (Compare runs; ADR 0008, 0023).
 // Kept apart from the component so the choice can be tested on its own.
 import type { RunDetail, RunTest } from "./api/client";
+import { onCurrentReserve } from "./components/TestRuns";
 
 /** A run, its color, and the test its scores come from: on the newest test set all the runs share, if any. */
 export type Compared = { detail: RunDetail; color: string; test: RunTest | null };
@@ -13,6 +14,14 @@ export function pickTests(details: RunDetail[]): (RunTest | null)[] {
     Math.max(...details.flatMap((d) => d.tests.filter((t) => t.test_fingerprint === f).map((t) => Date.parse(t.date ?? "") || 0)));
   const newest = shared.sort((a, b) => when(b) - when(a))[0];
   return details.map((d) => (newest ? [...d.tests].reverse().find((t) => t.test_fingerprint === newest) : d.tests.at(-1)) ?? null);
+}
+
+/**
+ * The runs whose newest test is not on the current Test reserve (or has no threshold yet): jdas test fixes that.
+ * Never a run from an earlier Reserve draw: it learned from some of today's test images (ADR 0035).
+ */
+export function behindTheReserve(runs: Compared[]): Compared[] {
+  return runs.filter((r) => r.detail.current_fingerprint && r.detail.tests.length > 0 && !r.detail.earlier_draw && !onCurrentReserve(r.detail));
 }
 
 /** Runs by test fingerprint: scores compare directly only within one group (ADR 0008). */

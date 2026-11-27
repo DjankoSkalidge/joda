@@ -211,7 +211,12 @@ def create_app(
     @app.get("/api/runs/{name}", name="getRun", dependencies=[Depends(signed_in)])
     def get_run(name: str) -> RunDetail:
         """One Training run: its record, its tests and scores per Label, and its epochs so far."""
-        return run_detail(find_run(name), fingerprint, project / POOL_DIR)
+        run = find_run(name)
+        try:
+            draw = pool_cache.get(pool_version(project), lambda: project_summary(project)).pool.test_reserve.draw
+        except (JdasError, OSError):
+            draw = None  # the run still shows; whether it is from an earlier Reserve draw cannot be told
+        return run_detail(run, fingerprint, project / POOL_DIR, draw)
 
     def fingerprint(labels: list[str] | None) -> str | None:
         """The current Test reserve's fingerprint for `labels`, kept while the Pool is unchanged."""

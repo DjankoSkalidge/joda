@@ -189,7 +189,7 @@ export function App() {
             menu: pool && pool.labels.length > 1 ? <AnnotateLabels labels={pool.labels} off={annotateOff} onChange={setAnnotateOff} /> : null,
           }}
           train={{
-            label: !nudge.data?.train ? "Train" : nudge.data.train.kind === "first_model" ? "Train your first model" : "Train on new data",
+            label: trainLabel(nudge.data?.train ?? null),
             onClick: () => setTraining(true),
             invite: nudge.data?.train ? trainInvitation(nudge.data.train) : null,
             busy: running ? `Training ${running.name}…` : null,
@@ -306,8 +306,21 @@ function annotateInvitation(nudge: AnnotateNudge): { note: string; title: string
   };
 }
 
+/** The Train button's words: what the Nudge invites to train, if anything. */
+function trainLabel(nudge: TrainNudge | null): string {
+  if (!nudge) return "Train";
+  return { first_model: "Train your first model", new_data: "Train on new data", new_draw: "Train on the new Test reserve" }[nudge.kind];
+}
+
 /** What the Nudge says under the Train button, and in its tooltip. */
 function trainInvitation(nudge: TrainNudge): { note: string; title: string } {
+  if (nudge.kind === "new_draw") {
+    return {
+      note: `No model on Reserve draw ${nudge.draw} yet`,
+      title: `The Test reserve was reshuffled after ${nudge.run} was trained, so no model can be scored on the new ` +
+        "one yet: earlier models learned from some of its images (ADR 0035).",
+    };
+  }
   if (nudge.kind === "first_model") {
     return {
       note: `Every Label is in ${nudge.images_per_label}+ images`,

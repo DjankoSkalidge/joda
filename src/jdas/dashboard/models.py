@@ -58,6 +58,8 @@ class TestReserveSummary(BaseModel):
     reserved_with_boxes: int
     reserved_negatives: int
     undecided: int = Field(description="annotated images not decided yet; annotate decides them")
+    draw: int = Field(description="the Reserve draw: 1 until the first jdas reshuffle (ADR 0035)")
+    drawn: str | None = Field(description="when the Reserve draw was drawn (ISO 8601); null for draw 1")
 
 
 class LockHolder(BaseModel):
@@ -125,11 +127,13 @@ class TrainNudge(BaseModel):
 
     `new_data`: Annotations were saved after the newest run with a model began.
     `first_model`: there is no model yet, and every Label is in at least `images_per_label` images.
+    `new_draw`: the Test reserve was reshuffled after the newest run with a model was trained (ADR 0035).
     """
 
-    kind: Literal["new_data", "first_model"]
+    kind: Literal["new_data", "first_model", "new_draw"]
     run: str | None = Field(
-        description="new_data: the newest Training run with a model, that the saved Annotations are newer than"
+        description="new_data: the newest Training run with a model, that the saved Annotations are newer than; "
+        "new_draw: the newest Training run with a model, trained under an earlier Reserve draw"
     )
     annotated: int = Field(description="new_data: images saved with Boxes since, by annotate sessions in the Project log")
     negative: int = Field(description="new_data: images saved as Negative samples since")
@@ -142,6 +146,7 @@ class TrainNudge(BaseModel):
         description=f"first_model: the highest of {', '.join(map(str, FIRST_MODEL_STEPS))} that every Label's "
         "images (with at least one Box of it) reach"
     )
+    draw: int | None = Field(None, description="new_draw: the Pool's Reserve draw, that no model is trained under yet")
 
 
 class Nudges(BaseModel):
@@ -213,6 +218,8 @@ class RunSummary(BaseModel):
         "same fingerprint (ADR 0008)"
     )
     testing: bool = Field(False, description="jdas test is testing the run now (ADR 0023)")
+    reserve_draw: int = Field(1, description="the Reserve draw it trained under; 1 when its record does not say "
+                              "(ADR 0035)")
     onnx: bool = Field(description="whether the model was exported to ONNX")
     labels: list[str] | None = Field(description="the Labels it trains on, by class ID; null when not recorded")
     without_folders: list[str] | None = Field(
@@ -250,6 +257,9 @@ class RunDetail(RunSummary):
     )
     from_pool: bool = Field(
         False, description="trained from the Project's Pool, so it can be inspected on the current Test reserve")
+    earlier_draw: bool = Field(
+        False, description="trained under an earlier Reserve draw than the Pool's: it learned from some of the "
+        "images reserved now, so jdas test does not score it and its scores do not compare (ADR 0035)")
     split_counts: dict[str, int] | None = Field(
         description="images per Split of the run's Training set (train, val, test); null when it does not say"
     )

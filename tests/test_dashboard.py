@@ -321,7 +321,7 @@ def test_annotations_saved_after_the_newest_run_with_a_model_began_nudge(tmp_pat
 
     assert train_nudge(folder) == {
         "kind": "new_data", "run": "001-yolo26m", "annotated": 37, "negative": 2, "sessions": 2,
-        "test_reserve_changed": False, "images_per_label": None,
+        "test_reserve_changed": False, "images_per_label": None, "draw": None,
     }
 
 
@@ -713,3 +713,55 @@ def test_a_running_run_shows_its_record_and_a_failed_one_why(tmp_path):
 def test_the_dev_page_must_be_a_dev_server_on_this_machine(tmp_path, url):
     with pytest.raises(JdasError, match="--dev-page"):
         serve(project(tmp_path), port=0, open_browser=False, dev_page=url)
+
+
+# --- Reserve draws (ADR 0035) -----------------------------------------------------------------
+
+
+def reshuffled(folder, drawn="2026-11-27T10:00:00"):
+    pool = Pool.open(folder / "pool")
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.0), drawn)  # a.jpg, the only image with Boxes, is reserved now
+
+
+def test_the_test_reserve_says_which_reserve_draw_it_is_and_when_it_was_drawn(tmp_path):
+    folder = project(tmp_path)
+    c = client(folder)
+    before = c.get("/api/project").json()["pool"]["test_reserve"]
+
+    reshuffled(folder)
+    after = c.get("/api/project").json()["pool"]["test_reserve"]
+
+    assert (before["draw"], before["drawn"]) == (1, None)
+    assert (after["draw"], after["drawn"]) == (2, "2026-11-27T10:00:00")
+
+
+def test_a_run_says_which_reserve_draw_it_trained_under_and_whether_that_is_an_earlier_one(tmp_path):
+    folder = project(tmp_path)
+    run_folder(folder, "001-yolo26m", record())  # from before Reserve draws: draw 1
+    run_folder(folder, "002-yolo26m", record(reserve_draw=2))
+    reshuffled(folder)
+    c = client(folder)
+
+    assert [r["reserve_draw"] for r in c.get("/api/runs").json()] == [1, 2]
+    assert c.get("/api/runs/001-yolo26m").json()["earlier_draw"] is True
+    assert c.get("/api/runs/002-yolo26m").json()["earlier_draw"] is False
+
+
+def test_after_a_reshuffle_the_train_nudge_says_no_model_is_trained_on_the_new_draw(tmp_path):
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+    reshuffled(folder)
+
+    assert train_nudge(folder) == {
+        "kind": "new_draw", "run": "001-yolo26m", "annotated": 0, "negative": 0, "sessions": 0,
+        "test_reserve_changed": None, "images_per_label": None, "draw": 2,
+    }
+
+
+def test_a_model_trained_on_the_new_draw_ends_its_nudge(tmp_path):
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+    reshuffled(folder)
+    with_model(folder, "002-yolo26m", date="2026-11-28T10:00:00", reserve_draw=2)
+
+    assert train_nudge(folder) is None

@@ -451,3 +451,188 @@ def test_a_redo_queue_for_some_labels_is_still_exactly_the_named_images(tmp_path
 
     assert pool.queue(redo=["a.jpg"], only=["dog"]) == ["a.jpg"]
 
+
+
+# --- reshuffling the Test reserve (ADR 0035) ----------------------------------------------
+
+
+def decided_pool(tmp_path, positives=100, negatives=20, reserved=None, seed=1, labels=("cat",), **reserve):
+    """Every image decided: p000-p009 and n000 reserved unless `reserved` says otherwise."""
+    annotations = {f"p{i:03d}.jpg": [CAT] for i in range(positives)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(negatives)}
+    reserved = {f"p{i:03d}.jpg" for i in range(10)} | {"n000.jpg"} if reserved is None else set(reserved)
+    reserved &= set(annotations)
+    return Pool.create(tmp_path, list(labels), annotations, rng=random.Random(seed),
+                       reserve=TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved, **reserve))
+
+
+def test_a_reshuffle_draws_exact_counts_from_the_images_not_reserved_now(tmp_path):
+    pool = decided_pool(tmp_path)
+    old = pool.reserved()
+
+    plan = pool.plan_reshuffle()
+    pool.reshuffle(plan, "2026-11-27T10:00:00")
+
+    reopened = Pool.open(tmp_path)
+    new = reopened.reserved()
+    assert new == plan.reserved and not new & old
+    assert len([n for n in new if n.startswith("p")]) == 10  # 10% of the 100 images with Boxes
+    assert len([n for n in new if n.startswith("n")]) == 1  # a tenth of the reserve: 10 × 0.1 / 0.9, rounded
+    assert all(reopened.is_decided(n) and not reopened.is_reserved(n) for n in old)  # back to train and val
+    assert reopened.reserve_draw == 2
+    assert (plan.draw, plan.moved_in, plan.moved_out) == (2, 11, 11)
+
+
+def test_a_pool_never_reshuffled_is_on_draw_1_and_keeps_writing_version_2(tmp_path):
+    pool = decided_pool(tmp_path)
+
+    assert pool.reserve_draw == 1
+    assert json.loads(pool.metadata_path.read_text())["version"] == 2
+
+
+def test_a_reshuffle_keeps_the_earlier_draws_in_a_version_3_metadata_file(tmp_path):
+    pool = decided_pool(tmp_path)
+    first = pool.reserved()
+    pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
+    second = pool.reserved()
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.2), "2026-11-28T10:00:00")
+
+    data = json.loads(pool.metadata_path.read_text())
+    assert data["version"] == 3
+    reserve = data["test_reserve"]
+    assert (reserve["draw"], reserve["drawn"], reserve["fraction"]) == (3, "2026-11-28T10:00:00", 0.2)
+    assert reserve["earlier_draws"] == [
+        {"draw": 1, "drawn": None, "fraction": 0.1, "negative_ratio": 0.1, "reserved": sorted(first)},
+        {"draw": 2, "drawn": "2026-11-27T10:00:00", "fraction": 0.1, "negative_ratio": 0.1, "reserved": sorted(second)},
+    ]
+    assert Pool.open(tmp_path).reserve_draw == 3
+
+
+def test_images_reserved_in_an_earlier_draw_can_be_drawn_again(tmp_path):
+    pool = decided_pool(tmp_path, positives=20, negatives=0)  # half of them reserved
+    first = pool.reserved()
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.5), "2026-11-27T10:00:00")  # the other half
+
+    plan = pool.plan_reshuffle(fraction=0.5)
+
+    assert plan.reserved == first  # nothing else is left to draw from
+
+
+def test_a_reshuffle_takes_a_new_fraction_and_negative_ratio(tmp_path):
+    pool = decided_pool(tmp_path)
+
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.2, negative_ratio=0.2), "2026-11-27T10:00:00")
+
+    reopened = Pool.open(tmp_path)
+    assert (reopened.reserve_fraction, reopened.reserve_negative_ratio) == (0.2, 0.2)
+    assert len([n for n in reopened.reserved() if n.startswith("p")]) == 20
+    assert len([n for n in reopened.reserved() if n.startswith("n")]) == 5  # 20 × 0.2 / 0.8
+
+
+@pytest.mark.parametrize(("settings", "message"), [
+    ({"fraction": 0.95}, r"--reserve 0\.95 needs 95 images with Boxes .* 90 are not reserved now; at most 0\.9\b"),
+    ({"negative_ratio": 0.7}, r"--reserve-negatives 0\.7 needs 23 Negative samples .* 19 are not reserved now; at most 0\.66\b"),
+    ({"fraction": 1.0}, "--reserve must be at least 0 and below 1"),
+])
+def test_a_reshuffle_it_cannot_draw_is_refused_with_the_highest_setting_it_could(tmp_path, settings, message):
+    pool = decided_pool(tmp_path)
+    before = pool.metadata_path.read_text()
+
+    with pytest.raises(JdasError, match=message):
+        pool.plan_reshuffle(**settings)
+
+    assert pool.metadata_path.read_text() == before
+
+
+def test_the_highest_negative_ratio_named_is_one_it_can_draw(tmp_path):
+    pool = decided_pool(tmp_path, negatives=4)  # 3 not reserved
+
+    with pytest.raises(JdasError, match=r"at most 0\.25\b"):
+        pool.plan_reshuffle(negative_ratio=0.5)
+
+    assert len([n for n in pool.plan_reshuffle(negative_ratio=0.25).reserved if n.startswith("n")]) == 3
+    with pytest.raises(JdasError):
+        pool.plan_reshuffle(negative_ratio=0.26)
+
+
+def test_too_few_negative_samples_for_the_pools_own_ratio_are_all_taken_with_a_warning(tmp_path):
+    pool = decided_pool(tmp_path, negatives=1)  # n000, the only one, is reserved now
+
+    plan = pool.plan_reshuffle()
+
+    assert not any(n.startswith("n") for n in plan.reserved)
+    assert plan.warnings == ["the Test reserve's Negative ratio of 0.1 asks for 1 Negative samples, "
+                             "but only 0 are not reserved now; it takes those"]
+
+
+def test_a_pool_without_images_with_boxes_has_nothing_to_reshuffle(tmp_path):
+    pool = decided_pool(tmp_path, positives=0, negatives=5, reserved=["n000.jpg"])
+
+    with pytest.raises(JdasError, match="no annotated images with Boxes"):
+        pool.plan_reshuffle()
+
+
+def test_discarded_images_are_not_drawn_and_one_of_the_old_reserve_leaves_it(tmp_path):
+    pool = decided_pool(tmp_path, positives=20, negatives=0)  # half reserved
+    pool.discard("p000.jpg")  # reserved
+    pool.discard("p015.jpg")  # not reserved
+
+    plan = pool.plan_reshuffle(fraction=0.5)  # 9 of the 18 images with Boxes left: every one not reserved now
+    pool.reshuffle(plan, "2026-11-27T10:00:00")
+
+    assert plan.reserved == {f"p{i:03d}.jpg" for i in range(10, 20)} - {"p015.jpg"}
+    assert not pool.is_reserved("p000.jpg") and pool.is_decided("p000.jpg")
+
+
+def test_annotated_images_not_decided_yet_are_decided_by_the_reshuffle(tmp_path):
+    pool = annotated_pool(tmp_path, positives=50, negatives=0)  # nothing decided
+
+    pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
+
+    assert pool.undecided() == []
+    assert len(pool.reserved()) == 5
+
+
+def test_images_annotated_after_a_reshuffle_are_decided_against_the_new_reserve(tmp_path):
+    pool = decided_pool(tmp_path, negatives=0)
+    pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
+
+    for i in range(100, 200):
+        pool.save_annotation(f"p{i:03d}.jpg", [CAT])
+
+    assert 18 < len(pool.reserved()) <= 21  # on its target of 20, as one save at a time keeps it
+    assert pool.reserve_draw == 2
+
+
+def test_a_reshuffle_names_the_labels_without_a_box_in_the_new_reserve(tmp_path):
+    dog = Box("dog", 0.5, 0.5, 0.1, 0.1)
+    pool = decided_pool(tmp_path, labels=("cat", "dog"))
+    pool.save_annotation("p000.jpg", [dog])  # the only dog: reserved now, so not drawn
+
+    assert pool.plan_reshuffle().label_gaps == ["dog"]
+
+
+def test_a_plan_from_before_the_pool_changed_draw_is_refused(tmp_path):
+    pool = decided_pool(tmp_path)
+    stale = pool.plan_reshuffle()
+    pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
+
+    with pytest.raises(ValueError, match="draw"):
+        pool.reshuffle(stale, "2026-11-27T11:00:00")
+
+
+V3 = '{"version": 3, "labels": ["cat"], "annotations": {}, "discarded": [], "test_reserve": %s}'
+EMPTY = R + ', "reserved": [], "not_reserved": []'
+
+
+@pytest.mark.parametrize("reserve", [
+    '{' + EMPTY + '}',
+    '{' + EMPTY + ', "draw": 0, "drawn": null, "earlier_draws": []}',
+    '{' + EMPTY + ', "draw": 2, "drawn": 7, "earlier_draws": []}',
+    '{' + EMPTY + ', "draw": 2, "drawn": null, "earlier_draws": [{"draw": 1}]}',
+], ids=["no-draw", "draw-0", "drawn-not-a-date", "earlier-draw-incomplete"])
+def test_a_damaged_reserve_draw_is_refused(tmp_path, reserve):
+    (tmp_path / "jdas_metadata.json").write_text(V3 % reserve)
+
+    with pytest.raises(JdasError, match="jdas_metadata.json"):
+        Pool.open(tmp_path)

@@ -4,7 +4,9 @@ A run is tested once when it is trained, on the Test reserve of that moment. The
 reserve grows as images are annotated, so a later run's scores are measured on a
 different test Split (ADR 0008). Testing an older run again on the current reserve
 makes the two comparable. Each test is added to the run's record under `tests`;
-the run's own test, in `metrics`, is never changed.
+the run's own test, in `metrics`, is never changed. A run trained under an earlier
+Reserve draw learned from some of the images reserved now, so it is not tested
+(ADR 0035).
 """
 
 from __future__ import annotations
@@ -30,11 +32,14 @@ from jdas.training_run import (
     TEST_LOCK_FILENAME,
     imgsz_of,
     read_record,
+    reserve_draw_of,
     running_in,
     tests_of,
 )
 from jdas.yolo_folder import DATA_YAML, YoloFolder, check_yolo_folder
 
+ALREADY_TESTED = "already tested on this Test reserve"  # why a run was skipped
+EARLIER_DRAW = "trained under an earlier Reserve draw"
 TESTS_DIR = "tests"  # in a run's folder: one folder per test, with its Training set and its training tool's output
 
 
@@ -67,6 +72,18 @@ def test_runs(
     if busy := running_in(runs):
         raise _busy(busy)
     chosen = _chosen(runs, names, all_runs)
+    results = []
+    for run_dir in list(chosen):
+        draw = reserve_draw_of(read_record(run_dir))
+        if draw >= pool.reserve_draw:
+            continue
+        if not all_runs:
+            raise JdasError(f"Training run {run_dir.name} was trained under Reserve draw {draw}, before the Test "
+                            "reserve was reshuffled: it learned from some of the images reserved now, so testing it "
+                            "on them would flatter it (ADR 0035)")
+        chosen.remove(run_dir)
+        say(f"{run_dir.name}: trained under Reserve draw {draw}; not tested on draw {pool.reserve_draw}")
+        results.append(Tested(run_dir.name, None, EARLIER_DRAW))
     devices: list[str] = []  # found by the first run's Trainer, and warned about once
 
     def device_of(trainer: Trainer) -> str:
@@ -76,7 +93,6 @@ def test_runs(
                 say("jdas: warning: no NVIDIA GPU found; testing on the CPU, which is slower")
         return devices[0]
 
-    results = []
     for run_dir in chosen:
         if busy := running_in(runs):  # a train started meanwhile
             raise _busy(busy)
@@ -136,7 +152,7 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
     # threshold of its own (ADR 0033), is done again.
     if any(_done(t, fingerprint) for t in tests_of(record)):
         say(f"{name}: already tested on this Test reserve ({fingerprint})")
-        return Tested(name, None, "already tested on this Test reserve")
+        return Tested(name, None, ALREADY_TESTED)
 
     try:
         with hold(run_dir / TEST_LOCK_FILENAME, command_line, "{holder}"):

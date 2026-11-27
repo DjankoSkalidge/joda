@@ -368,6 +368,12 @@ def read_record(run_dir: Path) -> dict | None:
     return record if isinstance(record, dict) else None
 
 
+def reserve_draw_of(record: dict | None) -> int:
+    """The Reserve draw a run trained under (ADR 0035); 1 when its record does not say, as for every run before."""
+    draw = (record or {}).get("reserve_draw")
+    return draw if isinstance(draw, int) and not isinstance(draw, bool) and draw >= 1 else 1
+
+
 def finite(value: object) -> float | None:
     """`value` as a float when it is a finite number, else None: a record's numbers are read with this."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):

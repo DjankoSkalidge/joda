@@ -313,6 +313,17 @@ def test_a_pool_gets_its_own_hard_linked_training_set_inside_the_run(tmp_path):
     assert len(record["test_fingerprint"]) == 16
 
 
+def test_a_run_records_the_reserve_draw_of_its_training_set(tmp_path):
+    pool = a_pool(tmp_path)
+    run(["yolo", str(pool), "-y"])
+    opened = Pool.open(pool)
+    opened.reshuffle(opened.plan_reshuffle(), "2026-11-27T10:00:00")
+    run(["yolo", str(pool), "-y"])
+    run(["yolo", str(training_set(tmp_path / "set")), "-y"])  # made elsewhere: it does not say
+
+    assert [record_of(tmp_path, r)["reserve_draw"] for r in ("001-yolo26m", "002-yolo26m", "003-yolo26m")] == [1, 2, None]
+
+
 def test_the_pool_options_shape_train_and_val_and_are_recorded(tmp_path):
     pool = a_pool(tmp_path)
 
@@ -585,8 +596,8 @@ class SignalledTrainer(FakeTrainer):
         return super().predict(*args, **kwargs)
 
 
-def record_of(tmp_path):
-    return json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+def record_of(tmp_path, run="001-yolo26m"):
+    return json.loads((tmp_path / "runs" / run / "jdas_train.json").read_text())
 
 
 def test_sigterm_before_training_stops_cleanly_without_a_model(tmp_path, capsys):

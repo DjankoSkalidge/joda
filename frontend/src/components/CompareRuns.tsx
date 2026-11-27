@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { api, problemOf, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
-import { bestPerGroup, fingerprintGroups, pickTests, type Compared } from "../compare";
-import { onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
+import { behindTheReserve, bestPerGroup, fingerprintGroups, pickTests, type Compared } from "../compare";
+import { TestAgain, testSetName } from "./TestRuns";
 
 /** More lines than this on one chart can no longer be told apart by color. */
 export const MOST_COMPARED = 6;
@@ -201,6 +201,11 @@ function RunHead({ run }: { run: Compared }) {
   return (
     <th scope="col" className="number">
       <span className="run-head"><Swatch color={run.color} />{run.detail.name}</span>
+      {run.detail.earlier_draw && (
+        <span className="muted" title="Trained before the Test reserve was reshuffled: its scores do not compare with runs trained since">
+          {" "}draw {run.detail.reserve_draw}
+        </span>
+      )}
     </th>
   );
 }
@@ -234,11 +239,19 @@ function TestScores({ runs, onTested }: { runs: Compared[]; onTested: () => void
   const unscored = runs.filter((r) => !r.test).map((r) => r.detail.name);
   const onVal = runs.filter((r) => r.test?.split === "val").map((r) => r.detail.name);
   const labelSets = new Set(runs.map((r) => JSON.stringify([...(r.detail.labels ?? [])].sort())));
-  // Runs whose newest test is not on the current Test reserve (or has no threshold yet): jdas test fixes that.
-  const behind = runs.filter((r) => r.detail.current_fingerprint && r.detail.tests.length > 0 && !onCurrentReserve(r.detail));
+  const behind = behindTheReserve(runs);
+  const earlier = runs.filter((r) => r.detail.earlier_draw).map((r) => r.detail.name);
   const busy = runs.find((r) => r.detail.state === "running" || r.detail.testing);
   return (
     <>
+      {earlier.length > 0 && earlier.length < runs.length && (
+        <p className="notice">
+          {earlier.join(", ")} {earlier.length === 1 ? "was" : "were"} trained before the Test reserve was reshuffled,
+          and learned from some of the images reserved now. {earlier.length === 1 ? "Its" : "Their"} scores, from the
+          earlier Reserve draw, do not compare with the others', and jdas does not test{" "}
+          {earlier.length === 1 ? "it" : "them"} again (ADR 0035).
+        </p>
+      )}
       {distinct > 1 && labelSets.size > 1 && (
         <p className="notice">
           These runs trained on different Label sets, so jdas cannot tell whether they were tested on the same images

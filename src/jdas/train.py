@@ -518,13 +518,14 @@ def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluati
 
 def _record(family, model, training_set: YoloFolder, device, command_line, note, settings: dict) -> dict:
     """The run's record as it starts; the steps fill in the rest."""
-    pool = seed = fingerprint = without_folders = None
+    pool = seed = fingerprint = without_folders = reserve_draw = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
         try:
             structured = json.loads(structure.read_text())
             pool, seed = structured.get("source"), structured.get("seed")
             fingerprint = structured.get("test_fingerprint")
+            reserve_draw = structured.get("reserve_draw")
             without_folders = (structured.get("options") or {}).get("without_folders")
         except (OSError, ValueError, AttributeError):
             pass
@@ -544,6 +545,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
         "without_folders": without_folders,  # the Source folders left out of train and val (ADR 0028)
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
+        "reserve_draw": reserve_draw,  # the Reserve draw it trains under; None: not recorded, so draw 1 (ADR 0035)
         "settings": {**settings, "device": device},  # what it trained with; imgsz is also what it is tested at
         "interrupted": False,  # stopped while training
         "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
@@ -661,8 +663,8 @@ def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
     return "\n".join([title, *lines, *notes])
 
 
-def ask_in_terminal(question: str) -> bool | None:
-    """Ask a yes/no question, default yes; None when stdin is not a terminal."""
+def ask_in_terminal(question: str, default: bool = True) -> bool | None:
+    """Ask a yes/no question, `default` on Enter; None when stdin is not a terminal."""
     if not sys.stdin.isatty():
         return None
     while True:
@@ -670,7 +672,9 @@ def ask_in_terminal(question: str) -> bool | None:
             answer = input(question).strip().lower()
         except EOFError:
             return None
-        if answer in ("", "y", "yes"):
+        if answer == "":
+            return default
+        if answer in ("y", "yes"):
             return True
         if answer in ("n", "no"):
             return False

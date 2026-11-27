@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, started, type AddToPoolRequest, type Config, type PoolSummary } from "../api/client";
-import { floatOrNull, formatPercent, intOrNull, listOf, usableImages } from "../numbers";
+import { floatOrNull, formatPercent, formatWhen, intOrNull, listOf, usableImages } from "../numbers";
 import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
 import { FolderField } from "./FolderField";
@@ -93,6 +93,15 @@ function PoolDetails({ pool }: { pool: PoolSummary }) {
             {formatPercent(reserve.fraction)} of images with Boxes, {formatPercent(reserve.negative_ratio)} Negative
           </dd>
         </div>
+        {reserve.draw > 1 && (
+          <div>
+            <dt>Reserve draw</dt>
+            <dd>
+              {reserve.draw}
+              {reserve.drawn && <span className="muted"> (reshuffled {formatWhen(reserve.drawn)})</span>}
+            </dd>
+          </div>
+        )}
         {reserve.undecided > 0 && (
           <div>
             <dt>Not decided yet</dt>

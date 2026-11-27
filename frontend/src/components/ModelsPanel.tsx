@@ -135,6 +135,15 @@ function RunBody(props: { summary: RunSummary; config: Config; poolLabels?: stri
             <dd>{summary.without_folders.map((f) => (f === "by-hand" ? "Added by hand" : f)).join(", ")}</dd>
           </div>
         )}
+        {(summary.reserve_draw > 1 || detail?.earlier_draw) && (
+          <div>
+            <dt>Reserve draw</dt>
+            <dd>
+              {summary.reserve_draw}
+              {detail?.earlier_draw && <span className="muted"> (an earlier one: the Test reserve was reshuffled since)</span>}
+            </dd>
+          </div>
+        )}
         {summary.stopped_during && (
           <div>
             <dt>Stopped</dt>
@@ -198,7 +207,13 @@ function RunTests(props: { detail: RunDetail; busy: string | null; onEnd: () => 
           </tbody>
         </table>
       )}
-      {!current && detail.current_fingerprint && (
+      {detail.earlier_draw && (
+        <p className="hint">
+          Trained under Reserve draw {detail.reserve_draw}, before the Test reserve was reshuffled: it learned from some
+          of the images reserved now, so jdas does not test it on them. Its scores are from its own draw.
+        </p>
+      )}
+      {!current && detail.current_fingerprint && !detail.earlier_draw && (
         <>
           <p className="hint">
             {newest.test_fingerprint === detail.current_fingerprint

@@ -73,7 +73,7 @@ def _build_parser() -> argparse.ArgumentParser:
     init.add_argument(
         "--reserve", type=float, metavar="F",
         help=f"the share of images with Boxes reserved for Test (default {DEFAULT_RESERVE_FRACTION:g}); "
-        "only while no image is decided yet",
+        "only while no image is decided yet (later, 'jdas reshuffle' draws a new reserve)",
     )
     init.add_argument(
         "--reserve-negatives", type=float, metavar="R",
@@ -119,6 +119,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_train(sub)
     _add_serve(sub)
     _add_test(sub)
+    _add_reshuffle(sub)
     return parser
 
 
@@ -150,6 +151,29 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
     )
 
 
+def _add_reshuffle(sub: argparse._SubParsersAction) -> None:
+    reshuffle = sub.add_parser(
+        "reshuffle",
+        help="draw a new Test reserve from the images not reserved now",
+        description="Draw a new Test reserve for PROJECT's Pool, from the annotated images that are not reserved "
+        "now: the share of images with Boxes --reserve asks for, and the Negative samples --reserve-negatives asks "
+        "for, at random. The old reserve goes to train and val, and a new Reserve draw begins. Runs trained under an "
+        "earlier draw learned from some of the new reserve's images, so 'jdas test' no longer scores them; their "
+        "own scores are kept, and they can still be inspected (ADR 0035). It shows what it will do and asks first. "
+        "Refuses while a run trains or is tested, or another command has the Pool open.",
+    )
+    reshuffle.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
+    reshuffle.add_argument(
+        "--reserve", type=float, metavar="F",
+        help="the share of images with Boxes to reserve for Test (default: the Pool's current one)",
+    )
+    reshuffle.add_argument(
+        "--reserve-negatives", type=float, metavar="R",
+        help="the share of Negative samples the new Test reserve holds (default: the Pool's current one)",
+    )
+    reshuffle.add_argument("-y", "--yes", action="store_true", help="reshuffle without asking")
+
+
 def _add_test(sub: argparse._SubParsersAction) -> None:
     test = sub.add_parser(
         "test",
@@ -158,8 +182,9 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
         "trained on, and add the scores to its jdas_train.json (under 'tests'; the run's own test is kept). "
         "The Test reserve grows as images are annotated, so runs trained at different times are scored on "
         "different test Splits; testing them again on the current one makes their scores comparable "
-        "(ADR 0023). A run already tested on this Test reserve is skipped. Refuses while a run trains "
-        "or is tested: both use the GPU.",
+        "(ADR 0023). A run already tested on this Test reserve is skipped. A run trained under an earlier "
+        "Reserve draw, before 'jdas reshuffle', is refused, and skipped by --all: it learned from some of the "
+        "images reserved now (ADR 0035). Refuses while a run trains or is tested: both use the GPU.",
     )
     test.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
     test.add_argument("runs", nargs="*", metavar="RUN", help="the Training runs to test, by folder name (e.g. 003-rtdetr-l)")
@@ -448,6 +473,8 @@ def main(
             return _serve(args)
         if args.command == "test":
             return _test(args, command_line, trainer)
+        if args.command == "reshuffle":
+            return _reshuffle(args, command_line, ask)
         return _annotate(args, ui, command_line)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
@@ -733,10 +760,21 @@ def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) 
     trainers = (lambda family: trainer) if trainer else trainer_for
     tested = test_runs(args.project.expanduser().resolve(), args.runs, args.all, trainers, command_line)
     done = [t.run for t in tested if t.evaluation]
-    skipped = [t.run for t in tested if t.skipped]
+    skipped: dict[str, list[str]] = {}  # runs by why they were skipped
+    for t in tested:
+        if t.skipped:
+            skipped.setdefault(t.skipped, []).append(t.run)
     print(f"\nTested {len(done)} {'run' if len(done) == 1 else 'runs'}"
-          + (f"; {len(skipped)} already tested on this Test reserve ({', '.join(skipped)})" if skipped else ""),
-          file=sys.stderr)
+          + "".join(f"; {len(runs)} {why} ({', '.join(runs)})" for why, runs in skipped.items()), file=sys.stderr)
+    return 0
+
+
+def _reshuffle(args: argparse.Namespace, command_line: str, ask: Callable[[str], bool | None] | None) -> int:
+    from jdas.reshuffle import reshuffle_project
+    from jdas.train import ask_in_terminal
+
+    reshuffle_project(args.project.expanduser().resolve(), args.reserve, args.reserve_negatives, args.yes,
+                      ask or (lambda question: ask_in_terminal(question, default=False)), command_line)
     return 0
 
 

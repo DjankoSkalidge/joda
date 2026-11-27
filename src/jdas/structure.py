@@ -280,6 +280,7 @@ def write_yolo(plan: Plan, output: Path) -> None:
         "options": {**plan.options, "format": "yolo"},
         "counts": {split: len(names) for split, names in plan.splits.items()},
         "test_fingerprint": _test_fingerprint(plan),
+        "reserve_draw": plan.pool.reserve_draw,  # the Reserve draw the test Split comes from (ADR 0035)
     }
     (output / STRUCTURE_RECORD).write_text(json.dumps(record, indent=2) + "\n")
 

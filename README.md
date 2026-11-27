@@ -48,7 +48,7 @@ folder (except `inspect`), so `jdas annotate ~/projects/cats` annotates `~/proje
 | `--reserve-negatives R` | The share of Negative samples in the Test reserve (default 0.1). Set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
 
 The reserve settings only affect images not yet decided, so they can only be chosen before the
-first image is annotated. **Adopting:** on a folder that already holds a `pool/`, init keeps that
+first image is annotated, or later with `jdas reshuffle`, which draws a new reserve. **Adopting:** on a folder that already holds a `pool/`, init keeps that
 Pool as it is (its Label set too; `--labels`, if given, must match it), adds `jdas_project.json`
 and a `runs/` if there is none, and changes nothing else: an old `runs/` or Training set next to
 it stays where it is. A `pool/` that was never annotated needs `--labels`.
@@ -175,7 +175,8 @@ in the Pool.
 **The Test reserve:** the first time an image is saved, it is also reserved for Test or not, for
 good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Negative samples so that about
 1 in 10 of the reserve is one (both shares are chosen with `jdas init`). Reserved images only ever
-go into the test Split, so every Training run is tested on the same images. A Pool from before the
+go into the test Split, so every Training run is tested on the same images, until you reshuffle
+it (see Reshuffle the Test reserve). A Pool from before the
 Test reserve may hold annotated images that are not decided yet: annotate decides them when it
 starts, and says how many.
 
@@ -342,7 +343,35 @@ own threshold. A run whose Training set is gone gets no thresholds per Label, wi
 and its Training set is kept in `tests/<date>-<fingerprint>/` in the run's folder; the run's own test stays as it was. The
 Dashboard shows a run's newest test, lists the others, and inspect starts at the newest test's
 threshold. It refuses while a run trains or is tested, since both use the GPU, and train
-refuses while a run is tested.
+refuses while a run is tested. A run trained under an earlier Reserve draw, before a reshuffle,
+is refused, and `--all` skips it and says so (see below).
+
+## Reshuffle the Test reserve
+
+```bash
+jdas reshuffle ~/projects/cats                     # shows what it will draw, then asks
+jdas reshuffle ~/projects/cats --reserve 0.15 -y   # a bigger reserve, without asking
+```
+
+Draws a new Test reserve from the annotated images that are not reserved now, for when you have
+looked at the old one too closely (inspecting its Mistakes, fixing its Boxes) to trust its scores
+(ADR 0035). It takes exactly `--reserve` of the images with Boxes and the Negative samples
+`--reserve-negatives` asks for, at random; both default to the Pool's current settings, which a
+reshuffle is the one chance to change. The old reserve goes to train and val. Images annotated
+later are decided one by one, as always.
+
+Each reshuffle starts a new *Reserve draw*. Every Training set and run records the draw it was made
+under (`reserve_draw`; runs from before count as draw 1). A run from an earlier draw learned from
+some of the images reserved now, so `jdas test` no longer scores it, Compare runs on the Dashboard
+flags it, and the Train Nudge says no model is trained on the new draw yet. Its own scores are
+kept, and it can still be inspected, on the Test reserve as well.
+
+Before anything changes, it shows how many images go into and out of the Test reserve, its
+settings, any Label without a Box in the new reserve, and the runs `jdas test` will no longer
+score, and asks (Enter is no). It refuses a setting it cannot draw, naming the highest it can;
+while a run trains or is tested; and while annotate or add-to-pool has the Pool open. The Metadata
+file keeps every earlier draw, and the Project log records the reshuffle. A Pool's Metadata file
+becomes version 3 at its first reshuffle, which an older jdas will not open.
 
 ## Inspect
 

@@ -13,6 +13,7 @@ from jdas.training_run import (
     base_model,
     best_confidence,
     best_weights,
+    reserve_draw_of,
     check_option,
     imgsz_of,
     resolve_model,
@@ -176,6 +177,14 @@ def test_best_confidence_is_read_from_the_record_of_the_run_the_model_belongs_to
     elsewhere.parent.mkdir(parents=True)
     elsewhere.write_bytes(b"onnx")
     assert best_confidence(elsewhere) is None
+
+
+@pytest.mark.parametrize(("record", "draw"), [
+    ({"reserve_draw": 3}, 3), ({"reserve_draw": None}, 1), ({}, 1), (None, 1),
+    ({"reserve_draw": 0}, 1), ({"reserve_draw": True}, 1), ({"reserve_draw": "2"}, 1),
+])
+def test_a_run_that_does_not_say_which_reserve_draw_it_trained_under_was_trained_under_draw_1(record, draw):
+    assert reserve_draw_of(record) == draw
 
 
 # --- the running state (ADR 0013) ------------------------------------------------------------

@@ -46,7 +46,16 @@ from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
 from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
-from jdas.training_run import LOCK_FILENAME, RunState, best_weights, read_record, run_state, testing, tests_of
+from jdas.training_run import (
+    LOCK_FILENAME,
+    RunState,
+    best_weights,
+    read_record,
+    reserve_draw_of,
+    run_state,
+    testing,
+    tests_of,
+)
 
 RESULTS_CSV = "results.csv"  # written by Ultralytics after every epoch, epochs numbered from 1
 METRICS_CSV = "weights/metrics.csv"  # written by rfdetr after every epoch, numbered from 0, two rows each
@@ -149,6 +158,8 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
             reserved_with_boxes=reserved_with_boxes,
             reserved_negatives=reserved_negatives,
             undecided=len(pool.undecided()),
+            draw=pool.reserve_draw,
+            drawn=pool.reserve_drawn,
         ),
         source_folders=[SourceFolder(**vars(entry)) for entry in folder_list(pool, choice.left_out if choice else None)],
         source_folders_from=choice.run if choice else None,
@@ -180,8 +191,9 @@ def trained_from_pool(record: dict, pool: Path) -> bool:
 
 
 def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | None = None,
-               pool: Path | None = None) -> RunDetail:
-    """`fingerprint` gives the current Test reserve's fingerprint for a list of Labels; `pool` is the Project's."""
+               pool: Path | None = None, draw: int | None = None) -> RunDetail:
+    """`fingerprint` gives the current Test reserve's fingerprint for a list of Labels; `pool` is the Project's,
+    and `draw` its Reserve draw (None when it cannot be read)."""
     record = read_record(run_dir)
     fields = _summary_fields(run_dir, record)
     record = record or {}
@@ -193,6 +205,7 @@ def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | N
         tests=tests,
         current_fingerprint=fingerprint(labels) if fingerprint and labels else None,
         from_pool=pool is not None and trained_from_pool(record, pool),
+        earlier_draw=draw is not None and fields["reserve_draw"] < draw,
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
         trainer=_trainer(record),
@@ -320,6 +333,7 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "confidence": newest.confidence if newest else None,
         "test_fingerprint": newest.test_fingerprint if newest else _str(record.get("test_fingerprint")),
         "testing": testing(run_dir) is not None,
+        "reserve_draw": reserve_draw_of(record),
         "onnx": bool(_str(record.get("onnx"))),
         "labels": _labels(record.get("labels")),
         "without_folders": _labels(record.get("without_folders")),
@@ -450,6 +464,10 @@ def train_nudge(
     for run in reversed(runs):  # newest first
         record = read_record(run) or {}
         if best_weights(run, record.get("family")).is_file():
+            draw = pool().test_reserve.draw
+            if reserve_draw_of(record) < draw:  # reshuffled since: no model scores on this draw (ADR 0035)
+                return TrainNudge(kind="new_draw", run=run.name, annotated=0, negative=0, sessions=0,
+                                  test_reserve_changed=None, images_per_label=None, draw=draw)
             return _new_data(project, run, record, test_fingerprint)
     return _first_model(pool())
 

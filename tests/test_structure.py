@@ -408,6 +408,17 @@ def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
     assert sum(record["counts"].values()) == 10
 
 
+def test_record_file_holds_the_reserve_draw_the_test_split_was_drawn_in(plan, tmp_path):
+    write_yolo(plan, tmp_path / "first")
+    plan.pool.reshuffle(plan.pool.plan_reshuffle(fraction=0.2), "2026-11-27T10:00:00")
+    write_yolo(plan_training_set(plan.pool, val=0.2, seed=7), tmp_path / "second")
+
+    def draw(name):
+        return json.loads((tmp_path / name / "jdas_structure.json").read_text())["reserve_draw"]
+
+    assert (draw("first"), draw("second")) == (1, 2)
+
+
 def test_existing_non_empty_output_folder_is_refused_and_left_alone(plan, tmp_path):
     out = tmp_path / "training_set"
     out.mkdir()

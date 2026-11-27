@@ -1,5 +1,6 @@
 import { describe, expect, test as it } from "vitest";
-import { bestPerGroup, fingerprintGroups, pickTests, type Compared } from "./compare";
+import type { RunDetail } from "./api/client";
+import { behindTheReserve, bestPerGroup, fingerprintGroups, pickTests, type Compared } from "./compare";
 import { run, test } from "./test/fixtures";
 
 describe("which test each compared run is scored on (ADR 0023)", () => {
@@ -65,5 +66,20 @@ describe("which score is marked best (ADR 0008)", () => {
   it("a tie marks every run with the best score", () => {
     const runs = [compared("001", "fp1", 0.5), compared("002", "fp1", 0.5)];
     expect(bestPerGroup(runs, fingerprintGroups(runs), value)).toEqual(new Set(["001", "002"]));
+  });
+});
+
+describe("which runs jdas test may score again (ADR 0023, 0035)", () => {
+  const behindRun = (name: string, earlier_draw: boolean) =>
+    ({ ...run(name, [test("old", "2026-11-20T10:00:00")]), current_fingerprint: "now", earlier_draw }) as RunDetail;
+  const compared = (detail: RunDetail): Compared => ({ detail, color: "#000", test: detail.tests.at(-1) ?? null });
+
+  it("a run tested on an older Test reserve is behind it", () => {
+    expect(behindTheReserve([compared(behindRun("001", false))]).map((r) => r.detail.name)).toEqual(["001"]);
+  });
+
+  it("a run from an earlier Reserve draw is never offered: it trained on some of today's test images", () => {
+    expect(behindTheReserve([compared(behindRun("001", true)), compared(behindRun("002", false))]).map((r) => r.detail.name))
+      .toEqual(["002"]);
   });
 });

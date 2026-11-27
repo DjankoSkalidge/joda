@@ -809,6 +809,23 @@ def test_test_is_refused_while_a_run_trains_or_is_tested_and_for_a_run_without_w
     assert post(c, "/api/commands/test", {"runs": []}).status_code == 422
 
 
+def test_test_is_refused_for_a_run_from_an_earlier_reserve_draw(project, commands):
+    from jdas.box import Box
+    from jdas.pool import Pool, TestReserve
+
+    a_run_with_weights(project)  # its record does not say: draw 1
+    pool = Pool.create(project / "pool", ["cat", "dog"], {"a.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)]},
+                       reserve=TestReserve(not_reserved={"a.jpg"}))
+    pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
+    c = client(project, commands)
+
+    refused = post(c, "/api/commands/test", {"runs": ["001-yolo26m"]})
+
+    assert refused.status_code == 409
+    assert "trained under Reserve draw 1, before the Test reserve was reshuffled" in refused.json()["detail"]
+    assert commands.list() == []
+
+
 def test_delete_refuses_a_run_being_tested(project, commands):
     run = a_run_with_weights(project)
     c = client(project, commands)

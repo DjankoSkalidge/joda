@@ -248,3 +248,37 @@ def test_a_run_whose_training_set_is_gone_is_tested_without_thresholds_of_its_ow
     assert tested["labels"][0]["own"] is None
     assert "No Confidence thresholds per Label: the run's val Split is gone" in capsys.readouterr().err
     assert trainer.calls == []  # counted as done: not tried again
+
+
+# --- after a Reshuffle (ADR 0035) ---------------------------------------------------------
+
+
+def reshuffle(project):
+    pool = Pool.open(project / "pool")
+    pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
+
+
+def test_a_run_from_an_earlier_reserve_draw_is_refused(tmp_path, capsys):
+    project = a_project_with_a_run(tmp_path)
+    reshuffle(project)
+
+    code, trainer = run_test([str(project), "001-yolo26m"])
+
+    assert code == 1 and trainer.calls == []
+    assert ("Training run 001-yolo26m was trained under Reserve draw 1, before the Test reserve was reshuffled: "
+            "it learned from some of the images reserved now") in capsys.readouterr().err
+    assert "tests" not in record(project)
+
+
+def test_all_skips_the_runs_from_an_earlier_reserve_draw_and_lists_them(tmp_path, capsys):
+    project = a_project_with_a_run(tmp_path)
+    reshuffle(project)
+    train(["yolo", str(project / "pool"), "-y"])  # 002-yolo26m, under draw 2
+    capsys.readouterr()
+
+    code, trainer = run_test([str(project), "--all"])
+
+    assert code == 0
+    assert [c[2] for c in trainer.calls] == ["test"]  # 002 only
+    assert "tests" not in record(project) and len(record(project, "002-yolo26m")["tests"]) == 1
+    assert "Tested 1 run; 1 trained under an earlier Reserve draw (001-yolo26m)" in capsys.readouterr().err

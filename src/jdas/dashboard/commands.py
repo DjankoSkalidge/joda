@@ -35,6 +35,7 @@ from jdas.dashboard.reading import trained_from_pool
 from jdas.errors import JdasError
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+from jdas.pool import Pool
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.training_run import (
     FAMILIES,
@@ -45,6 +46,7 @@ from jdas.training_run import (
     check_option,
     next_run_name,
     read_record,
+    reserve_draw_of,
     resolve_model,
     run_settings,
     running_in,
@@ -357,6 +359,11 @@ def test_args(project: Path, run_dirs: list[Path]) -> list[str]:
     runs = project / RUNS_DIR
     if holder := running_in(runs):
         raise Refused(f"{holder.describe()} is training or testing, and uses the GPU; try again when it has finished")
+    draw = Pool.open(project / POOL_DIR).reserve_draw
+    for run_dir in run_dirs:
+        if (trained := reserve_draw_of(read_record(run_dir))) < draw:
+            raise Refused(f"Training run {run_dir.name} was trained under Reserve draw {trained}, before the Test "
+                          "reserve was reshuffled: it learned from some of the images reserved now (ADR 0035)")
     bests = {r: best_weights(r, (read_record(r) or {}).get("family")) for r in run_dirs}
     if missing := [f"no weights/{best.name} to test in {r.name}" for r, best in bests.items() if not best.is_file()]:
         raise BadRequest("; ".join(missing))
