@@ -9,9 +9,9 @@ const pool = {
   images: { total: 100, unannotated: 40, discarded: 0, annotated: 50, negative: 10 },
   labels: ["cow", "sheep", "goat"],
   label_counts: [
-    { label: "cow", boxes: 50, images: 1, checked: 1 },
-    { label: "sheep", boxes: 47, images: 1, checked: 1 },
-    { label: "goat", boxes: 3, images: 1, checked: 1 },
+    { label: "cow", boxes: 50, images: 1, checked: 1, to_check: 0 },
+    { label: "sheep", boxes: 47, images: 1, checked: 1, to_check: 0 },
+    { label: "goat", boxes: 3, images: 1, checked: 1, to_check: 0 },
   ],
   source_folders: [folder("/farm", "farm", 60), folder("/field", "field", 30), folder("/barn", "barn", 10)],
 } as unknown as PoolSummary;

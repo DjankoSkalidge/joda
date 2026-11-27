@@ -46,6 +46,7 @@ class LabelCount(BaseModel):
     boxes: int
     images: int = Field(description="images with at least one Box of this Label")
     checked: int = Field(description="annotated images checked for this Label (its Checked Labels hold it)")
+    to_check: int = Field(description="annotated images not checked for this Label yet (ADR 0034)")
 
 
 class TestReserveSummary(BaseModel):
@@ -274,6 +275,8 @@ class LogEvent(BaseModel):
     discarded: int | None = Field(description="annotate: images Discarded")
     skipped: int | None = Field(description="annotate: images Skipped")
     added_labels: list[str] = Field(description="annotate: Labels added to the Label set")
+    checked_labels: list[str] | None = Field(None, description="annotate: the Labels the session checked; "
+                                             "null: every Label (ADR 0034)")
     source: str | None = Field(description="add-to-pool: the folder picked from")
     wanted: int | None = Field(description="add-to-pool: how many pictures were asked for")
     written: int | None = Field(description="add-to-pool: how many were added")
@@ -326,6 +329,8 @@ class AnnotateRequest(BaseModel):
 
     add_labels: list[str] = Field(default=[], description="Labels to add to the end of the Label set (Add Label)")
     redo: list[str] = Field(default=[], description="only re-open these images")
+    only_labels: list[str] = Field(default=[], description="check the images for these Labels only "
+                                   "(annotate --only-labels, ADR 0034); empty: every Label")
 
 
 class TrainRequest(BaseModel):

@@ -27,7 +27,7 @@ An image whose Annotation contains zero Boxes — deliberately confirmed to cont
 _Avoid_: Background image, empty image, unannotated image
 
 **Checked Labels**:
-The Labels an Annotation was checked for. A Label outside them means nobody has looked for it in that image yet, not that it is absent.
+The Labels an Annotation was checked for. A Label outside them means nobody has looked for it in that image yet, not that it is absent. Save & Next checks every Label, or only the session's with `annotate --only-labels` (ADR 0034).
 _Avoid_: Done labels, reviewed labels
 
 ### Image status
@@ -37,7 +37,7 @@ An image in the Pool that has neither an Annotation nor been Discarded.
 _Avoid_: Skipped image, negative sample
 
 **Incomplete image**:
-An annotated image whose Checked Labels do not cover the whole Label set, typically because a Label was added after it was annotated.
+An annotated image whose Checked Labels do not cover the whole Label set, because a Label was added after it was annotated, or it was saved in a session for some Labels only.
 _Avoid_: Partially annotated, outdated, stale
 
 **Skip**:

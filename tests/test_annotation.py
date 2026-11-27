@@ -327,3 +327,73 @@ def test_previous_from_the_end_returns_to_the_last_image(tmp_path):
     session.previous()
 
     assert session.image_name == "a.jpg"
+
+
+# --- a session for some Labels only (ADR 0034) --------------------------------------------
+
+
+def some_labels_session(tmp_path, boxes=None, checked=None):
+    make_image(tmp_path, "a.jpg")
+    make_image(tmp_path, "b.jpg")
+    pool = Pool.open(tmp_path, labels=["cat", "dog", "bird"])
+    if boxes is not None:
+        pool.save_annotation("a.jpg", boxes, checked=checked)
+    return pool, AnnotationSession(pool, pool.queue(only=["dog", "bird"]), only=["bird", "dog"])
+
+
+CAT = Box("cat", 0.2, 0.2, 0.1, 0.1)
+
+
+def test_a_session_checks_only_its_labels_in_label_set_order(tmp_path):
+    pool, session = some_labels_session(tmp_path)
+
+    assert session.checking == ["dog", "bird"]
+    assert session.label == "dog"  # the first Label being checked
+    session.save_next()
+
+    assert pool.checked_labels("a.jpg") == ["dog", "bird"]
+
+
+def test_only_the_labels_being_checked_can_be_selected(tmp_path):
+    _, session = some_labels_session(tmp_path)
+
+    session.select_label_number(1)  # cat: not being checked
+    assert session.label == "dog"
+    session.select_label_number(3)
+    assert session.label == "bird"
+    with pytest.raises(ValueError):
+        session.select_label("cat")
+
+
+def test_boxes_of_other_labels_are_locked_and_kept_when_saved(tmp_path):
+    pool, session = some_labels_session(tmp_path, [CAT], checked=["cat"])
+
+    assert session.locked == [CAT] and session.boxes == []
+    assert not session.delete_at(0.2, 0.2)  # a locked Box is never deleted
+    session.add_box(0.5, 0.5, 0.7, 0.7)
+    session.undo()
+    session.undo()  # nothing of its own left to undo: the locked Box stays
+    session.add_box(0.5, 0.5, 0.7, 0.7)
+    session.save_next()
+
+    saved = pool.annotation("a.jpg")
+    assert saved[0] == CAT and [b.label for b in saved] == ["cat", "dog"]
+    assert pool.checked_labels("a.jpg") == ["cat", "dog", "bird"]
+
+
+def test_the_summary_counts_by_the_labels_being_checked(tmp_path):
+    _, session = some_labels_session(tmp_path, [CAT], checked=["cat"])
+
+    session.save_next()  # only a cat Box: no dog or bird found
+
+    assert session.summary.negative == 1 and session.summary.annotated == 0
+
+
+def test_an_ordinary_session_checks_every_label_and_locks_nothing(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    pool = Pool.open(tmp_path, labels=["cat", "dog"])
+    pool.save_annotation("a.jpg", [CAT], checked=["dog"])
+
+    session = AnnotationSession(pool, pool.queue())
+
+    assert session.checking == ["cat", "dog"] and session.locked == [] and session.boxes == [CAT]

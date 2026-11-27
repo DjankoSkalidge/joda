@@ -49,6 +49,8 @@ class AnnotationWindow:
         labels_bar.pack(fill="x", padx=8, pady=2)
         self.label_buttons: dict[str, tk.Button] = {}
         for i, label in enumerate(session.pool.labels, start=1):
+            if label not in session.checking:
+                continue  # a session for some Labels only: the others keep their numbers and colours (ADR 0034)
             text = f"{i}  {label}" if i <= 9 else label
             button = tk.Button(
                 labels_bar,
@@ -107,7 +109,9 @@ class AnnotationWindow:
             return
         index, total = self.session.position
         status = f"{index} / {total}    {self.session.image_name}"
-        if self.session.still_to_check:
+        if self.session.only:
+            status += f"    checking: {', '.join(self.session.checking)}"
+        elif self.session.still_to_check:
             status += f"    check: {', '.join(self.session.still_to_check)}"
         self.status.config(text=status)
         for label, button in self.label_buttons.items():
@@ -131,15 +135,22 @@ class AnnotationWindow:
         self.photo = ImageTk.PhotoImage(shown)
         self.canvas.delete("all")
         self.canvas.create_image(left, top, image=self.photo, anchor="nw")
+        for box in self.session.locked:
+            self.draw_box(box, top, locked=True)
         for box in self.session.boxes:
-            color = self.colors.get(box.label, "white")
-            x0, y0, x1, y1 = self.view.box_on_canvas(box)
-            self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=2)
-            tag_y = y0 - 16 if y0 - 16 >= top else y0
-            text = self.canvas.create_text(
-                x0 + 3, tag_y + 1, text=box.label, anchor="nw", fill="black",
-                font=("TkDefaultFont", 9, "bold"),
-            )
+            self.draw_box(box, top, locked=False)
+
+    def draw_box(self, box, top: float, locked: bool) -> None:
+        """A Box with its Label above it; a locked one (a Label not being checked) dashed, its tag unfilled."""
+        color = self.colors.get(box.label, "white")
+        x0, y0, x1, y1 = self.view.box_on_canvas(box)
+        self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=2, dash=(6, 4) if locked else ())
+        tag_y = y0 - 16 if y0 - 16 >= top else y0
+        text = self.canvas.create_text(
+            x0 + 3, tag_y + 1, text=box.label, anchor="nw", fill=color if locked else "black",
+            font=("TkDefaultFont", 9, "bold"),
+        )
+        if not locked:
             self.canvas.create_rectangle(self.canvas.bbox(text), fill=color, outline=color)
             self.canvas.tag_raise(text)
 

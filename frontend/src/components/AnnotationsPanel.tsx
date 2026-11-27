@@ -70,6 +70,7 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
             <th>Label</th>
             <th className="number">Boxes</th>
             <th className="number">Images with it</th>
+            <th className="number" title="Annotated images not checked for this Label yet: annotate for it with the ▾ beside Annotate">To check</th>
           </tr>
         </thead>
         <tbody>
@@ -78,6 +79,7 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
               <td>{count.label}</td>
               <td className="number">{count.boxes.toLocaleString()}</td>
               <td className="number">{count.images.toLocaleString()}</td>
+              <td className="number">{count.to_check.toLocaleString()}</td>
             </tr>
           ))}
         </tbody>
@@ -110,7 +112,7 @@ function AddLabel(props: { pool: PoolSummary; config: Config; onStarted: () => v
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [label.trim()], redo: [] } }));
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [label.trim()], redo: [], only_labels: [] } }));
     if (!result.ok) {
       setProblem(result.detail);
       return;
@@ -263,7 +265,7 @@ export function Marked(props: { id: string | null; windowsReason: string | null;
 
   const redo = async () => {
     setProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: marked } }));
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: marked, only_labels: [] } }));
     if (!result.ok) return setProblem(result.detail);
     setRedoId(result.data.id);
     props.onStarted();

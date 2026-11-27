@@ -233,6 +233,15 @@
             "title": "Add Labels",
             "type": "array"
           },
+          "only_labels": {
+            "default": [],
+            "description": "check the images for these Labels only (annotate --only-labels, ADR 0034); empty: every Label",
+            "items": {
+              "type": "string"
+            },
+            "title": "Only Labels",
+            "type": "array"
+          },
           "redo": {
             "default": [],
             "description": "only re-open these images",
@@ -838,13 +847,19 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "to_check": {
+            "description": "annotated images not checked for this Label yet (ADR 0034)",
+            "title": "To Check",
+            "type": "integer"
           }
         },
         "required": [
           "label",
           "boxes",
           "images",
-          "checked"
+          "checked",
+          "to_check"
         ],
         "title": "LabelCount",
         "type": "object"
@@ -916,6 +931,21 @@
             ],
             "description": "annotate: images saved with Boxes",
             "title": "Annotated"
+          },
+          "checked_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: the Labels the session checked; null: every Label (ADR 0034)",
+            "title": "Checked Labels"
           },
           "command": {
             "anyOf": [

@@ -207,3 +207,12 @@ def test_the_dashboard_reads_lines_written_before_lost_was_renamed_discarded(tmp
     c.cookies.set("jdas_token_8359", "t")
 
     assert [e["discarded"] for e in c.get("/api/log").json()] == [3, 4]
+
+
+def test_annotate_logs_the_labels_a_session_checked(tmp_path):
+    folder = project(tmp_path, ["a.jpg", "b.jpg"])
+    annotate([str(folder)], lambda session: session.save_next())
+
+    annotate([str(folder), "--labels", "cat,dog,bird", "--only-labels", "bird"], lambda session: session.save_next())
+
+    assert [e["checked_labels"] for e in events(folder)] == [None, ["bird"]]  # None: every Label

@@ -12,6 +12,10 @@ type Lead = {
   busy?: string | null;
   /** The Nudge, or another reason to press the button now: shown under it, and the button stands out. */
   invite?: { note: string; title: string } | null;
+  /** Shown on hover when nothing else is. */
+  title?: string | null;
+  /** Beside the button, e.g. Annotate's Labels menu. */
+  menu?: React.ReactNode;
 };
 
 /**
@@ -199,16 +203,19 @@ function Link(props: { lead: Lead; tone: Circle; direction: keyof typeof ARROWS 
   return (
     <div className={`step-link step-link-${direction} step-link-${tone}`}>
       <div className="lead-what">
-        <button
-          type="button"
-          className={`lead-button ${lead.busy ? "is-busy" : ""} ${invite ? "is-inviting" : ""}`}
-          onClick={lead.onClick}
-          disabled={reason !== null}
-          title={reason ?? invite?.title ?? undefined}
-        >
-          {lead.busy && <span className="pulse" aria-hidden="true" />}
-          {lead.busy ?? lead.label}
-        </button>
+        <div className="lead-row">
+          <button
+            type="button"
+            className={`lead-button ${lead.busy ? "is-busy" : ""} ${invite ? "is-inviting" : ""}`}
+            onClick={lead.onClick}
+            disabled={reason !== null}
+            title={reason ?? lead.title ?? invite?.title ?? undefined}
+          >
+            {lead.busy && <span className="pulse" aria-hidden="true" />}
+            {lead.busy ?? lead.label}
+          </button>
+          {!lead.busy && lead.menu}
+        </div>
         {invite && <span className="lead-note">{invite.note}</span>}
       </div>
       <svg className="lead-arrow" viewBox="0 0 120 70" aria-hidden="true">

@@ -48,11 +48,17 @@ class AnnotationSession:
     image: Image.Image | None
     error: str | None
 
-    def __init__(self, pool: Pool, queue: list[str]):
+    def __init__(self, pool: Pool, queue: list[str], only: list[str] | None = None):
+        """`only`: check the images for these Labels only, leaving the others' Boxes locked (ADR 0034)."""
         self.pool = pool
+        if only is not None and (unknown := [label for label in only if label not in pool.labels]):
+            raise ValueError(f"not in the Label set: {', '.join(unknown)}")
+        # The Labels this session checks, in Label set order; every Label without `only`.
+        self.checking = [label for label in pool.labels if only is None or label in only]
+        self.only = only is not None
         self._queue = list(queue)
         self._index = 0
-        self.label = pool.labels[0]
+        self.label = self.checking[0]
         self.summary = Summary()
         self._load_current()
 
@@ -83,13 +89,13 @@ class AnnotationSession:
         return self._index + 1, len(self._queue)
 
     def select_label(self, label: str) -> None:
-        if label not in self.pool.labels:
-            raise ValueError(f"unknown label {label!r}")
+        if label not in self.checking:
+            raise ValueError(f"label {label!r} is not being checked")
         self.label = label
 
     def select_label_number(self, number: int) -> None:
-        """Keyboard shortcut: 1 selects the first Label. Out of range is ignored."""
-        if 1 <= number <= len(self.pool.labels):
+        """Keyboard shortcut: 1 selects the Label set's first Label. Out of range, or not being checked, is ignored."""
+        if 1 <= number <= len(self.pool.labels) and self.pool.labels[number - 1] in self.checking:
             self.label = self.pool.labels[number - 1]
 
     @property
@@ -120,7 +126,8 @@ class AnnotationSession:
         # Boxes were drawn on the EXIF-rotated view; bake the rotation into the
         # file first so pixels and Annotation always agree (ADR 0003).
         normalize_orientation(self.image_path)
-        self.pool.save_annotation(self.image_name, self.boxes)
+        self.pool.save_annotation(self.image_name, [*self.locked, *self.boxes],
+                                  checked=self.checking if self.only else None)
         if self.boxes:
             self.summary.annotated += 1
         else:
@@ -159,11 +166,13 @@ class AnnotationSession:
 
     def _load_current(self) -> None:
         self.image, self.error = (None, None) if self.done else _read_upright(self.image_path)
-        existing = None if self.done else self.pool.annotation(self.image_name)
-        self._saved_boxes: list[Box] = existing or []
+        existing = (None if self.done else self.pool.annotation(self.image_name)) or []
+        # Boxes of Labels this session does not check are shown, but locked: never edited, kept on saving.
+        self.locked: list[Box] = [box for box in existing if box.label not in self.checking]
+        self._saved_boxes: list[Box] = [box for box in existing if box.label in self.checking]
         self.boxes = list(self._saved_boxes)
-        if self.still_to_check:
-            self.label = self.still_to_check[0]
+        if to_check := [label for label in self.still_to_check if label in self.checking]:
+            self.label = to_check[0]
 
 
 def _read_upright(path: Path) -> tuple[Image.Image | None, str | None]:

@@ -294,6 +294,11 @@ def annotate_args(project: Path, labels: list[str], request: AnnotateRequest) ->
         if bad:
             raise BadRequest(f"not an image name: {bad[0]!r}")
         args += ["--redo", *request.redo]
+    if request.only_labels:
+        unknown = [label for label in request.only_labels if label not in [*labels, *new]]
+        if unknown:
+            raise BadRequest(f"not in the Label set: {', '.join(map(repr, unknown))}")
+        args.append(f"--only-labels={','.join(request.only_labels)}")
     return [*args, "--", str(project / POOL_DIR)]
 
 

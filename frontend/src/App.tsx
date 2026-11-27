@@ -2,6 +2,7 @@
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useEffect, useState } from "react";
 import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { AnnotateLabels, annotateChoice } from "./components/AnnotateLabels";
 import { AnnotationsPanel } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
 import { CommandStatus } from "./components/CommandStatus";
@@ -73,6 +74,8 @@ export function App() {
   const [terms, setTerms] = useState(false);
   const [annotateId, setAnnotateId] = useState<string | null>(null);
   const [annotateProblem, setAnnotateProblem] = useState<string | null>(null);
+  // The Labels unticked in Annotate's menu; until the page is loaded again (ADR 0034).
+  const [annotateOff, setAnnotateOff] = useState<Set<string>>(new Set());
   // Source folders switched off for the next run, kept in this browser; null follows the newest run's choice (ADR 0028).
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -144,9 +147,10 @@ export function App() {
   const annotating = (commands.data ?? []).find((c) => c.command === "annotate" && c.exit_code === null);
   const poolBusy = pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another jdas command"}` : null;
 
+  const choice = annotateChoice(pool?.labels ?? [], annotateOff);
   const annotate = async () => {
     setAnnotateProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [] } }));
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [], only_labels: choice.only } }));
     if (!result.ok) return setAnnotateProblem(result.detail);
     setAnnotateId(result.data.id);
     refresh();
@@ -175,11 +179,13 @@ export function App() {
             disabled: null,
           }}
           annotate={{
-            label: "Annotate",
+            label: choice.label,
             onClick: annotate,
             busy: annotating ? "Annotating…" : null,
-            disabled: annotating ? "Annotate is open" : (windowsReason ?? poolBusy),
-            invite: nudge.data?.annotate ? annotateInvitation(nudge.data.annotate) : null,
+            disabled: annotating ? "Annotate is open" : (windowsReason ?? poolBusy ?? choice.disabled),
+            invite: nudge.data?.annotate && choice.only.length === 0 ? annotateInvitation(nudge.data.annotate) : null,
+            title: choice.title,
+            menu: pool && pool.labels.length > 1 ? <AnnotateLabels labels={pool.labels} off={annotateOff} onChange={setAnnotateOff} /> : null,
           }}
           train={{
             label: !nudge.data?.train ? "Train" : nudge.data.train.kind === "first_model" ? "Train your first model" : "Train on new data",

@@ -124,9 +124,9 @@ def test_the_project_summary_counts_the_pool(tmp_path):
     assert summary["images"] == {"total": 5, "annotated": 0, "negative": 1, "incomplete": 1,
                                  "unannotated": 2, "discarded": 1}
     # a.jpg was checked for cat and dog before bird was added; b.jpg for all three
-    assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1, "checked": 2},
-                                       {"label": "dog", "boxes": 1, "images": 1, "checked": 2},
-                                       {"label": "bird", "boxes": 0, "images": 0, "checked": 1}]
+    assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1, "checked": 2, "to_check": 0},
+                                       {"label": "dog", "boxes": 1, "images": 1, "checked": 2, "to_check": 0},
+                                       {"label": "bird", "boxes": 0, "images": 0, "checked": 1, "to_check": 1}]
     assert summary["open_in"] is None
     assert summary["test_reserve"]["reserved_with_boxes"] == 1
     assert summary["test_reserve"]["undecided"] == 0

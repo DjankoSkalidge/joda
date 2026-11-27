@@ -150,6 +150,7 @@ function EventLine({ event }: { event: LogEvent }) {
       {saved > 0 || (event.discarded ?? 0) > 0 ? (
         <span>
           Annotated <strong>{saved > 0 ? plural(saved, "picture") : "nothing new"}</strong>
+          {event.checked_labels && <> for <strong>{event.checked_labels.join(", ")}</strong></>}
           {parts.length > 1 && <span className="muted"> · {parts.slice(1).join(", ")}</span>}
         </span>
       ) : null}

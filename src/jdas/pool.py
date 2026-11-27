@@ -102,18 +102,23 @@ class Pool:
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
         )
 
-    def queue(self, redo: list[str] | None = None) -> list[str]:
-        """Images to show: the Unannotated images, or exactly `redo` if given."""
+    def queue(self, redo: list[str] | None = None, only: list[str] | None = None) -> list[str]:
+        """Images to show: the Unannotated and Incomplete images, or exactly `redo` if given.
+
+        With `only`, the images not yet checked for one of those Labels (ADR 0034).
+        """
         images = self.images()
         if redo:
             unknown = [name for name in redo if name not in images]
             if unknown:
                 raise JdasError(f"--redo names images not in {self.folder}: {', '.join(unknown)}")
             return list(dict.fromkeys(redo))
+        wanted = self.labels if only is None else only
         return [
             name
             for name in images
-            if (name not in self._annotations and name not in self._discarded) or self.is_incomplete(name)
+            if name not in self._discarded
+            and (name not in self._annotations or any(label not in self._checked[name] for label in wanted))
         ]
 
     def missing_images(self, images: list[str] | None = None) -> list[str]:
@@ -221,14 +226,20 @@ class Pool:
         (reserve.reserved if reserved else reserve.not_reserved).add(name)
         tally.add(bool(self._annotations[name]), reserved)
 
-    def save_annotation(self, name: str, boxes: list[Box]) -> None:
+    def save_annotation(self, name: str, boxes: list[Box], checked: list[str] | None = None) -> None:
         """Record `name`'s Annotation, checked for the whole Label set; recovers a Discarded image.
 
-        The first time, `name` is also decided for the Test reserve; that never changes.
+        With `checked`, it is checked for those Labels only, on top of the ones it was checked
+        for before (ADR 0034). The first time, `name` is also decided for the Test reserve, by
+        whether it has any Box; that never changes.
         """
+        if checked is not None and (unknown := [label for label in checked if label not in self.labels]):
+            raise ValueError(f"not in the Label set: {', '.join(unknown)}")
+        before = self._checked.get(name, []) if name in self._annotations else []
         self._discarded.discard(name)
         self._annotations[name] = list(boxes)
-        self._checked[name] = list(self.labels)
+        now = set(self.labels if checked is None else [*before, *checked])
+        self._checked[name] = [label for label in self.labels if label in now]
         if not self.is_decided(name):
             self._decide(name, _ReserveTally(self))
         self._write()

@@ -387,3 +387,67 @@ def test_the_metadata_file_is_group_readable_like_any_other_new_file(tmp_path):
         os.umask(old)
 
     assert stat.S_IMODE(pool.metadata_path.stat().st_mode) == 0o664
+
+
+# --- checking an image for some Labels only (ADR 0034) ------------------------------------
+
+
+def three_labels(tmp_path, *names):
+    for name in names:
+        make_image(tmp_path, name)
+    return Pool.open(tmp_path, labels=["cat", "dog", "bird"])
+
+
+def test_saving_for_some_labels_checks_only_those_and_leaves_the_image_incomplete(tmp_path):
+    pool = three_labels(tmp_path, "a.jpg")
+
+    pool.save_annotation("a.jpg", [Box("dog", 0.5, 0.5, 0.2, 0.2)], checked=["dog"])
+
+    assert pool.checked_labels("a.jpg") == ["dog"]
+    assert pool.is_incomplete("a.jpg")
+    assert Pool.open(tmp_path).checked_labels("a.jpg") == ["dog"]  # kept in the Metadata file
+
+
+def test_saving_for_some_labels_adds_them_to_the_labels_checked_before(tmp_path):
+    pool = three_labels(tmp_path, "a.jpg")
+    pool.save_annotation("a.jpg", [], checked=["bird"])
+
+    pool.save_annotation("a.jpg", [], checked=["cat", "dog"])
+
+    assert pool.checked_labels("a.jpg") == ["cat", "dog", "bird"]
+    assert not pool.is_incomplete("a.jpg")
+
+
+def test_checked_labels_must_be_in_the_label_set(tmp_path):
+    pool = three_labels(tmp_path, "a.jpg")
+
+    with pytest.raises(ValueError, match="fish"):
+        pool.save_annotation("a.jpg", [], checked=["fish"])
+
+
+def test_the_first_save_for_some_labels_decides_the_test_reserve(tmp_path):
+    pool = three_labels(tmp_path, "a.jpg")
+
+    pool.save_annotation("a.jpg", [], checked=["dog"])
+
+    assert pool.is_decided("a.jpg")
+
+
+def test_a_queue_for_some_labels_holds_the_images_not_yet_checked_for_one_of_them(tmp_path):
+    pool = three_labels(tmp_path, "a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg")
+    pool.save_annotation("a.jpg", [])  # every Label
+    pool.save_annotation("b.jpg", [], checked=["dog"])
+    pool.save_annotation("c.jpg", [], checked=["cat"])
+    pool.discard("d.jpg")
+
+    assert pool.queue(only=["dog"]) == ["c.jpg", "e.jpg"]
+    assert pool.queue(only=["cat", "dog"]) == ["b.jpg", "c.jpg", "e.jpg"]
+    assert pool.queue() == ["b.jpg", "c.jpg", "e.jpg"]  # Incomplete and Unannotated, as before
+
+
+def test_a_redo_queue_for_some_labels_is_still_exactly_the_named_images(tmp_path):
+    pool = three_labels(tmp_path, "a.jpg", "b.jpg")
+    pool.save_annotation("a.jpg", [])
+
+    assert pool.queue(redo=["a.jpg"], only=["dog"]) == ["a.jpg"]
+

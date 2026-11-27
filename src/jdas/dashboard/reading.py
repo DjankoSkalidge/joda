@@ -105,13 +105,16 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
     boxes: dict[str, int] = {label: 0 for label in pool.labels}
     images_with: dict[str, int] = {label: 0 for label in pool.labels}
     checked: dict[str, int] = {label: 0 for label in pool.labels}
+    with_annotation = 0  # images with an Annotation, whatever it was checked for
     reserved_with_boxes = reserved_negatives = 0
     names = pool.images()
     reserved = pool.reserved()
     for name in names:
         status, image_boxes = lookup(name)
         counts[status] += 1
-        for label in pool.checked_labels(name) or ():
+        checked_labels = pool.checked_labels(name)
+        with_annotation += checked_labels is not None
+        for label in checked_labels or ():
             checked[label] += 1
         for label in {box.label for box in image_boxes}:
             images_with[label] = images_with.get(label, 0) + 1
@@ -135,7 +138,8 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
         ),
         missing=len(pool.missing_images(names)),
         label_counts=[
-            LabelCount(label=label, boxes=boxes[label], images=images_with[label], checked=checked.get(label, 0))
+            LabelCount(label=label, boxes=boxes[label], images=images_with[label], checked=checked.get(label, 0),
+                       to_check=with_annotation - checked.get(label, 0))
             for label in boxes
         ],
         test_reserve=TestReserveSummary(
@@ -388,6 +392,7 @@ def log_events(project: Path) -> list[LogEvent]:
             discarded=_int(raw.get("discarded", raw.get("lost"))),  # "lost" in lines written before the rename
             skipped=_int(raw.get("skipped")),
             added_labels=[x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [],
+            checked_labels=_labels(raw.get("checked_labels")),
             source=_str(raw.get("source")),
             wanted=_int(raw.get("wanted")),
             written=_int(raw.get("written")),

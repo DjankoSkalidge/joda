@@ -180,3 +180,52 @@ def test_annotate_holds_the_pool_while_its_window_is_open_and_lets_go_after(tmp_
 
     assert seen[0].command == f"jdas annotate {tmp_path / 'cats'}"
     assert not lock.exists()
+
+
+# --- annotate --only-labels (ADR 0034) ----------------------------------------------------
+
+
+def a_pool_of_three_labels(tmp_path):
+    main(["init", str(tmp_path / "cats"), "--labels", "cat,dog,bird"])
+    for name in ("a.jpg", "b.jpg"):
+        make_image(tmp_path / "cats" / "pool", name)
+    return tmp_path / "cats"
+
+
+def test_annotate_only_labels_checks_those_labels_only(tmp_path):
+    project = a_pool_of_three_labels(tmp_path)
+    Pool.open(project / "pool").save_annotation("a.jpg", [], checked=["dog"])
+
+    code, session = run(["annotate", str(project), "--only-labels", "dog"])
+
+    assert code == 0
+    assert session.checking == ["dog"] and session.image_name == "b.jpg"  # a.jpg is checked for dog
+
+
+def test_annotate_only_labels_can_check_a_label_added_in_the_same_command(tmp_path):
+    project = a_pool_of_three_labels(tmp_path)
+
+    _, session = run(["annotate", str(project), "--labels", "cat,dog,bird,fish", "--only-labels", "fish"])
+
+    assert session.checking == ["fish"]
+
+
+def test_annotate_only_labels_must_be_in_the_label_set(tmp_path, capsys):
+    project = a_pool_of_three_labels(tmp_path)
+
+    code, session = run(["annotate", str(project), "--only-labels", "fish"])
+
+    assert code != 0 and session is None
+    assert "--only-labels names fish, which the Label set (cat, dog, bird) does not have" in capsys.readouterr().err
+
+
+def test_annotate_only_labels_says_when_nothing_is_left_to_check(tmp_path, capsys):
+    project = a_pool_of_three_labels(tmp_path)
+    pool = Pool.open(project / "pool")
+    for name in ("a.jpg", "b.jpg"):
+        pool.save_annotation(name, [], checked=["dog"])
+
+    code, session = run(["annotate", str(project), "--only-labels", "dog"])
+
+    assert code == 0 and session is None
+    assert "Nothing to annotate: every image is checked for dog, or Discarded." in capsys.readouterr().out

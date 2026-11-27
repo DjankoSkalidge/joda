@@ -163,6 +163,7 @@ have no recorded source.
 jdas annotate ~/projects/cats                         # the Project's Pool, with its Label set
 jdas annotate ~/projects/cats --labels cat,dog,bird   # add a Label: the full set, new ones at the end
 jdas annotate ~/projects/cats --redo 0007.jpg         # re-open specific images for editing
+jdas annotate ~/projects/cats --only-labels dog       # check the images for dog only
 ```
 
 Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` or `Space` Save & Next,
@@ -183,6 +184,18 @@ starts, and says how many.
 *Incomplete* (not yet checked for `dog`) and comes back in the queue, with its Boxes shown, the
 new Label preselected and `check: dog` in the status line. Save & Next marks it checked for every
 Label. You can stop and resume as usual; `train` leaves Incomplete images out until then.
+
+**Annotating for some Labels only:** `--only-labels dog` checks the images for those Labels only
+(ADR 0034). It shows every image not yet checked for one of them, Unannotated ones included. Only
+their keys are shown, at their own numbers and colours, and the status line says `checking: dog`.
+Boxes of other Labels are drawn dashed and locked: they cannot be selected or deleted, and are
+kept as they are. Save & Next adds these Labels to the image's Checked Labels and leaves the
+others as they were, so the image stays Incomplete until every Label is checked; `train
+--only-labels dog` can train on it meanwhile. With `--labels`, a new Label can be added and checked
+on its own: `--labels cat,dog,bird --only-labels bird`. An image's first save decides the Test
+reserve as always, by whether it has any Box then, of any Label. On the Dashboard, the ▾ beside
+Annotate chooses the Labels, and the Pool's Annotations show per Label how many annotated images
+are still to check.
 
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > discarded, so Box coordinates always match the pixels on disk (ADR 0003).

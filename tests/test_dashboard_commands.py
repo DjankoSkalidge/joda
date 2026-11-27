@@ -360,9 +360,17 @@ def test_add_label_passes_the_whole_label_set_with_the_new_ones_at_the_end(proje
     assert args_of(detail) == ["annotate", "--labels=cat,dog,bird,fox", "--", str(project / "pool")]
 
 
+def test_annotate_can_check_some_labels_only(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"only_labels": ["dog"]}))
+
+    assert args_of(detail) == ["annotate", "--only-labels=dog", "--", str(project / "pool")]
+
+
 @pytest.mark.parametrize("body", [
     {"add_labels": ["dog"]}, {"add_labels": ["a,b"]}, {"add_labels": [""]}, {"add_labels": ["fox", "fox"]},
-    {"redo": ["--labels=x"]},
+    {"redo": ["--labels=x"]}, {"only_labels": ["fox"]},
 ])
 def test_annotate_refuses_what_would_not_be_read_as_meant(project, commands, body):
     response = post(client(project, commands), "/api/commands/annotate", body)

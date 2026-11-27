@@ -336,7 +336,7 @@ def create_app(
         if commands.windows_reason:
             raise Refused(commands.windows_reason)
         check_pool_free(project)
-        labels = Pool.open(project / POOL_DIR).labels if request.add_labels else []
+        labels = Pool.open(project / POOL_DIR).labels if request.add_labels or request.only_labels else []
         return commands.start("annotate", annotate_args(project, labels, request), window=True)
 
     @app.post("/api/commands/train", name="startTrain", status_code=202,

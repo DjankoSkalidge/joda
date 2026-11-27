@@ -105,6 +105,14 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="IMAGE",
         help="re-open only these images (annotated, discarded or not) for editing",
     )
+    annotate.add_argument(
+        "--only-labels",
+        type=_parse_labels,
+        metavar="LABELS",
+        help="check the images for these Labels only, e.g. 'dog': show the images not yet checked for one of "
+        "them, lock the Boxes of other Labels, and leave an image Incomplete until every Label is checked "
+        "(default: every Label)",
+    )
 
     _add_add_to_pool(sub)
     _add_inspect(sub)
@@ -483,6 +491,11 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
     with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
         started = log_now()
         labels_before = Pool.open(folder).labels if args.labels else None
+        # Checked before --labels changes the Label set: a refused command changes nothing.
+        label_set = args.labels or Pool.open(folder).labels
+        if args.only_labels and (unknown := [label for label in args.only_labels if label not in label_set]):
+            raise JdasError(f"--only-labels names {', '.join(unknown)}, which the Label set "
+                            f"({', '.join(label_set)}) does not have")
         pool = Pool.open(folder, labels=args.labels)
         added = [label for label in pool.labels if labels_before is not None and label not in labels_before]
 
@@ -498,21 +511,26 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
         if decided:
             print(f"Decided {decided} annotated images for the Test reserve, {reserved} of them reserved for Test")
 
-        queue = pool.queue(redo=args.redo)
+        only = args.only_labels
+        if only is not None:
+            only = [label for label in pool.labels if label in only]  # in Label set order
+        queue = pool.queue(redo=args.redo, only=only)
         if not queue:
-            print("Nothing to annotate: every image is annotated for every Label, or Discarded.")
-            _log_annotate(folder, started, command_line, Summary(), added)
+            what = "annotated for every Label" if only is None else f"checked for {', '.join(only)}"
+            print(f"Nothing to annotate: every image is {what}, or Discarded.")
+            _log_annotate(folder, started, command_line, Summary(), added, only)
             return 0
 
-        session = AnnotationSession(pool, queue)
+        session = AnnotationSession(pool, queue, only=only)
         try:
             ui(session)
         finally:
-            _log_annotate(folder, started, command_line, session.summary, added)
+            _log_annotate(folder, started, command_line, session.summary, added, only)
         return 0
 
 
-def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str]) -> None:
+def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str],
+                  only: list[str] | None) -> None:
     """One line in the Project log, unless the session changed nothing (ADR 0016)."""
     if not (summary.annotated or summary.negative or summary.discarded or added):
         return
@@ -520,6 +538,7 @@ def _log_annotate(folder: Path, started: str, command_line: str, summary: Summar
         "event": "annotate", "started": started, "ended": log_now(), "command": command_line,
         "annotated": summary.annotated, "negative": summary.negative, "discarded": summary.discarded,
         "skipped": summary.skipped, "added_labels": added,
+        "checked_labels": only,  # null: every Label (ADR 0034)
     })
 
 
