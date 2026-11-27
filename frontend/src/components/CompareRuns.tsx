@@ -160,7 +160,19 @@ function Comparison(props: { names: string[]; poolLabels?: string[]; onClose: ()
             </section>
             <section>
               <h3>mAP50-95 per Label</h3>
-              <LabelScores runs={runs} />
+              <LabelScores runs={runs} score="map50_95" />
+            </section>
+            <section>
+              <h3>Precision per Label</h3>
+              <LabelScores runs={runs} score="precision" />
+            </section>
+            <section>
+              <h3>Recall per Label</h3>
+              <LabelScores runs={runs} score="recall" />
+              <p className="hint">
+                Precision and recall are measured at each run's best threshold, as in Test scores above, so they move
+                with it: compare them together, and with mAP, which needs no threshold.
+              </p>
             </section>
             <section>
               <h3>Learning curves</h3>
@@ -316,7 +328,8 @@ function groupList(groups: Map<string, string>): string {
   return [...members].map(([group, names]) => `${group} (${names.join(", ")})`).join(", ");
 }
 
-function LabelScores({ runs }: { runs: Compared[] }) {
+/** One score per Label and run, the best of each group of comparable runs marked. */
+function LabelScores({ runs, score }: { runs: Compared[]; score: "map50_95" | "precision" | "recall" }) {
   const labels: string[] = [];
   for (const run of runs) for (const s of run.test?.label_scores ?? []) if (!labels.includes(s.label)) labels.push(s.label);
   if (labels.length === 0) return <p className="muted small">None of these runs has scores per Label yet.</p>;
@@ -332,7 +345,7 @@ function LabelScores({ runs }: { runs: Compared[] }) {
         </thead>
         <tbody>
           {labels.map((label) => {
-            const of = (run: Compared) => run.test?.label_scores.find((s) => s.label === label)?.map50_95 ?? null;
+            const of = (run: Compared) => run.test?.label_scores.find((s) => s.label === label)?.[score] ?? null;
             const winners = bestPerGroup(runs, groups, of);
             return (
               <tr key={label}>
