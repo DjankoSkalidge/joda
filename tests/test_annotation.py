@@ -146,7 +146,7 @@ def make_rotated_jpeg(path):
 
 
 @pytest.mark.parametrize("action", ["save_next", "discard"])
-def test_saving_or_losing_makes_a_rotated_image_upright(tmp_path, action):
+def test_saving_or_discarding_makes_a_rotated_image_upright(tmp_path, action):
     make_rotated_jpeg(tmp_path / "a.jpg")
     session = start(tmp_path, ["a.jpg"])
 

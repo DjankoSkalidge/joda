@@ -66,7 +66,7 @@ def test_discarded_image_leaves_queue_for_good(tmp_path):
     assert reopened.queue() == ["b.jpg"]
 
 
-def test_losing_an_annotated_image_discards_its_boxes(tmp_path):
+def test_discarding_an_annotated_image_drops_its_boxes(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.open(tmp_path, labels=["cat"])
     pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])

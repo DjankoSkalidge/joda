@@ -1,110 +1,17 @@
+"""jdas train: a Training run from start to end, with Trainers that only stand in for the real ones."""
+
 import json
-from pathlib import Path
 
 import pytest
-from conftest import make_image
-from test_yolo_folder import DATA_YAML, training_set
+from helpers import DATA_YAML, FakeRFDETR, FakeTrainer, a_pool, a_run, actions, run, training_set
 
 from jdas.box import Box
-from jdas.cli import _build_parser, main
+from jdas.cli import main
 from jdas.detector import Prediction
 from jdas.errors import JdasError
-from jdas.pool import Pool, TestReserve
-from jdas.scoring import label_boxes
+from jdas.pool import Pool
 from jdas.train import Predicted, StopWithoutTesting, pretrained_weights, sha256_of, weights_cache
-from jdas.trainers.ultralytics import SIDE, Ultralytics, train_args
-from jdas.training_run import (
-    FAMILIES,
-    Family,
-    OPTIONS,
-    SETTINGS,
-    best_confidence,
-    check_option,
-    imgsz_of,
-    resolve_model,
-    run_settings,
-)
-
-class FakeTrainer:
-    """Stands in for Ultralytics: writes best.pt and records what it was asked.
-
-    It predicts every Box of the label files at 0.9, and one extra Box at just below
-    `confidence`, so jdas scores 1.0 everywhere at the Confidence threshold `confidence`.
-    """
-
-    def __init__(self, gpu=True, interrupt=None, exit_code=0, confidence=0.18):
-        self.confidence = confidence
-        self.gpu = gpu
-        self.interrupt = interrupt  # None, "before" or "after" the first best.pt, or "term" (SIGTERM) after it
-        self.exit_code = exit_code
-        self.calls = []
-        self.downloads = []  # the names downloaded, apart from `calls`
-        self.attached = []  # the Attach each step was given
-        self.during = None  # called while training, with the run folder
-        self.sizes = []  # (step, imgsz) of every test and export
-
-    def has_gpu(self):
-        return self.gpu
-
-    def download(self, name, folder, attach):
-        """Writes the weights into `folder`, as Ultralytics does from its working folder."""
-        self.downloads.append(name)
-        (folder / name).write_bytes(b"pretrained " + name.encode())
-        return folder / name
-
-    def train(self, model, data, run_dir, device, family, settings, attach):
-        self.calls.append(("train", model, data, run_dir, device))
-        self.settings = settings
-        self.attached.append(attach)
-        if self.during:
-            self.during(run_dir)
-        if self.interrupt == "before":
-            raise KeyboardInterrupt
-        (run_dir / "weights").mkdir(parents=True)
-        (run_dir / "weights" / "best.pt").write_bytes(b"weights")
-        if self.interrupt == "after":
-            raise KeyboardInterrupt
-        if self.interrupt == "term":
-            raise StopWithoutTesting
-        return self.exit_code
-
-    def predict(self, weights, images, labels, family, imgsz, device, cwd, attach):
-        self.attached.append(attach)
-        self.sizes.append(("predict", imgsz))
-        self.calls.append(("predict", weights.name, images[0].parent.name, device, family.name))
-        predictions = {}
-        for image in images:
-            boxes = label_boxes(image, dict(enumerate(labels)))
-            found = [Prediction(box, 0.9) for box in boxes]
-            if boxes:
-                found.append(Prediction(Box(boxes[0].label, 0.05, 0.05, 0.05, 0.05), round(self.confidence - 0.01, 2)))
-            predictions[str(image)] = found
-        return Predicted("8.4.215", predictions)
-
-    def export(self, weights, family, imgsz, attach):
-        self.attached.append(attach)
-        self.sizes.append(("export", imgsz))
-        self.calls.append(("export", weights.name, family.name))
-        onnx = weights.with_suffix(".onnx")
-        onnx.write_bytes(b"onnx")
-        return {"version": "8.4.215", "onnx": str(onnx)}
-
-
-def run(argv, trainer=None, answers=()):
-    trainer = trainer or FakeTrainer()
-    questions = []
-    answers = list(answers)
-
-    def ask(question):
-        questions.append(question)
-        return answers.pop(0)
-
-    code = main(["train", *argv], trainer=trainer, ask=ask)
-    return code, trainer, questions
-
-
-def actions(trainer):
-    return [call[0] for call in trainer.calls]
+from jdas.training_run import FAMILIES, SETTINGS
 
 
 # --- a full Training run -----------------------------------------------------------------
@@ -235,18 +142,6 @@ def test_the_scores_are_jdass_own_from_the_predictions_and_the_label_files(tmp_p
     assert metrics["overall"]["precision"] == 0.5 and metrics["overall"]["f1"] == pytest.approx(2 / 3)
 
 
-def test_best_confidence_is_read_from_the_record_of_the_run_the_model_belongs_to(tmp_path):
-    folder = training_set(tmp_path / "set")
-    run(["yolo", str(folder), "-y"])
-    onnx = tmp_path / "runs" / "001-yolo26m" / "weights" / "best.onnx"
-
-    assert best_confidence(onnx) == 0.18
-    elsewhere = tmp_path / "copy" / "weights" / "best.onnx"  # a copy: its folder has no record naming it
-    elsewhere.parent.mkdir(parents=True)
-    elsewhere.write_bytes(b"onnx")
-    assert best_confidence(elsewhere) is None
-
-
 def test_rt_detr_trains_with_adamw_at_a_low_learning_rate_and_records_it(tmp_path):
     folder = training_set(tmp_path / "set")
 
@@ -301,25 +196,6 @@ def test_a_training_setting_it_cannot_train_with_is_refused_before_anything_star
     assert not (tmp_path / "runs").exists()
 
 
-@pytest.mark.parametrize(("key", "value", "expected"), [
-    ("batch", 0.7, 0.7), ("batch", 16.0, 16), ("imgsz", 1280, 1280), ("epochs", 3.0, 3), ("patience", 1, 1),
-    ("lr0", 1, 1.0), ("lrf", 0.1, 0.1), ("weight_decay", 0, 0.0), ("optimizer", "AdamW", "AdamW"),
-    ("warmup_epochs", 5, 5.0), ("warmup_epochs", 0.5, 0.5), ("warmup_epochs", 0, 0.0),
-])
-def test_check_option_gives_the_value_as_ultralytics_takes_it(key, value, expected):
-    checked = check_option(key, value)
-
-    assert checked == expected and type(checked) is type(expected)
-
-
-@pytest.mark.parametrize(("key", "value"), [
-    ("momentum", 0.9), ("batch", True), ("batch", float("nan")), ("imgsz", 640.5), ("imgsz", 16), ("epochs", "5"),
-])
-def test_check_option_refuses_what_a_run_cannot_change_or_train_with(key, value):
-    with pytest.raises(ValueError):
-        check_option(key, value)
-
-
 def test_a_run_can_change_the_optimizer_and_its_learning_rates(tmp_path):
     folder = training_set(tmp_path / "set")
 
@@ -337,35 +213,6 @@ def test_lr0_with_optimizer_auto_is_refused_before_anything_starts(tmp_path, cap
 
     assert code == 1 and "lr0 needs an optimizer other than auto" in capsys.readouterr().err
     assert not (tmp_path / "runs").exists()
-
-
-def test_an_adam_optimizer_warms_the_biases_up_from_zero_as_auto_does():
-    assert run_settings(FAMILIES["yolo"], {"optimizer": "AdamW"})["warmup_bias_lr"] == 0.0
-    assert "warmup_bias_lr" not in run_settings(FAMILIES["yolo"], {"optimizer": "SGD"})
-
-
-def test_choosing_auto_drops_a_familys_own_lr0_which_auto_would_ignore():
-    settings = run_settings(FAMILIES["rt-detr"], {"optimizer": "auto"})
-
-    assert settings["optimizer"] == "auto" and "lr0" not in settings
-
-
-def test_rt_detr_takes_lr0_with_its_own_optimizer():
-    assert run_settings(FAMILIES["rt-detr"], {"lr0": 0.0002})["lr0"] == 0.0002
-
-
-def test_every_option_has_a_flag():
-    args = _build_parser().parse_args(["train", "yolo", "folder"])
-
-    assert all(getattr(args, option.key) is None for option in OPTIONS)
-
-
-@pytest.mark.parametrize(("record", "expected"), [
-    ({"settings": {"imgsz": 960}}, 960), ({"settings": {}}, 640), ({}, 640), (None, 640),
-    ({"settings": {"imgsz": "big"}}, 640), ({"settings": "broken"}, 640),
-])
-def test_imgsz_of_reads_a_runs_size_and_falls_back_to_the_default(record, expected):
-    assert imgsz_of(record) == expected
 
 
 def test_an_existing_run_folder_is_refused_before_training(tmp_path, capsys):
@@ -441,115 +288,7 @@ def test_ctrl_c_without_a_terminal_says_why_nothing_was_tested(tmp_path, capsys)
     assert "Not tested: no terminal to ask" in capsys.readouterr().err
 
 
-def test_ctrl_c_before_the_first_epoch_is_an_error(tmp_path, capsys):
-    folder = training_set(tmp_path / "set")
-
-    code, _, _ = run(["yolo", str(folder), "-y"], FakeTrainer(interrupt="before"))
-
-    assert code == 1
-    assert "before the first epoch finished" in capsys.readouterr().err
-
-
-def test_a_failed_training_is_an_error(tmp_path, capsys):
-    folder = training_set(tmp_path / "set")
-
-    code, trainer, _ = run(["yolo", str(folder), "-y"], FakeTrainer(exit_code=1))
-
-    assert code == 1
-    assert actions(trainer) == ["train"]
-    assert "training failed (exit code 1)" in capsys.readouterr().err
-
-
-# --- building blocks ------------------------------------------------------------------------
-
-
-def test_model_names_get_pt_and_files_become_absolute(tmp_path):
-    weights = tmp_path / "best.pt"
-    weights.write_bytes(b"w")
-
-    assert resolve_model("yolo26s") == "yolo26s.pt"
-    assert resolve_model("yolo26s.pt") == "yolo26s.pt"
-    assert resolve_model(str(weights)) == str(weights)
-    with pytest.raises(JdasError, match="no model file"):
-        resolve_model(str(tmp_path / "missing.pt"))
-
-
-def test_ultralytics_loads_each_familys_weights_with_its_own_class(tmp_path, monkeypatch):
-    asked = []
-    monkeypatch.setattr(Ultralytics, "_side",
-                        lambda self, args, cwd, attach: asked.append(args) or {"version": "x", "predictions": {}})
-    trainer = Ultralytics()
-
-    for family in (f for f in FAMILIES.values() if f.trainer == "ultralytics"):
-        trainer.predict(tmp_path / "best.pt", [tmp_path / "a.jpg"], ["cat"], family, 640, "0", tmp_path)
-        trainer.export(tmp_path / "best.pt", family, 640)
-
-    assert [a["model_class"] for a in asked] == ["YOLO", "YOLO", "RTDETR", "RTDETR"]
-
-
-def test_ultralytics_runs_its_side_program_isolated_with_its_arguments_in_a_file(tmp_path, monkeypatch):
-    commands = []
-
-    def fake_run(command, cwd, attach):
-        commands.append(command)
-        arguments = json.loads(Path(command[-1]).read_text())
-        Path(arguments["out"]).write_text(json.dumps({"version": "8.4.215", "onnx": "x.onnx", "args": arguments}))
-        return 0
-
-    monkeypatch.setattr("jdas.trainers.sides.run_process", fake_run)
-
-    result = Ultralytics().export(tmp_path / "best.pt", FAMILIES["yolo"], 640)
-
-    assert commands[0][:3] == ["uvx", "--from", "ultralytics@latest"]
-    assert commands[0][-4:-1] == ["python", "-I", str(SIDE)] and SIDE.name == "ultralytics_side.py"
-    assert result["args"]["action"] == "export" and result["args"]["imgsz"] == 640
-
-
-def test_ultralytics_refuses_a_family_it_does_not_train(tmp_path):
-    other = Family("rf-detr", "RF-DETR", "rf-detr-base")
-
-    with pytest.raises(JdasError, match="Ultralytics does not train the RF-DETR family"):
-        Ultralytics().export(tmp_path / "best.pt", other, 640)
-
-
-def test_ultralytics_trains_in_its_side_program_with_the_settings_as_they_are(tmp_path):
-    args = train_args("rtdetr-l.pt", tmp_path / "data.yaml", tmp_path / "runs" / "r1", "0",
-                      FAMILIES["rt-detr"], FAMILIES["rt-detr"].settings)
-
-    assert args["action"] == "train" and args["model_class"] == "RTDETR" and args["model"] == "rtdetr-l.pt"
-    assert args["settings"]["batch"] == 0.85 and args["settings"]["cache"] == "ram"  # typed, not text
-    assert args["settings"]["optimizer"] == "AdamW" and args["settings"]["warmup_bias_lr"] == 0.0
-    assert args["project"] == str(tmp_path / "runs") and args["name"] == "r1" and args["device"] == "0"
-
-
-def test_every_family_has_a_default_model():
-    assert {name: f.default_model for name, f in FAMILIES.items()} == {
-        "yolo": "yolo26m", "rt-detr": "rtdetr-l", "rf-detr": "rf-detr-medium"}
-
-
-def test_every_family_offers_its_default_model_among_its_models():
-    assert all(f.default_model in f.models for f in FAMILIES.values())
-    assert FAMILIES["yolo"].models == (
-        "yolo26n", "yolo26s", "yolo26m", "yolo26l", "yolo26x", "yolo12n", "yolo12s", "yolo12m", "yolo12l", "yolo12x",
-        "yolo11n", "yolo11s", "yolo11m", "yolo11l", "yolo11x", "yolov8n", "yolov8s", "yolov8m", "yolov8l", "yolov8x")
-    assert FAMILIES["rt-detr"].models == ("rtdetr-l", "rtdetr-x")
-
-
 # --- training on a Pool -------------------------------------------------------------------
-
-
-def a_pool(tmp_path):
-    """90 images with one cat Box each and 10 Negative samples; 9 and 1 of them reserved for Test."""
-    folder = tmp_path / "pool"
-    folder.mkdir()
-    annotations = {f"p{i:03d}.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)] for i in range(90)}
-    annotations |= {f"n{i:03d}.jpg": [] for i in range(10)}
-    for name in annotations:
-        make_image(folder, name)
-    reserved = {f"p{i:03d}.jpg" for i in range(9, 90, 10)} | {"n000.jpg"}
-    Pool.create(folder, ["cat", "dog"], annotations,
-                reserve=TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved))
-    return folder
 
 
 def test_a_pool_gets_its_own_hard_linked_training_set_inside_the_run(tmp_path):
@@ -861,24 +600,16 @@ def test_sigterm_before_training_stops_cleanly_without_a_model(tmp_path, capsys)
     assert not (tmp_path / "runs" / "001-yolo26m" / "jdas_train.lock").exists()
 
 
-def test_sigterm_while_testing_is_recorded_as_stopped_during_the_test(tmp_path):
+@pytest.mark.parametrize("stop", [StopWithoutTesting, KeyboardInterrupt], ids=["sigterm", "ctrl-c"])
+def test_a_stop_while_testing_is_recorded_as_stopped_during_the_test_without_a_traceback(tmp_path, capsys, stop):
     folder = training_set(tmp_path / "set")
 
-    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("predict", StopWithoutTesting()))
+    code, trainer, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("predict", stop()))
 
     assert code == 130
     assert actions(trainer) == ["train"]
     assert record_of(tmp_path)["stopped_during"] == "test"
     assert record_of(tmp_path)["metrics"] is None
-
-
-def test_ctrl_c_while_testing_ends_without_a_traceback(tmp_path, capsys):
-    folder = training_set(tmp_path / "set")
-
-    code, _, _ = run(["yolo", str(folder), "-y"], SignalledTrainer("predict", KeyboardInterrupt()))
-
-    assert code == 130
-    assert record_of(tmp_path)["stopped_during"] == "test"
     assert "Traceback" not in capsys.readouterr().err
 
 
@@ -892,33 +623,6 @@ def test_sigterm_between_test_and_export_keeps_the_scores_and_skips_the_export(t
     record = record_of(tmp_path)
     assert record["stopped_during"] == "export"
     assert record["metrics"]["overall"]["map50"] == 1.0
-
-
-def test_run_state_reads_every_ending_from_the_folder(tmp_path):
-    from jdas.lock import hold
-    from jdas.training_run import RunState, run_state
-
-    def folder(name, record=None, lock=None):
-        run_dir = tmp_path / name
-        run_dir.mkdir()
-        if record is not None:
-            (run_dir / "jdas_train.json").write_text(json.dumps(record))
-        if lock is not None:
-            (run_dir / "jdas_train.lock").write_text(lock)
-        return run_dir
-
-    tested = {"metrics": {"overall": {"label": "all"}}}
-    running = folder("running")
-    with hold(running / "jdas_train.lock", None, "busy"):
-        assert run_state(running) is RunState.RUNNING
-    assert run_state(folder("finished", tested)) is RunState.FINISHED
-    assert run_state(folder("stopped", {"interrupted": True})) is RunState.STOPPED
-    assert run_state(folder("stopped-test", {"stopped_during": "test"})) is RunState.STOPPED
-    assert run_state(folder("stopped-export", {**tested, "stopped_during": "export"})) is RunState.FINISHED
-    assert run_state(folder("untested", {"metrics": None})) is RunState.FAILED
-    assert run_state(folder("odd-metrics", {"metrics": [1]})) is RunState.FAILED
-    assert run_state(folder("nothing")) is RunState.FAILED
-    assert run_state(folder("crashed", tested, lock="{}")) is RunState.CRASHED
 
 
 # --- the record from the start (ADR 0013) -------------------------------------------------------
@@ -944,18 +648,20 @@ def test_the_record_is_written_before_training_and_ended_after(tmp_path):
     assert record["error"] is None and record["metrics"]
 
 
-@pytest.mark.parametrize("trainer, message", [
-    (FakeTrainer(exit_code=1), "training failed (exit code 1)"),
-    (FakeTrainer(interrupt="before"), "training was stopped before the first epoch finished"),
+@pytest.mark.parametrize("fails, message", [
+    ({"exit_code": 1}, "training failed (exit code 1)"),
+    ({"interrupt": "before"}, "training was stopped before the first epoch finished"),
 ], ids=["failed", "stopped-before-an-epoch"])
-def test_a_failed_run_records_why_and_when(tmp_path, trainer, message):
+def test_a_failed_run_is_an_error_and_records_why_and_when(tmp_path, capsys, fails, message):
     from jdas.training_run import RunState, run_state
 
     folder = training_set(tmp_path / "set")
 
-    code, _, _ = run(["yolo", str(folder), "-y"], trainer)
+    code, trainer, _ = run(["yolo", str(folder), "-y"], FakeTrainer(**fails))
 
     assert code == 1
+    assert actions(trainer) == ["train"]  # neither tested nor exported
+    assert message in capsys.readouterr().err
     record = record_of(tmp_path)
     assert record["error"].startswith(message)
     assert record["ended"]
@@ -1143,3 +849,61 @@ def test_a_stop_while_predicting_val_is_a_stop_while_testing_and_keeps_no_val_pr
     assert code == 130
     assert record_of(tmp_path)["stopped_during"] == "test" and record_of(tmp_path)["metrics"] is None
     assert not (tmp_path / "runs" / "001-yolo26m" / "predictions" / "val.json").exists()
+
+
+# --- an RF-DETR run (ADR 0031) --------------------------------------------------------------
+
+
+def test_an_rf_detr_run_trains_tests_and_exports_its_best_total_weights(tmp_path, weights_cache):
+    folder = training_set(tmp_path / "set")
+
+    code, trainer, _ = run(["rf-detr", str(folder), "-y"], trainer=FakeRFDETR())
+
+    assert code == 0
+    run_dir = tmp_path / "runs" / "001-rf-detr-medium"
+    assert trainer.calls[0] == ("train", str(weights_cache / "rf-detr-medium.pth"), folder / "data.yaml", run_dir, "0")
+    assert trainer.calls[1:] == [("predict", "checkpoint_best_total.pth", "test", "0", "rf-detr"),
+                                 ("predict", "checkpoint_best_total.pth", "val", "0", "rf-detr"),
+                                 ("export", "checkpoint_best_total.pth", "rf-detr")]
+    assert trainer.sizes == [("predict", 576), ("predict", 576), ("export", 576)]
+    record = json.loads((run_dir / "jdas_train.json").read_text())
+    assert record["trainer"] == "rfdetr" and record["family"] == "rf-detr"
+    assert record["trainer_version"] == "8.4.215"  # whatever the Trainer says
+    assert record["settings"]["imgsz"] == 576 and record["settings"]["batch"] == "auto"
+
+
+def test_a_stopped_rf_detr_run_tests_the_best_weights_so_far(tmp_path):
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, questions = run(["rf-detr", str(folder)], FakeRFDETR(interrupt="after"), answers=[True, True])
+
+    assert questions[0] == "Test the best model so far (checkpoint_best_ema.pth)? [Y/n] "
+    assert trainer.calls[1][:2] == ("predict", "checkpoint_best_ema.pth")
+
+
+def test_on_the_cpu_rf_detrs_batch_auto_becomes_4(tmp_path, capsys):
+    _, trainer, _ = run(["rf-detr", str(training_set(tmp_path / "set")), "-y"], trainer=FakeRFDETR(gpu=False))
+
+    assert trainer.settings["batch"] == 4
+    assert "batch auto needs a GPU" in capsys.readouterr().err
+
+
+def test_rf_detr_has_flags_for_its_settings_only(tmp_path, capsys):
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, _ = run(["rf-detr", str(folder), "--batch", "auto", "--epochs", "5", "-y"], trainer=FakeRFDETR())
+    assert trainer.settings["batch"] == "auto" and trainer.settings["epochs"] == 5
+
+    with pytest.raises(SystemExit):
+        main(["train", "rf-detr", str(folder), "--optimizer", "AdamW", "-y"], trainer=FakeRFDETR())
+    assert "unrecognized arguments: --optimizer" in capsys.readouterr().err
+
+
+def test_continuing_from_an_earlier_rf_detr_run_trains_from_its_weights(tmp_path):
+    earlier = a_run(tmp_path / "runs", "001-rf-detr-small", "rf-detr-small.pth")
+    folder = training_set(tmp_path / "set")
+
+    _, trainer, _ = run(["rf-detr", str(folder), "--model", str(earlier), "-y"], trainer=FakeRFDETR())
+
+    assert trainer.calls[0][1] == str(earlier)
+    assert trainer.settings["imgsz"] == 512

@@ -1,8 +1,8 @@
 import json
 
 import pytest
-from test_train import FakeTrainer, a_pool
-from test_train import run as train
+from helpers import FakeTrainer, a_pool
+from helpers import run as train
 
 from jdas.box import Box
 from jdas.cli import main

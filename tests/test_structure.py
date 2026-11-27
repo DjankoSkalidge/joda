@@ -1,4 +1,9 @@
+"""Dividing a Pool into Splits and writing it as a YOLO Training set (structure.py)."""
+
+import errno
 import json
+import os
+import shutil
 
 import pytest
 from conftest import make_image
@@ -31,6 +36,9 @@ def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog"), reserve
 
 def all_names(plan):
     return sorted(n for split in plan.splits.values() for n in split)
+
+
+# --- planning the Splits --------------------------------------------------------------
 
 
 def test_images_are_divided_by_the_split_fractions(tmp_path):
@@ -315,7 +323,150 @@ def test_count_below_one_is_refused(tmp_path):
         plan_training_set(pool, count=0, seed=1)
 
 
-# --- training on a subset of the Label set (ADR 0017) ------------------------------------------
+# --- writing a YOLO Training set ------------------------------------------------------
+
+
+@pytest.fixture
+def plan(tmp_path):
+    folder = tmp_path / "images"
+    folder.mkdir()
+    annotations = {"a.jpg": [Box("dog", 0.5, 0.25, 0.2, 0.1), Box("cat", 0.1, 0.9, 0.05, 0.05)], "b.png": []}
+    annotations |= {f"c{i}.jpg": [Box("cat", 0.5, 0.5, 0.5, 0.5)] for i in range(8)}
+    for name in annotations:
+        make_image(folder, name)
+    reserve = TestReserve(reserved={"c7.jpg"}, not_reserved=set(annotations) - {"c7.jpg"})
+    pool = Pool.create(folder, ["cat", "dog"], annotations, reserve=reserve)
+    return plan_training_set(pool, val=0.2, seed=7)  # default ratio: one negative, kept
+
+
+def split_of(plan, name):
+    return next(s for s, names in plan.splits.items() if name in names)
+
+
+def test_images_land_in_their_split_folder(plan, tmp_path):
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    for name in ["a.jpg", "b.png", "c0.jpg"]:
+        copy = out / "images" / split_of(plan, name) / name
+        assert copy.is_file() and not copy.is_symlink()
+        assert copy.read_bytes() == (tmp_path / "images" / name).read_bytes()
+
+
+def test_label_file_has_one_yolo_line_per_box(plan, tmp_path):
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    lines = (out / "labels" / split_of(plan, "a.jpg") / "a.txt").read_text().splitlines()
+    assert lines == [
+        "1 0.500000 0.250000 0.200000 0.100000",
+        "0 0.100000 0.900000 0.050000 0.050000",
+    ]
+
+
+def test_negative_sample_gets_an_empty_label_file(plan, tmp_path):
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    assert (out / "labels" / split_of(plan, "b.png") / "b.txt").read_text() == ""
+
+
+def test_data_yaml_names_every_label_in_stored_order_and_no_path(plan, tmp_path):
+    # Without 'path:', Ultralytics uses the folder holding data.yaml, so the
+    # Training set keeps working after it is moved or renamed.
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    assert (out / "data.yaml").read_text() == (
+        "train: images/train\n"
+        "val: images/val\n"
+        "test: images/test\n"
+        "nc: 2\n"  # rfdetr's documented form has it (ADR 0031)
+        "names:\n"
+        '  0: "cat"\n'
+        '  1: "dog"\n'
+    )
+
+
+def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    record = json.loads((out / "jdas_structure.json").read_text())
+    assert record["seed"] == 7
+    assert record["options"] == {
+        "val": 0.2, "negatives": 0.1, "count": None, "reserve_fraction": 0.1, "reserve_negative_ratio": 0.1,
+        "format": "yolo",
+    }
+    assert record["source"] == str((tmp_path / "images").resolve())
+    assert record["counts"] == {split: len(names) for split, names in plan.splits.items()}
+    assert sum(record["counts"].values()) == 10
+
+
+def test_existing_non_empty_output_folder_is_refused_and_left_alone(plan, tmp_path):
+    out = tmp_path / "training_set"
+    out.mkdir()
+    (out / "old.txt").write_text("keep me")
+
+    with pytest.raises(JdasError, match="not empty"):
+        write_yolo(plan, out)
+
+    assert sorted(p.name for p in out.iterdir()) == ["old.txt"]
+
+
+def test_existing_empty_output_folder_is_used(plan, tmp_path):
+    out = tmp_path / "training_set"
+    out.mkdir()
+
+    write_yolo(plan, out)
+
+    assert (out / "data.yaml").is_file()
+
+
+def test_images_are_hard_links_to_the_pool(plan, tmp_path):
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    linked = out / "images" / "test" / "c7.jpg"
+    assert linked.stat().st_ino == (plan.pool.folder / "c7.jpg").stat().st_ino
+
+
+def test_a_missing_pool_image_is_reported_not_hidden_behind_a_copy(plan, tmp_path, monkeypatch):
+    def missing(source, target):
+        raise FileNotFoundError(errno.ENOENT, "No such file", str(source))
+
+    copies = []
+    monkeypatch.setattr(os, "link", missing)
+    monkeypatch.setattr(shutil, "copy2", lambda *args: copies.append(args))
+
+    with pytest.raises(FileNotFoundError):
+        write_yolo(plan, tmp_path / "training_set")
+    assert copies == []
+
+
+@pytest.mark.parametrize("error", [errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTSUP],
+                         ids=["EXDEV", "EPERM", "EMLINK", "ENOTSUP"])
+def test_images_are_copied_where_they_cannot_be_hard_linked(plan, tmp_path, monkeypatch, error):
+    def cannot_link(source, target):
+        raise OSError(error, os.strerror(error))
+
+    monkeypatch.setattr(os, "link", cannot_link)
+    out = tmp_path / "training_set"
+
+    write_yolo(plan, out)
+
+    copied = out / "images" / "test" / "c7.jpg"
+    assert copied.read_bytes() == (plan.pool.folder / "c7.jpg").read_bytes()
+    assert copied.stat().st_ino != (plan.pool.folder / "c7.jpg").stat().st_ino
+
+
+# --- training on a subset of the Label set (ADR 0017) ---------------------------------
 
 DOG = Box("dog", 0.3, 0.3, 0.1, 0.1)
 BIRD = Box("bird", 0.7, 0.7, 0.1, 0.1)
@@ -375,37 +526,13 @@ def test_images_need_only_be_checked_for_the_labels_trained_on(tmp_path):
     assert not any("Incomplete" in warning for warning in plan.warnings)
 
 
-def test_the_test_fingerprint_differs_from_a_run_on_the_whole_label_set(tmp_path):
-    pool = mixed_pool(tmp_path)
-    whole = plan_training_set(pool, seed=1)
-    subset = plan_training_set(pool, seed=1, only_labels=["cat"])
-
-    write_yolo(whole, tmp_path / "whole")
-    write_yolo(subset, tmp_path / "subset")
-
-    fingerprints = [json.loads((tmp_path / s / "jdas_structure.json").read_text())["test_fingerprint"]
-                    for s in ("whole", "subset")]
-    assert fingerprints[0] != fingerprints[1]
-    assert "only_labels" not in whole.options
-
-
 @pytest.mark.parametrize("only, message", [(["cat", "wolf"], "wolf not in the Label set"), ([], "at least one")])
 def test_only_labels_must_be_labels_of_the_pool(tmp_path, only, message):
     with pytest.raises(JdasError, match=message):
         plan_training_set(mixed_pool(tmp_path), seed=1, only_labels=only)
 
 
-@pytest.mark.parametrize("only", [None, ["cat"]])
-def test_the_current_test_fingerprint_is_the_one_a_training_set_records(tmp_path, only):
-    pool = pool_with(tmp_path / "pool", positives=30, negatives=5)
-    plan = plan_training_set(pool, count=10, negatives=0.0, only_labels=only)
-    write_yolo(plan, tmp_path / "set")
-    recorded = json.loads((tmp_path / "set" / "jdas_structure.json").read_text())["test_fingerprint"]
-
-    assert recorded is not None
-    assert current_test_fingerprint(pool, only) == recorded
-    pool.save_annotation("p009.jpg", [CAT, CAT])  # a reserved image's Boxes change
-    assert current_test_fingerprint(pool, only) != recorded
+# --- leaving out Source folders (ADR 0028) --------------------------------------------
 
 
 def with_sources(pool, folder_of):
@@ -431,11 +558,7 @@ def test_left_out_folders_leave_train_and_val_but_not_test(tmp_path):
     assert plan.options["without_folders"] == ["/media/a"]
     assert "without_folders" not in whole.options
     assert any("left-out Source folders" in w for w in plan.warnings)
-    write_yolo(whole, tmp_path / "whole")
-    write_yolo(plan, tmp_path / "part")
-    fingerprints = [json.loads((tmp_path / s / "jdas_structure.json").read_text())["test_fingerprint"]
-                    for s in ("whole", "part")]
-    assert fingerprints[0] == fingerprints[1]
+    assert written_fingerprint(plan, tmp_path / "part") == written_fingerprint(whole, tmp_path / "whole")
 
 
 def test_by_hand_names_the_images_without_a_manifest_line(tmp_path):
@@ -451,3 +574,43 @@ def test_a_folder_without_pictures_of_the_pool_is_refused(tmp_path):
 
     with pytest.raises(JdasError, match="no picture of the Pool comes from /media/ab"):
         plan_training_set(pool, seed=1, without_folders=["/media/ab"])
+
+
+# --- the Test fingerprint -------------------------------------------------------------
+
+
+def written_fingerprint(plan, out):
+    """The Test fingerprint a Training set written from `plan` into `out` records."""
+    write_yolo(plan, out)
+    return json.loads((out / "jdas_structure.json").read_text())["test_fingerprint"]
+
+
+@pytest.mark.parametrize("only", [None, ["cat"]])
+def test_the_test_fingerprint_follows_the_test_split_and_nothing_else(tmp_path, only):
+    pool = pool_with(tmp_path / "pool", positives=30, negatives=5)
+    first = written_fingerprint(plan_training_set(pool, count=10, negatives=0.0, seed=1, only_labels=only),
+                                tmp_path / "first")
+    other = written_fingerprint(plan_training_set(pool, val=0.5, negatives=0.0, seed=99, only_labels=only),
+                                tmp_path / "other")
+
+    assert len(first) == 16
+    assert other == first  # other train and val Splits, the same Test split
+    assert current_test_fingerprint(pool, only) == first
+    pool.save_annotation("p009.jpg", [CAT, CAT])  # a reserved image's Boxes change
+    assert current_test_fingerprint(pool, only) != first
+
+
+def test_the_test_fingerprint_differs_from_a_run_on_the_whole_label_set(tmp_path):
+    pool = mixed_pool(tmp_path)
+    whole = plan_training_set(pool, seed=1)
+    subset = plan_training_set(pool, seed=1, only_labels=["cat"])
+
+    assert written_fingerprint(whole, tmp_path / "whole") != written_fingerprint(subset, tmp_path / "subset")
+    assert "only_labels" not in whole.options
+
+
+def test_without_a_test_split_data_yaml_names_no_test_folder_and_there_is_no_fingerprint(tmp_path):
+    pool = pool_with(tmp_path / "pool", positives=4)  # too few: nothing reserved
+
+    assert written_fingerprint(plan_training_set(pool, val=0.25, negatives=0.0, seed=1), tmp_path / "set") is None
+    assert "test:" not in (tmp_path / "set" / "data.yaml").read_text()

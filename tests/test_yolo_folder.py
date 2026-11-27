@@ -1,21 +1,8 @@
 import pytest
-from conftest import make_image
+from helpers import DATA_YAML, training_set
 
 from jdas.errors import JdasError
 from jdas.yolo_folder import check_yolo_folder, read_data_yaml
-
-DATA_YAML = 'train: images/train\nval: images/val\ntest: images/test\nnames:\n  0: "cat"\n  1: "dog"\n'
-
-
-def training_set(root, data_yaml=DATA_YAML, splits=("train", "val", "test")):
-    for split in splits:
-        make_image(root / "images" / split, "a.jpg")
-        labels = root / "labels" / split
-        labels.mkdir(parents=True, exist_ok=True)
-        (labels / "a.txt").write_text("1 0.5 0.5 0.2 0.2\n")
-    if data_yaml is not None:
-        (root / "data.yaml").write_text(data_yaml)
-    return root
 
 
 def test_a_jdas_training_set_passes(tmp_path):

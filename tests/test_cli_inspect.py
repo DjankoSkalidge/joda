@@ -102,7 +102,7 @@ def test_inspect_opens_the_window_on_every_image_with_the_model(tmp_path):
     assert ui.labels == ["cat", "dog"]
 
 
-def test_marked_images_are_printed_one_per_line_on_stdout(tmp_path, capsys):
+def test_stdout_holds_only_the_marked_images_one_per_line_so_they_can_be_passed_on(tmp_path, capsys):
     for name in ["a.jpg", "b.jpg", "c.jpg"]:
         make_image(tmp_path, name)
 
@@ -298,17 +298,6 @@ def test_the_command_to_continue_replaces_an_earlier_start_from(tmp_path, capsys
 
     err = capsys.readouterr().err
     assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from 3.jpg" in err
-
-
-def test_stdout_holds_only_the_marked_images_so_they_can_be_passed_on(tmp_path, capsys):
-    pool = Pool.open(tmp_path, labels=["cat"])
-    for name in ["a.jpg", "b.jpg", "c.jpg"]:
-        make_image(tmp_path, name)
-        pool.save_annotation(name, [])
-
-    run(["inspect", "best.onnx", str(tmp_path), "--status", "negative"], mark=["a.jpg", "c.jpg"])
-
-    assert capsys.readouterr().out.split() == ["a.jpg", "c.jpg"]
 
 
 def test_start_from_an_image_not_in_the_folder_is_an_error(tmp_path, capsys):
