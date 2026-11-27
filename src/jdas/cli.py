@@ -280,14 +280,14 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         "inspect",
         help="browse a folder's images with a model's Predictions drawn on them",
         description="Show every image in FOLDER (subfolders included) with the Predictions of "
-        "MODEL, an Ultralytics ONNX export. When FOLDER has a jdas_metadata.json, or is (part "
+        "MODEL, an ONNX export by Ultralytics (YOLO, RT-DETR) or rfdetr (RF-DETR). When FOLDER has a jdas_metadata.json, or is (part "
         "of) a Training set with YOLO label files, the Manual Boxes can be shown alongside. "
         "Nothing in FOLDER is changed. When the window closes, the Marked images are printed on "
         "stdout, one per line (e.g. for annotate --redo), and where it stopped, with the command to "
         "continue from there, on stderr. "
         "Needs ONNX Runtime: ./install.sh --extra inspect",
     )
-    parser.add_argument("model", type=Path, help="the model, exported to ONNX (best.onnx)")
+    parser.add_argument("model", type=Path, help="the model, exported to ONNX (a run's best.onnx, or rfdetr-medium.onnx for RF-DETR)")
     parser.add_argument("folder", type=Path, help="the folder of images to inspect")
     parser.add_argument(
         "--min-confidence", type=float, metavar="C",
