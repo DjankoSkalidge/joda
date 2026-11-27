@@ -12,14 +12,9 @@ from tkinter import messagebox
 from PIL import Image, ImageTk
 
 from jdas.annotation import AnnotationSession
+from jdas.palette import CANVAS_BG, PALETTE
 from jdas.viewport import Viewport
 
-# Distinct, readable on light and dark images; cycles for more than 10 labels.
-PALETTE = [
-    "#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231",
-    "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4",
-]
-CANVAS_BG = "#202020"
 
 
 class AnnotationWindow:

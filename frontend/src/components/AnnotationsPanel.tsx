@@ -112,7 +112,7 @@ function AddLabel(props: { pool: PoolSummary; config: Config; onStarted: () => v
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [label.trim()], redo: [], only_labels: [] } }));
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [label.trim()], redo: [], only_labels: [], remote: false } }));
     if (!result.ok) {
       setProblem(result.detail);
       return;
@@ -265,7 +265,7 @@ export function Marked(props: { id: string | null; windowsReason: string | null;
 
   const redo = async () => {
     setProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: marked, only_labels: [] } }));
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: marked, only_labels: [], remote: false } }));
     if (!result.ok) return setProblem(result.detail);
     setRedoId(result.data.id);
     props.onStarted();

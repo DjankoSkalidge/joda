@@ -3,6 +3,7 @@
 // `npm run dev`: this dev server passes /api and /signin on to jdas serve.
 /// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 const jdasServe = `http://127.0.0.1:${process.env.JDAS_PORT ?? "8359"}`;
@@ -18,6 +19,10 @@ export default defineConfig({
   build: {
     outDir: "../src/jdas/dashboard/static",
     emptyOutDir: true,
+    // Two pages: the Dashboard, and the annotate page that annotate --remote serves (ADR 0036).
+    rollupOptions: {
+      input: { index: resolve(import.meta.dirname, "index.html"), annotate: resolve(import.meta.dirname, "annotate.html") },
+    },
   },
   test: {
     environment: "jsdom",

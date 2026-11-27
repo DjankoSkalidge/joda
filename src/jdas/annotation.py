@@ -106,6 +106,32 @@ class AnnotationSession:
         """Add a Box with the current Label from two normalised corners."""
         self.boxes.append(box_from_corners(self.label, x0, y0, x1, y1))
 
+    def set_boxes(self, boxes: list[Box]) -> None:
+        """Replace the current image's editable Boxes, as edited elsewhere (the annotate page).
+
+        Every Box must be tagged with a Label this session checks and lie on the image; the
+        locked Boxes stay as they are. Nothing changes when one Box is refused.
+        """
+        checked = []
+        for box in boxes:
+            if box.label not in self.checking:
+                raise ValueError(f"a Box with Label {box.label!r}, which this session does not check")
+            if not (box.w > 0 and box.h > 0):
+                raise ValueError(f"a {box.label} Box without width or height")
+            left, top = box.cx - box.w / 2, box.cy - box.h / 2
+            right, bottom = box.cx + box.w / 2, box.cy + box.h / 2
+            slack = 10 ** -PRECISION  # rounding on either side
+            if left < -slack or top < -slack or right > 1 + slack or bottom > 1 + slack:
+                raise ValueError(f"a {box.label} Box that reaches past the image's edge")
+            checked.append(box_from_corners(box.label, max(left, 0), max(top, 0), min(right, 1), min(bottom, 1)))
+        self.boxes = checked
+
+    def path_at(self, position: int) -> Path | None:
+        """The image at `position` (1 for the first) in this session's queue, or None outside it."""
+        if not 1 <= position <= len(self._queue):
+            return None
+        return self.pool.folder / self._queue[position - 1]
+
     def undo(self) -> None:
         """Remove the most recently added Box, if any."""
         if self.boxes:
@@ -165,7 +191,7 @@ class AnnotationSession:
         self._load_current()
 
     def _load_current(self) -> None:
-        self.image, self.error = (None, None) if self.done else _read_upright(self.image_path)
+        self.image, self.error = (None, None) if self.done else read_upright(self.image_path)
         existing = (None if self.done else self.pool.annotation(self.image_name)) or []
         # Boxes of Labels this session does not check are shown, but locked: never edited, kept on saving.
         self.locked: list[Box] = [box for box in existing if box.label not in self.checking]
@@ -175,7 +201,7 @@ class AnnotationSession:
             self.label = to_check[0]
 
 
-def _read_upright(path: Path) -> tuple[Image.Image | None, str | None]:
+def read_upright(path: Path) -> tuple[Image.Image | None, str | None]:
     """The image upright per its EXIF tag (Boxes are relative to this view), or why it cannot be read."""
     try:
         with Image.open(path) as raw:

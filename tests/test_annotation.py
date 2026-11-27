@@ -397,3 +397,55 @@ def test_an_ordinary_session_checks_every_label_and_locks_nothing(tmp_path):
     session = AnnotationSession(pool, pool.queue())
 
     assert session.checking == ["cat", "dog"] and session.locked == [] and session.boxes == [CAT]
+
+
+def test_set_boxes_replaces_the_editable_boxes_and_keeps_them_on_the_image(tmp_path):
+    session = start(tmp_path, ["a.jpg"])
+    session.add_box(0.1, 0.1, 0.2, 0.2)
+
+    session.set_boxes([Box("dog", 0.5, 0.5, 0.2, 0.4), Box("cat", 0.0500001, 0.5, 0.1000002, 0.2)])
+    session.save_next()
+
+    # a Box past the edge by rounding only is pulled back onto the image
+    assert Pool.open(tmp_path).annotation("a.jpg") == [Box("dog", 0.5, 0.5, 0.2, 0.4), Box("cat", 0.05, 0.5, 0.1, 0.2)]
+
+
+@pytest.mark.parametrize("box", [
+    Box("bird", 0.5, 0.5, 0.2, 0.2),  # not in the Label set
+    Box("cat", 0.5, 0.5, 0.0, 0.2),
+    Box("cat", 0.95, 0.5, 0.2, 0.2),  # past the right edge
+    Box("cat", 0.5, 0.05, 0.2, 0.2),  # past the top
+])
+def test_set_boxes_refuses_a_box_and_changes_nothing(tmp_path, box):
+    session = start(tmp_path, ["a.jpg"])
+    session.add_box(0.1, 0.1, 0.2, 0.2)
+    before = list(session.boxes)
+
+    with pytest.raises(ValueError):
+        session.set_boxes([Box("dog", 0.5, 0.5, 0.2, 0.2), box])
+
+    assert session.boxes == before
+
+
+def test_set_boxes_refuses_labels_the_session_does_not_check(tmp_path):
+    for name in ["a.jpg"]:
+        make_image(tmp_path, name)
+    pool = Pool.open(tmp_path, labels=["cat", "dog"])
+    pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.2, 0.2)])
+    session = AnnotationSession(pool, pool.queue(redo=["a.jpg"]), only=["dog"])
+
+    with pytest.raises(ValueError, match="does not check"):
+        session.set_boxes([Box("cat", 0.3, 0.3, 0.1, 0.1)])
+    session.set_boxes([Box("dog", 0.3, 0.3, 0.1, 0.1)])
+    session.save_next()
+
+    assert Pool.open(tmp_path).annotation("a.jpg") == [Box("cat", 0.5, 0.5, 0.2, 0.2), Box("dog", 0.3, 0.3, 0.1, 0.1)]
+
+
+def test_path_at_names_the_images_of_the_queue(tmp_path):
+    session = start(tmp_path, ["a.jpg", "b.jpg"])
+
+    assert session.path_at(1) == tmp_path / "a.jpg"
+    assert session.path_at(2) == tmp_path / "b.jpg"
+    assert session.path_at(0) is None
+    assert session.path_at(3) is None

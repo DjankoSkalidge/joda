@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
-import { AnnotateLabels, annotateChoice } from "./AnnotateLabels";
+import { AnnotateLabels, annotateChoice, annotateDetail, type AnnotateOn } from "./AnnotateLabels";
 
 const LABELS = ["cat", "dog", "bird"];
 
@@ -45,7 +45,7 @@ describe("the Labels menu beside Annotate", () => {
   test("lists the Labels ticked, and unticking narrows the session", async () => {
     const user = userEvent.setup();
     render(<Menu />);
-    const opener = screen.getByRole("button", { name: "Choose the Labels to annotate" });
+    const opener = screen.getByRole("button", { name: "Choose how to annotate" });
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 
     await user.click(opener);
@@ -60,14 +60,42 @@ describe("the Labels menu beside Annotate", () => {
   test("closes on a click elsewhere or Escape, keeping the choice", async () => {
     const user = userEvent.setup();
     render(<Menu />);
-    await user.click(screen.getByRole("button", { name: "Choose the Labels to annotate" }));
+    await user.click(screen.getByRole("button", { name: "Choose how to annotate" }));
     await user.click(screen.getByRole("checkbox", { name: "cat" }));
 
     await user.click(screen.getByRole("button", { name: "elsewhere" }));
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Choose the Labels to annotate" }));
+    await user.click(screen.getByRole("button", { name: "Choose how to annotate" }));
     expect(screen.getByRole("checkbox", { name: "cat" })).not.toBeChecked();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("annotating on another device (ADR 0036)", () => {
+  test("is said on the button's second row, with the Labels", () => {
+    expect(annotateDetail(null, "here")).toBeNull();
+    expect(annotateDetail(null, "device")).toBe("on a device");
+    expect(annotateDetail("dog", "device")).toBe("dog · on a device");
+  });
+
+  test("is chosen in the menu, which a single Label also has for it", async () => {
+    const user = userEvent.setup();
+    function Where() {
+      const [on, setOn] = useState<AnnotateOn>("here");
+      return (
+        <>
+          <AnnotateLabels labels={["cat"]} off={new Set()} onChange={() => undefined} on={on} onOn={setOn} />
+          <output>{on}</output>
+        </>
+      );
+    }
+    render(<Where />);
+    await user.click(screen.getByRole("button", { name: "Choose how to annotate" }));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "a phone or tablet" }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("device");
   });
 });

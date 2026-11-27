@@ -104,6 +104,11 @@ _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 UPLOAD_PATH = "/api/upload-to-pool"  # the one request with a body that is not JSON (ADR 0019)
 
 
+def sends_nothing(request: Request) -> bool:
+    """A request that sends nothing, such as stopping a command."""
+    return request.headers.get("content-length", "0") == "0" and "transfer-encoding" not in request.headers
+
+
 def built_page() -> Path:
     """Where the built front end lands (Vite's output); it holds no index.html until built."""
     return Path(str(files("jdas.dashboard") / "static"))
@@ -155,8 +160,8 @@ def create_app(
                 if content_type != "application/octet-stream" or request.headers.get("x-jdas") != "1":
                     return JSONResponse({"detail": "send the file as application/octet-stream with the header "
                                                    "X-Jdas: 1"}, status_code=403)
-            elif request.method == "DELETE":
-                # No body to send; a DELETE needs a preflight from any other page anyway (ADR 0020).
+            elif request.method == "DELETE" or sends_nothing(request):
+                # No body to send; X-Jdas alone needs a preflight from any other page (ADR 0020).
                 if request.headers.get("x-jdas") != "1":
                     return JSONResponse({"detail": "send the header X-Jdas: 1"}, status_code=403)
             elif not content_type.startswith("application/json") or request.headers.get("x-jdas") != "1":
@@ -341,12 +346,22 @@ def create_app(
     @app.post("/api/commands/annotate", name="startAnnotate", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def start_annotate(request: AnnotateRequest) -> Command:
-        """Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label)."""
-        if commands.windows_reason:
-            raise Refused(commands.windows_reason)
+        """Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label).
+
+        With `remote`, annotate runs on another device (ADR 0036): it needs no display, and its
+        link and QR code come in the command's detail once it has printed them.
+        """
+        if commands.windows_reason and not request.remote:
+            raise Refused(f"{commands.windows_reason}; or annotate on another device")
         check_pool_free(project)
         labels = Pool.open(project / POOL_DIR).labels if request.add_labels or request.only_labels else []
-        return commands.start("annotate", annotate_args(project, labels, request), window=True)
+        return commands.start("annotate", annotate_args(project, labels, request), window=not request.remote)
+
+    @app.post("/api/commands/{id}/stop", name="stopCommand", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def stop_command(id: str) -> None:
+        """End annotate on another device (annotate --remote) that this server started."""
+        commands.stop(id)
 
     @app.post("/api/commands/train", name="startTrain", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

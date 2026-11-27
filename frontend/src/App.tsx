@@ -2,7 +2,7 @@
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useEffect, useState } from "react";
 import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
-import { AnnotateLabels, annotateChoice } from "./components/AnnotateLabels";
+import { AnnotateLabels, annotateChoice, annotateDetail, type AnnotateOn } from "./components/AnnotateLabels";
 import { AnnotationsPanel } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
 import { CommandStatus } from "./components/CommandStatus";
@@ -10,6 +10,7 @@ import { LabelCloud } from "./components/LabelCloud";
 import { ModelsPanel } from "./components/ModelsPanel";
 import { Overlay, type Side } from "./components/Overlay";
 import { PoolPanel } from "./components/PoolPanel";
+import { RemoteAnnotate } from "./components/RemoteAnnotate";
 import { Stage, type Circle } from "./components/Stage";
 import { Terminology } from "./components/Terminology";
 import { TrainDialog } from "./components/TrainDialog";
@@ -55,6 +56,24 @@ async function loadSession() {
   return data ? { data } : { problem: problemOf(response, error) };
 }
 
+const ANNOTATE_ON = "jdas-annotate-on";
+
+function loadAnnotateOn(): AnnotateOn {
+  try {
+    return window.localStorage.getItem(ANNOTATE_ON) === "device" ? "device" : "here";
+  } catch {
+    return "here";
+  }
+}
+
+function saveAnnotateOn(on: AnnotateOn) {
+  try {
+    window.localStorage.setItem(ANNOTATE_ON, on);
+  } catch {
+    // Private browsing: the choice lasts until the page is loaded again.
+  }
+}
+
 const SIDES: Record<Circle, Side> = { pool: "left", annotations: "bottom", models: "right" };
 const TITLES: Record<Circle, string> = { pool: "Pool", annotations: "Annotations", models: "Models" };
 
@@ -76,6 +95,13 @@ export function App() {
   const [annotateProblem, setAnnotateProblem] = useState<string | null>(null);
   // The Labels unticked in Annotate's menu; until the page is loaded again (ADR 0034).
   const [annotateOff, setAnnotateOff] = useState<Set<string>>(new Set());
+  // Where Annotate opens, kept in this browser (ADR 0036).
+  const [annotateOn, setAnnotateOn] = useState<AnnotateOn>(loadAnnotateOn);
+  const [annotateRemote, setAnnotateRemote] = useState(false);
+  const chooseAnnotateOn = (on: AnnotateOn) => {
+    setAnnotateOn(on);
+    saveAnnotateOn(on);
+  };
   // Source folders switched off for the next run, kept in this browser; null follows the newest run's choice (ADR 0028).
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -150,9 +176,11 @@ export function App() {
   const choice = annotateChoice(pool?.labels ?? [], annotateOff);
   const annotate = async () => {
     setAnnotateProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [], only_labels: choice.only } }));
+    const remote = annotateOn === "device";
+    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [], only_labels: choice.only, remote } }));
     if (!result.ok) return setAnnotateProblem(result.detail);
     setAnnotateId(result.data.id);
+    setAnnotateRemote(remote);
     refresh();
   };
 
@@ -180,13 +208,18 @@ export function App() {
           }}
           annotate={{
             label: "Annotate",
-            detail: choice.detail,
+            detail: annotateDetail(choice.detail, annotateOn),
             onClick: annotate,
-            busy: annotating ? "Annotating…" : null,
-            disabled: annotating ? "Annotate is open" : (windowsReason ?? poolBusy ?? choice.disabled),
+            busy: annotating ? (annotating.args.includes("--remote") ? "Annotating on a device…" : "Annotating…") : null,
+            disabled: annotating
+              ? "Annotate is open"
+              : ((annotateOn === "here" && windowsReason ? `${windowsReason}; or choose a phone or tablet in ▾` : null) ??
+                poolBusy ?? choice.disabled),
             invite: nudge.data?.annotate && choice.only.length === 0 ? annotateInvitation(nudge.data.annotate) : null,
             title: choice.title,
-            menu: pool && pool.labels.length > 1 ? <AnnotateLabels labels={pool.labels} off={annotateOff} onChange={setAnnotateOff} /> : null,
+            menu: pool ? (
+              <AnnotateLabels labels={pool.labels} off={annotateOff} onChange={setAnnotateOff} on={annotateOn} onOn={chooseAnnotateOn} />
+            ) : null,
           }}
           train={{
             label: trainLabel(nudge.data?.train ?? null),
@@ -197,7 +230,12 @@ export function App() {
           }}
         />
         <div className="stage-status">
-          <CommandStatus id={annotateId} running="Annotate is open on this computer…" done="Annotate closed." onEnd={refresh} />
+          {/* A session started before the page was loaded again still shows its QR code. */}
+          {(annotateId ? annotateRemote : Boolean(annotating?.args.includes("--remote"))) ? (
+            <RemoteAnnotate id={annotateId ?? annotating?.id ?? null} onEnd={refresh} />
+          ) : (
+            <CommandStatus id={annotateId} running="Annotate is open on this computer…" done="Annotate closed." onEnd={refresh} />
+          )}
         </div>
 
         <BottomPanels

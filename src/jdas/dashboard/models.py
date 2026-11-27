@@ -316,6 +316,8 @@ class Command(BaseModel):
 class CommandDetail(Command):
     stdout: str = Field(description="the end of what it printed on stdout")
     stderr: str = Field(description="the end of what it printed on stderr: progress, warnings and errors")
+    link: str | None = Field(None, description="annotate --remote: the link to open on the device (ADR 0036)")
+    link_qr: str | None = Field(None, description="annotate --remote: the link as a QR code, an SVG data URI")
 
 
 class AddToPoolRequest(BaseModel):
@@ -341,6 +343,8 @@ class AnnotateRequest(BaseModel):
     redo: list[str] = Field(default=[], description="only re-open these images")
     only_labels: list[str] = Field(default=[], description="check the images for these Labels only "
                                    "(annotate --only-labels, ADR 0034); empty: every Label")
+    remote: bool = Field(default=False, description="on a phone, tablet or another computer on this network, "
+                         "instead of in a window here (annotate --remote, ADR 0036)")
 
 
 class TrainRequest(BaseModel):

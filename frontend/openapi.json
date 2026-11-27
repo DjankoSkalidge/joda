@@ -250,6 +250,12 @@
             },
             "title": "Redo",
             "type": "array"
+          },
+          "remote": {
+            "default": false,
+            "description": "on a phone, tablet or another computer on this network, instead of in a window here (annotate --remote, ADR 0036)",
+            "title": "Remote",
+            "type": "boolean"
           }
         },
         "title": "AnnotateRequest",
@@ -401,6 +407,30 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate --remote: the link to open on the device (ADR 0036)",
+            "title": "Link"
+          },
+          "link_qr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate --remote: the link as a QR code, an SVG data URI",
+            "title": "Link Qr"
           },
           "marked": {
             "anyOf": [
@@ -3054,7 +3084,7 @@
     },
     "/api/commands/annotate": {
       "post": {
-        "description": "Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label).",
+        "description": "Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label).\n\nWith `remote`, annotate runs on another device (ADR 0036): it needs no display, and its\nlink and QR code come in the command's detail once it has printed them.",
         "operationId": "startAnnotate",
         "requestBody": {
           "content": {
@@ -3615,6 +3645,104 @@
           }
         },
         "summary": "Getcommand"
+      }
+    },
+    "/api/commands/{id}/stop": {
+      "post": {
+        "description": "End annotate on another device (annotate --remote) that this server started.",
+        "operationId": "stopCommand",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stopcommand"
       }
     },
     "/api/config": {

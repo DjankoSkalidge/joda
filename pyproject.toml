@@ -20,6 +20,7 @@ inspect = [
 # jdas serve: the Dashboard's API (ADR 0012).
 dashboard = [
     "fastapi>=0.115",
+    "segno>=1.6",
     "uvicorn>=0.32",
 ]
 
@@ -37,6 +38,7 @@ dev = [
     "onnx>=1.17",  # builds a tiny model for the detector tests
     "onnxruntime>=1.20",
     "pytest>=9.2.0",
+    "segno>=1.6",
     "uvicorn>=0.32",
 ]
 

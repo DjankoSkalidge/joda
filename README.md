@@ -201,6 +201,36 @@ are still to check.
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > discarded, so Box coordinates always match the pixels on disk (ADR 0003).
 
+### On a phone, tablet or another computer (experimental)
+
+```bash
+jdas annotate ~/projects/cats --remote                    # prints a link and a QR code
+jdas annotate ~/projects/cats --remote --only-labels dog  # every other option works too
+jdas annotate ~/projects/cats --remote --host 192.168.1.20 --port 8360
+```
+
+Instead of a window, `--remote` serves the session as a web page to a device on the same network
+(ADR 0036). Scan the QR code with the device's camera, or type the link into its browser. The
+session runs on this computer as usual: same queue, same lock on the Pool, same Project log. The
+page draws Boxes itself and only talks to jdas on Save & Next, Skip, Discard and Back, so drawing
+never waits for the Wi-Fi.
+
+- **Touch:** draw with the Pencil, or hold a finger still for a moment and then drag. Swipe left
+  for Save & Next, right for Back, up for Skip, down for Discard. Tap a Box to select it, then drag
+  its middle to move it, a corner to resize it, or tap a Label to change its Label. Pinch or
+  double-tap to zoom.
+- **Mouse and keys:** as in the window, plus Ctrl + scroll or `+`/`-` to zoom, `0` for the whole image.
+- **Finish** on the page, or Ctrl+C here, ends the session, as closing the window does.
+- **One device at a time:** opening the link on a second device moves the session there, and
+  the first one can take it back ("Use it here").
+- **On the Dashboard:** choose *a phone or tablet* in the ▾ beside Annotate. The QR code shows
+  under the hexagons, with Stop. It also works when `jdas serve` has no display.
+
+It listens on this computer's address on the home network (or `--host`), never on every address,
+and refuses public ones. Only the printed link signs in. It is plain HTTP, so anyone who can see
+the Wi-Fi's traffic could see the link and the images: use it on your own network. A firewall may
+need port 8360 opened. It needs the `dashboard` extras, and the page built (`npm run build`).
+
 ## Train
 
 ```bash
@@ -515,4 +545,5 @@ from; a test fails until you do:
 
 ```bash
 uv run python -m jdas.dashboard.schema > frontend/openapi.json
+uv run python -m jdas.remote_annotate.schema > frontend/openapi-annotate.json   # annotate --remote's page
 ```

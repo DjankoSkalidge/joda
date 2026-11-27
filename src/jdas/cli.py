@@ -113,6 +113,20 @@ def _build_parser() -> argparse.ArgumentParser:
         "them, lock the Boxes of other Labels, and leave an image Incomplete until every Label is checked "
         "(default: every Label)",
     )
+    annotate.add_argument(
+        "--remote", action="store_true",
+        help="annotate on a phone, tablet or another computer on this network instead of in a window: "
+        "prints a link and a QR code to open there (ADR 0036)",
+    )
+    annotate.add_argument(
+        "--host", metavar="ADDRESS",
+        help="--remote: listen on this address of this computer (default: its address on the network "
+        "its internet goes through, e.g. 192.168.1.20)",
+    )
+    annotate.add_argument(
+        "--port", type=int, metavar="PORT",
+        help="--remote: the port to listen on; a taken one moves to the next free one (default 8360)",
+    )
 
     _add_add_to_pool(sub)
     _add_inspect(sub)
@@ -438,6 +452,12 @@ def _default_ui(session: AnnotationSession) -> None:
     run_annotation_window(session)
 
 
+def _default_remote_ui(session: AnnotationSession, host: str | None, port: int | None, project: str) -> None:
+    from jdas.remote_annotate.serve import DEFAULT_PORT, run_remote_session  # FastAPI is only needed here
+
+    run_remote_session(session, host=host, port=DEFAULT_PORT if port is None else port, project=project)
+
+
 def _default_inspect_ui(session: InspectionSession, labels: list[str]) -> None:
     from jdas.inspect_ui import run_inspection_window  # Tkinter is only needed here
 
@@ -457,6 +477,7 @@ def main(
     load_model: Callable[[Path, float], Detector] = _default_load_model,
     trainer: Trainer | None = None,
     ask: Callable[[str], bool | None] | None = None,
+    remote_ui: Callable[[AnnotationSession, str | None, int | None, str], None] = _default_remote_ui,
 ) -> int:
     args = _build_parser().parse_args(argv)
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
@@ -475,6 +496,10 @@ def main(
             return _test(args, command_line, trainer)
         if args.command == "reshuffle":
             return _reshuffle(args, command_line, ask)
+        if args.remote:
+            ui = _remote(args, remote_ui)
+        elif args.host is not None or args.port is not None:
+            raise JdasError("--host and --port are for annotate --remote")
         return _annotate(args, ui, command_line)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
@@ -505,6 +530,23 @@ def _init(args: argparse.Namespace, command_line: str) -> int:
           f"{pool.reserve_negative_ratio:.0%} of it Negative samples")
     print(f"Next: jdas add-to-pool SOURCE {report.folder} --count N, then jdas annotate {report.folder}")
     return 0
+
+
+def _remote(args: argparse.Namespace, remote_ui) -> Callable[[AnnotationSession], None]:
+    """The annotate UI of --remote; refuses a missing FastAPI or a bad address before the Pool is opened."""
+    try:
+        import fastapi  # noqa: F401
+        import uvicorn  # noqa: F401
+    except ImportError:
+        raise JdasError("annotate --remote needs the Dashboard's extras: pip install 'jdas[dashboard]'") from None
+    from jdas.remote_annotate.serve import choose_host
+
+    host = choose_host(args.host)
+    if args.port is not None and not 0 <= args.port <= 65535:
+        raise JdasError(f"--port {args.port} is not a port (0-65535)")
+    project = args.folder.expanduser().resolve()
+    name = project.parent.name if project.name == "pool" else project.name
+    return lambda session: remote_ui(session, host, args.port, name)
 
 
 def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None], command_line: str) -> int:

@@ -39,6 +39,7 @@ from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import Pool
 from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.remote_annotate import LINK_PREFIX
 from jdas.reshuffle import scored_runs
 from jdas.training_run import (
     FAMILIES,
@@ -153,7 +154,26 @@ class Commands:
             started = self._started.get(id)
         if started is None:
             return None
-        return CommandDetail(**started.record.model_dump(), stdout=_tail(started.stdout), stderr=_tail(started.stderr))
+        link = None
+        if is_remote_annotate(started.record) and started.record.exit_code is None:
+            link = remote_link(_read(started.stdout))
+        return CommandDetail(**started.record.model_dump(), stdout=_tail(started.stdout), stderr=_tail(started.stderr),
+                             link=link, link_qr=qr_data_uri(link) if link else None)
+
+    def stop(self, id: str) -> None:
+        """End a running annotate --remote, as Ctrl+C does in a terminal: unsaved Boxes are dropped (ADR 0036)."""
+        with self._lock:
+            started = self._started.get(id)
+        if started is None:
+            raise Refused(f"no command {id} was started here")
+        if not is_remote_annotate(started.record):
+            raise Refused("only annotate on another device can be stopped here; close the window to end annotate")
+        if started.record.exit_code is not None or started.process.poll() is not None:
+            raise Refused("annotate has ended already")
+        try:
+            os.killpg(started.process.pid, signal.SIGINT)  # its own group (start_new_session)
+        except ProcessLookupError:
+            raise Refused("annotate has ended already") from None
 
     def wait(self, id: str, timeout: float | None = None) -> Command:
         """Wait for a command to end (for the tests)."""
@@ -304,7 +324,30 @@ def annotate_args(project: Path, labels: list[str], request: AnnotateRequest) ->
         if unknown:
             raise BadRequest(f"not in the Label set: {', '.join(map(repr, unknown))}")
         args.append(f"--only-labels={','.join(request.only_labels)}")
+    if request.remote:
+        args.append("--remote")
     return [*args, "--", str(project / POOL_DIR)]
+
+
+def is_remote_annotate(record: Command) -> bool:
+    return record.command == "annotate" and "--remote" in record.args
+
+
+def remote_link(stdout: str) -> str | None:
+    """The link annotate --remote printed (ADR 0036), or None before it has."""
+    for line in stdout.splitlines():
+        if line.startswith(LINK_PREFIX):
+            return line[len(LINK_PREFIX):].strip() or None
+    return None
+
+
+def qr_data_uri(text: str) -> str | None:
+    """`text` as a QR code, an SVG data URI; None without segno."""
+    try:
+        import segno
+    except ImportError:
+        return None
+    return segno.make(text, error="m").svg_data_uri(scale=6, border=2, dark="#000", light="#fff")
 
 
 def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:

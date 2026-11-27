@@ -394,6 +394,78 @@ def test_without_a_display_no_window_opens_and_the_config_says_why(project, tmp_
     assert windows == {"available": False, "reason": "no display: started over SSH"}
 
 
+# --- annotate on another device (ADR 0036) ------------------------------------------------------
+
+# A `jdas annotate --remote` that prints its link and serves until Ctrl+C (SIGINT), which it writes down.
+FAKE_REMOTE = """
+import json, pathlib, signal, sys, time
+args = sys.argv[1:]
+print(json.dumps(args), file=sys.stderr)
+pool = pathlib.Path(args[-1])
+def stop(signum, frame):
+    (pool / "signal").write_text(signal.Signals(signum).name)
+    sys.exit(0)
+signal.signal(signal.SIGINT, stop)
+print("Open on your device: http://192.168.1.20:8360/signin?token=abc", flush=True)
+(pool / "ready").touch()
+time.sleep(30)
+"""
+
+
+@pytest.fixture
+def remote(tmp_path):
+    fake = tmp_path / "remote.py"
+    fake.write_text(FAKE_REMOTE)
+    made = Commands(program=[sys.executable, str(fake)], windows="no display: started over SSH")
+    yield made
+    made.close()
+
+
+def wait_for(path):
+    deadline = time.monotonic() + 30
+    while not path.exists():
+        assert time.monotonic() < deadline, f"{path} never appeared"
+        time.sleep(0.05)
+
+
+def test_annotate_on_another_device_needs_no_display_and_shows_its_link(project, remote):
+    c = client(project, remote)
+
+    response = post(c, "/api/commands/annotate", {"only_labels": ["dog"], "remote": True})
+    assert response.status_code == 202, response.text
+    wait_for(project / "pool" / "ready")
+    detail = c.get(f"/api/commands/{response.json()['id']}").json()
+
+    assert args_of(detail) == ["annotate", "--only-labels=dog", "--remote", "--", str(project / "pool")]
+    assert detail["link"] == "http://192.168.1.20:8360/signin?token=abc"
+    assert detail["link_qr"].startswith("data:image/svg+xml")
+    post(c, f"/api/commands/{response.json()['id']}/stop", None)
+
+
+def test_stop_ends_annotate_on_another_device_as_ctrl_c_does(project, remote):
+    c = client(project, remote)
+    id = post(c, "/api/commands/annotate", {"remote": True}).json()["id"]
+    wait_for(project / "pool" / "ready")
+
+    stopped = c.post(f"/api/commands/{id}/stop", headers=CHANGE)  # sends nothing: X-Jdas is enough
+    remote.wait(id, timeout=30)
+
+    assert stopped.status_code == 202, stopped.text
+    assert (project / "pool" / "signal").read_text() == "SIGINT"
+    detail = c.get(f"/api/commands/{id}").json()
+    assert detail["exit_code"] == 0 and detail["link"] is None  # the link is dead once it has ended
+    assert c.post(f"/api/commands/{id}/stop", headers=CHANGE).status_code == 409
+
+
+def test_stop_refuses_what_is_not_annotate_on_another_device(project, commands):
+    c = client(project, commands)
+    id = finished(c, commands, post(c, "/api/commands/annotate"))["id"]
+
+    assert c.post(f"/api/commands/{id}/stop", headers=CHANGE).status_code == 409
+    assert c.post("/api/commands/99/stop", headers=CHANGE).status_code == 409
+    assert c.post(f"/api/commands/{id}/stop", headers={"Origin": ORIGIN}).status_code == 403
+
+
 # --- train ------------------------------------------------------------------------------------
 
 
