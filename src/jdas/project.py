@@ -42,6 +42,22 @@ class InitReport:
     adopted: bool  # an existing pool/ was taken in, rather than a new one made
 
 
+@dataclass
+class ImportReport:
+    """What `init --from` made: the Project, and what came in from the dataset (ADR 0040)."""
+
+    folder: Path
+    pool: Pool
+    format: str
+    images: int
+    annotated: int  # with Boxes
+    negative: int
+    unannotated: int
+    linked: int  # hard links; the rest are copies
+    reserve_from_test_split: bool  # the dataset's test Split became the Test reserve
+    warnings: list[str]
+
+
 def project_name(project: Path) -> str:
     """The name the Project is shown by: the one set on the Dashboard, or its folder's (ADR 0039)."""
     try:
@@ -135,6 +151,73 @@ def init_project(
     record = {"version": PROJECT_VERSION, "created": datetime.now().isoformat(timespec="seconds")}
     (folder / PROJECT_FILENAME).write_text(json.dumps(record, indent=2) + "\n")
     return InitReport(folder, pool, adopting)
+
+
+def init_from_dataset(
+    folder: Path,
+    source: Path,
+    fmt: str = "auto",
+    labels: list[str] | None = None,
+    fraction: float | None = None,
+    negative_ratio: NegativeRatio | None = None,
+    hardlink: bool = False,
+    draw_reserve: bool = False,
+    command: str | None = None,
+) -> ImportReport:
+    """Make `folder`, new or empty, a Project whose Pool holds the dataset in `source` (ADR 0040).
+
+    `labels` picks and orders the dataset's Labels, or names its class IDs when it names none.
+    The dataset's test Split becomes the Test reserve, unless `draw_reserve` or it has none.
+    """
+    from jdas.dataset_import import import_into_pool, read_dataset
+    from jdas.project_log import append_event
+
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise JdasError(f"--from needs a new or empty PROJECT folder; {folder} is not one")
+    if folder.resolve().is_relative_to(source.resolve()):
+        raise JdasError(f"{folder} is inside {source}; put the Project somewhere else")
+    ratio = DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio
+    check_reserve_settings(DEFAULT_RESERVE_FRACTION if fraction is None else fraction, ratio)
+    dataset = read_dataset(source, fmt, labels)
+    chosen = list(labels) if labels else dataset.labels
+    if unknown := [label for label in chosen if label not in dataset.labels]:
+        raise JdasError(f"--labels {', '.join(unknown)}: not in the dataset, whose Labels are "
+                        f"{', '.join(dataset.labels)}")
+
+    started = datetime.now().isoformat(timespec="seconds")
+    pool_dir = folder / POOL_DIR
+    pool_dir.mkdir(parents=True)
+    with hold_pool(pool_dir, command):  # one command changes a Pool at a time (ADR 0014)
+        imported = import_into_pool(dataset, pool_dir, chosen, hardlink, started, source)
+        annotations = imported.annotations
+        test = set() if draw_reserve else imported.test
+        if test:  # the dataset's own test Split, and its share for the images annotated later
+            with_boxes = [name for name, boxes in annotations.items() if boxes]
+            share = round(sum(name in test for name in with_boxes) / len(with_boxes), 2) if with_boxes else 0.0
+            reserve = TestReserve(fraction=share if fraction is None else fraction, negative_ratio=ratio,
+                                  reserved=test, not_reserved=set(annotations) - test)
+            check_reserve_settings(reserve.fraction, ratio)
+            pool = Pool.create(pool_dir, chosen, annotations, reserve=reserve)
+        else:
+            reserve = TestReserve(fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
+                                  negative_ratio=ratio)
+            pool = Pool.create(pool_dir, chosen, annotations, reserve=reserve)
+            pool.decide_undecided()
+    (folder / RUNS_DIR).mkdir()
+    # Written last: a Project record means everything above is in place.
+    record = {"version": PROJECT_VERSION, "created": started}
+    (folder / PROJECT_FILENAME).write_text(json.dumps(record, indent=2) + "\n")
+
+    negative = sum(1 for boxes in annotations.values() if not boxes)
+    report = ImportReport(folder, pool, dataset.format, len(dataset.images), len(annotations) - negative, negative,
+                          imported.unannotated, imported.linked, bool(test), dataset.warnings)
+    append_event(pool_dir, {
+        "event": "init", "started": started, "ended": datetime.now().isoformat(timespec="seconds"),
+        "command": command, "source": str(source.resolve()), "format": dataset.format, "images": report.images,
+        "annotated": report.annotated, "negative": negative, "unannotated": report.unannotated,
+        "labels": chosen, "reserve_from_test_split": report.reserve_from_test_split,
+    })
+    return report
 
 
 def _adopt_pool(pool_dir: Path, labels: list[str] | None, fraction, negative_ratio) -> Pool:

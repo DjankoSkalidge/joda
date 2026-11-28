@@ -81,7 +81,7 @@ The `jdas_metadata.json` file in a Pool's root; the single source of truth for t
 _Avoid_: Labels file, annotation file
 
 **Manifest**:
-The `manifest.txt` in a Pool, recording the source (a photo, or a video and moment) of each picked image, so a Pool can be added to without picking a source twice.
+The `manifest.txt` in a Pool, recording the source (a photo, a video and moment, or an image of a dataset imported with `init --from`) of each image, so a Pool can be added to without picking a source twice.
 _Avoid_: Source list, index
 
 **Project log**:

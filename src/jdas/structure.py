@@ -292,14 +292,14 @@ def write_yolo(plan: Plan, output: Path) -> None:
 # Why a hard link can fail although copying would work: another filesystem, a
 # filesystem without hard links, or too many links to one file. Any other error
 # (a missing source, an existing target) is real and is not hidden behind a copy.
-_CANNOT_LINK = frozenset({errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTSUP, errno.EOPNOTSUPP})
+CANNOT_LINK = frozenset({errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 def _link_or_copy(source: Path, target: Path) -> None:
     try:
         os.link(source, target)
     except OSError as e:
-        if e.errno not in _CANNOT_LINK:
+        if e.errno not in CANNOT_LINK:
             raise
         shutil.copy2(source, target)
 

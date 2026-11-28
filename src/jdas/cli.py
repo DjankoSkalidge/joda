@@ -83,6 +83,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     init.add_argument("project", type=Path, help="a new or empty folder, or one holding a pool/ to adopt")
     init.add_argument(
+        "--from", dest="source", type=Path, metavar="FOLDER",
+        help="fill the new Pool from a dataset annotated elsewhere (YOLO): its images, copied, and their Boxes; "
+        "an image without a label file is Unannotated, a polygon becomes the Box around it, and the "
+        "dataset's test Split becomes the Test reserve (ADR 0040)",
+    )
+    init.add_argument("--format", choices=["auto", "yolo", "coco"], default="auto",
+                      help="the dataset's format, with --from (default: auto, told from its files)")
+    init.add_argument("--hardlink", action="store_true",
+                      help="with --from: hard-link the images instead of copying them (no extra space; the "
+                      "dataset's files are never written to)")
+    init.add_argument("--draw-reserve", action="store_true",
+                      help="with --from: draw a new Test reserve instead of using the dataset's test Split")
+    init.add_argument(
         "--labels", type=_parse_labels,
         help="the Label set, comma-separated, e.g. cat,dog; its order fixes the class IDs "
         "(required for a new Pool; an adopted one keeps its own)",
@@ -546,6 +559,10 @@ def _require_pool(folder: Path) -> None:
 def _init(args: argparse.Namespace, command_line: str) -> int:
     from jdas.project import init_project
 
+    if args.source is not None:
+        return _init_from(args, command_line)
+    if args.hardlink or args.draw_reserve or args.format != "auto":
+        raise JdasError("--format, --hardlink and --draw-reserve go with --from")
     report = init_project(args.project, args.labels, args.reserve, args.reserve_negatives,
                           command=command_line)
     pool = report.pool
@@ -554,6 +571,27 @@ def _init(args: argparse.Namespace, command_line: str) -> int:
     print(f"  Test reserve: {pool.reserve_fraction:.0%} of the images with Boxes, "
           f"{describe_negative_ratio(pool.reserve_negative_ratio)}")
     print(f"Next: jdas add-to-pool SOURCE {report.folder} --count N, then jdas annotate {report.folder}")
+    return 0
+
+
+def _init_from(args: argparse.Namespace, command_line: str) -> int:
+    from jdas.project import init_from_dataset
+
+    report = init_from_dataset(args.project, args.source, args.format, args.labels, args.reserve,
+                               args.reserve_negatives, args.hardlink, args.draw_reserve, command=command_line)
+    for warning in report.warnings:
+        print(f"jdas: warning: {warning}", file=sys.stderr)
+    pool = report.pool
+    how = f", {report.linked} of them hard links" if report.linked else ", copied"
+    print(f"Started a Project in {report.folder} from a {report.format.upper()} dataset: "
+          f"{report.images} images{how}")
+    print(f"  {report.annotated} with Boxes, {report.negative} Negative samples, {report.unannotated} Unannotated")
+    print(f"  Labels: {', '.join(pool.labels)}")
+    source = "the dataset's test Split" if report.reserve_from_test_split else "drawn"
+    reserved = len(pool.reserved())
+    print(f"  Test reserve: {reserved} {'image' if reserved == 1 else 'images'}, {source}; later images "
+          f"{pool.reserve_fraction:.0%} of those with Boxes, {describe_negative_ratio(pool.reserve_negative_ratio)}")
+    print(f"Next: jdas annotate {report.folder}" if report.unannotated else f"Next: jdas train yolo {report.folder}")
     return 0
 
 
