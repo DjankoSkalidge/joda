@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { api, started, type Config, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
+import { api, started, type Config, type InspectionState, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
 import { floatOrNull, formatPercent, usableImages } from "../numbers";
-import { CommandStatus, useCommand } from "./CommandStatus";
+import { CommandStatus } from "./CommandStatus";
 
 /** How far each Label is annotated, the Pool's annotation numbers, Add Label, and inspecting the Pool. */
 export function AnnotationsPanel(props: {
@@ -9,6 +9,7 @@ export function AnnotationsPanel(props: {
   runs?: RunSummary[];
   config?: Config;
   onStarted: () => void;
+  onInspect: (inspection: InspectionState) => void;
 }) {
   const { pool, runs, config, onStarted } = props;
   if (!pool || !config) return <p className="muted">…</p>;
@@ -25,7 +26,7 @@ export function AnnotationsPanel(props: {
       </section>
       <section>
         <h3>Inspect the Pool</h3>
-        <InspectPool runs={runs ?? []} config={config} onStarted={onStarted} />
+        <InspectPool runs={runs ?? []} config={config} onInspect={props.onInspect} />
       </section>
     </div>
   );
@@ -166,17 +167,17 @@ const STATUS_WORDS: Record<StatusName, string> = {
   discarded: "Discarded",
 };
 
-function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () => void }) {
+function InspectPool(props: { runs: RunSummary[]; config: Config; onInspect: (inspection: InspectionState) => void }) {
   const models = props.runs.filter((run) => run.onnx).reverse();
   const [run, setRun] = useState("");
   const [statuses, setStatuses] = useState<StatusName[]>(["unannotated"]);
   const [confidence, setConfidence] = useState("");
   const [mistakes, setMistakes] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [commandId, setCommandId] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const inspect = props.config.inspect;
   const chosen = run || models[0]?.name || "";
-  const reason = props.config.windows.reason ?? (models.length === 0 ? "No Training run is exported to ONNX yet" : null);
+  const reason = models.length === 0 ? "No Training run is exported to ONNX yet" : null;
 
   const toggle = (status: StatusName) =>
     setStatuses((now) => (now.includes(status) ? now.filter((s) => s !== status) : [...now, status]));
@@ -184,14 +185,15 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setProblem(null);
+    setOpening(true);
     const result = await started(
-      api.POST("/api/commands/inspect", {
+      api.POST("/api/inspections", {
         body: { run: chosen, on: "pool", status: statuses, min_confidence: floatOrNull(confidence), mistakes },
       }),
     );
+    setOpening(false);
     if (!result.ok) return setProblem(result.detail);
-    setCommandId(result.data.id);
-    props.onStarted();
+    props.onInspect(result.data);
   };
 
   return (
@@ -235,32 +237,29 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onStarted: () 
         />
       </div>
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-      <button type="submit" className="primary" disabled={reason !== null} title={reason ?? undefined}>
-        Inspect
+      <button type="submit" className="primary" disabled={reason !== null || opening} title={reason ?? undefined}>
+        {opening ? "Loading the model…" : "Inspect"}
       </button>
-      <CommandStatus id={commandId} running="Inspect is open…" done="Inspection closed." onEnd={props.onStarted} />
-      <Marked id={commandId} windowsReason={props.config.windows.reason ?? null} onStarted={props.onStarted} />
     </form>
   );
 }
 
-/** "Only Mistakes" for an Inspection: W toggles it in the window too (ADR 0025). */
+/** "Only Mistakes" for an Inspection: W toggles it while inspecting too (ADR 0025). */
 export function MistakesCheck(props: { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <div className="field">
       <label className="check" title="Annotated images and Negative samples where the Predictions miss a Manual Box or add one, at the Confidence threshold">
-        <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} /> Only Mistakes (W in the window)
+        <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} /> Only Mistakes (W while inspecting)
       </label>
     </div>
   );
 }
 
 /** After an Inspection: its Marked images, and a button to re-annotate just those. */
-export function Marked(props: { id: string | null; windowsReason: string | null; onStarted: () => void }) {
-  const detail = useCommand(props.id);
+export function Marked(props: { marked: string[]; windowsReason: string | null; onStarted: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [redoId, setRedoId] = useState<string | null>(null);
-  const marked = detail?.marked ?? [];
+  const { marked } = props;
   if (marked.length === 0) return null;
 
   const redo = async () => {

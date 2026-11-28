@@ -1,11 +1,12 @@
 // The Dashboard: three circles (Pool → Annotations → Models) with the steps between them, project
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useEffect, useState } from "react";
-import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type InspectionResult, type InspectionState, type InspectionSummary, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
 import { AnnotateLabels, annotateChoice, annotateDetail, type AnnotateOn } from "./components/AnnotateLabels";
-import { AnnotationsPanel } from "./components/AnnotationsPanel";
+import { AnnotationsPanel, Marked } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
 import { CommandStatus } from "./components/CommandStatus";
+import { InspectionView } from "./components/InspectionView";
 import { LabelCloud } from "./components/LabelCloud";
 import { ModelsPanel } from "./components/ModelsPanel";
 import { Overlay, type Side } from "./components/Overlay";
@@ -25,6 +26,7 @@ import {
   stillListed,
   withoutFolders,
 } from "./sourceFolders";
+import { inspectionIn, inspectionPath } from "./inspection";
 import { usePoll } from "./usePoll";
 
 async function loadProject() {
@@ -106,6 +108,10 @@ export function App() {
     setAnnotateOn(on);
     saveAnnotateOn(on);
   };
+  // The Inspection shown over the page, the last one closed here, and those open in jdas serve (ADR 0041).
+  const [inspection, setInspection] = useState<InspectionState | null>(null);
+  const [inspected, setInspected] = useState<InspectionResult | null>(null);
+  const [openInspections, setOpenInspections] = useState<InspectionSummary[]>([]);
   // Source folders switched off for the next run, kept in this browser; null follows the newest run's choice (ADR 0028).
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -143,6 +149,53 @@ export function App() {
   }, [knownPath, knownFrom, draft]);
 
   const close = useCallback(() => setOpen(null), []);
+
+  const listInspections = useCallback(async () => {
+    try {
+      const { data } = await api.GET("/api/inspections");
+      if (data) setOpenInspections(data);
+    } catch {
+      // jdas serve is not answering; the problem note above says so
+    }
+  }, []);
+  useEffect(() => void listInspections(), [listInspections]);
+  const showInspection = useCallback((state: InspectionState) => {
+    setOpen(null);
+    setTerms(false);
+    setInspected(null);
+    setInspection(state);
+    // In the address, so loading the page again comes back to it (jdas serve answers any path with the page).
+    window.history.replaceState(null, "", inspectionPath(state.id));
+  }, []);
+  const inspectionClosed = useCallback((result: InspectionResult | null) => {
+    setInspection(null);
+    setInspected(result);
+    window.history.replaceState(null, "", "/");
+    void listInspections();
+  }, [listInspections]);
+  useEffect(() => {
+    const id = inspectionIn(window.location.pathname);
+    if (id === null) return;
+    void (async () => {
+      try {
+        const { data } = await api.GET("/api/inspections/{id}", { params: { path: { id } } });
+        if (data) return showInspection(data);
+      } catch {
+        // jdas serve is not answering; the problem note above says so
+      }
+      window.history.replaceState(null, "", "/"); // closed, or jdas serve was started again since
+    })();
+  }, [showInspection]);
+  const resume = async (id: string) => {
+    const { data } = await api.GET("/api/inspections/{id}", { params: { path: { id } } });
+    if (data) showInspection(data);
+    else void listInspections(); // closed meanwhile
+  };
+  const closeOpenInspection = async (id: string) => {
+    const { data } = await api.DELETE("/api/inspections/{id}", { params: { path: { id } } });
+    setInspected(data ?? null);
+    void listInspections();
+  };
   const closeTerms = useCallback(() => setTerms(false), []);
   /** Open a circle's panel: narrow, or pulled out over the whole screen. */
   const openCircle = (circle: Circle, pulledOut = false) => {
@@ -240,6 +293,23 @@ export function App() {
           ) : (
             <CommandStatus id={annotateId} running="Annotate is open on this computer…" done="Annotate closed." onEnd={refresh} />
           )}
+          {!inspection && openInspections.map((open) => (
+            <p key={open.id} className="inspection-resume">
+              <span>An Inspection with {open.run} is open ({open.position} / {open.total}, {open.marked} marked).</span>
+              <button type="button" className="primary" onClick={() => void resume(open.id)}>Resume</button>
+              <button type="button" onClick={() => void closeOpenInspection(open.id)}>Close it</button>
+            </p>
+          ))}
+          {inspected && (
+            <div className="inspected">
+              <p className="status is-done">
+                Inspection closed at {inspected.stopped_at} ({inspected.position} of {inspected.total}).
+                {inspected.marked.length === 0 && " No images marked."}
+                <button type="button" className="ghost" onClick={() => setInspected(null)} aria-label="Dismiss">✕</button>
+              </p>
+              <Marked marked={inspected.marked} windowsReason={windowsReason} onStarted={refresh} />
+            </div>
+          )}
         </div>
 
         <BottomPanels
@@ -276,10 +346,10 @@ export function App() {
             />
           )}
           {circle === "annotations" && (
-            <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onStarted={refresh} />
+            <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onStarted={refresh} onInspect={showInspection} />
           )}
           {circle === "models" && (
-            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setTraining(true)} onStarted={refresh} />
+            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setTraining(true)} onStarted={refresh} onInspect={showInspection} />
           )}
         </Overlay>
       ))}
@@ -298,6 +368,18 @@ export function App() {
       <Overlay side="top" open={terms} expanded={expanded} title="Terminology" onClose={closeTerms} onExpand={setExpanded}>
         <Terminology />
       </Overlay>
+
+      {inspection && (
+        <InspectionView
+          key={inspection.id}
+          initial={inspection}
+          limits={{
+            lowest: config.data?.inspect.min_confidence_lowest ?? 0.05,
+            highest: config.data?.inspect.min_confidence_highest ?? 0.95,
+          }}
+          onClosed={inspectionClosed}
+        />
+      )}
 
       <TrainDialog
         open={training}
