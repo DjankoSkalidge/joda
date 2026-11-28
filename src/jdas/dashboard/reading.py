@@ -39,7 +39,7 @@ from jdas.dashboard.models import (
     TrainNudge,
 )
 from jdas.errors import JdasError
-from jdas.inspection import ManualStatus, PoolBoxes
+from jdas.inspection import GroundTruthStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, Pool
 from jdas.project import POOL_DIR, RUNS_DIR, project_name
@@ -111,7 +111,7 @@ def newest_choice(project: Path) -> NewestChoice:
 def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSummary:
     pool = Pool.open(pool_dir)
     lookup = PoolBoxes(pool).lookup
-    counts = {status: 0 for status in ManualStatus}
+    counts = {status: 0 for status in GroundTruthStatus}
     boxes: dict[str, int] = {label: 0 for label in pool.labels}
     images_with: dict[str, int] = {label: 0 for label in pool.labels}
     checked: dict[str, int] = {label: 0 for label in pool.labels}
@@ -133,18 +133,18 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
         if name in reserved:
             if image_boxes:
                 reserved_with_boxes += 1
-            elif status is ManualStatus.NEGATIVE:
+            elif status is GroundTruthStatus.NEGATIVE:
                 reserved_negatives += 1
     return PoolSummary(
         labels=pool.labels,
         open_in=pool_holder(pool_dir),
         images=ImageCounts(
             total=len(names),
-            annotated=counts[ManualStatus.ANNOTATED],
-            negative=counts[ManualStatus.NEGATIVE],
-            incomplete=counts[ManualStatus.INCOMPLETE],
-            unannotated=counts[ManualStatus.UNANNOTATED],
-            discarded=counts[ManualStatus.DISCARDED],
+            annotated=counts[GroundTruthStatus.ANNOTATED],
+            negative=counts[GroundTruthStatus.NEGATIVE],
+            incomplete=counts[GroundTruthStatus.INCOMPLETE],
+            unannotated=counts[GroundTruthStatus.UNANNOTATED],
+            discarded=counts[GroundTruthStatus.DISCARDED],
         ),
         missing=len(pool.missing_images(names)),
         label_counts=[

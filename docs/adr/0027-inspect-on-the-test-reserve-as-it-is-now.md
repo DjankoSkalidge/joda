@@ -2,7 +2,7 @@
 
 Inspecting a run "on the Test reserve" opened the run's own copy, `runs/NNN/training_set/images/test`, with the YOLO label files written when it was trained. Fixing a Box in the Pool does not change that copy, so after re-annotating the Mistakes an Inspection had found, the same Mistakes showed again, while `jdas test` (ADR 0023), which builds its copy from the Pool each time, scored the model higher on the fixed Boxes. The Inspection and the scores were about different Boxes.
 
-The Pool's Metadata file is the one source of truth, so `jdas inspect` takes `--test-reserve`: on a Pool, only the images of `structure.test_split` for the model's Labels, the images `jdas test` scores, with their Manual Boxes from the Metadata file as it is now. Nothing is copied or written; inspect stays read-only.
+The Pool's Metadata file is the one source of truth, so `jdas inspect` takes `--test-reserve`: on a Pool, only the images of `structure.test_split` for the model's Labels, the images `jdas test` scores, with their Ground Truth from the Metadata file as it is now. Nothing is copied or written; inspect stays read-only.
 
 The Dashboard offers both, as `on: test` (the run's test Split, as trained) and `on: test_reserve` (the Pool with `--test-reserve`). They differ only once the Test reserve's fingerprint (ADR 0008) differs from the one the run was trained with, so only then does the run show two buttons, "Inspect the Test reserve (now)" first; otherwise it shows one. A run not trained from the Project's Pool (`from_pool` false: a Training set made elsewhere) has only its test Split.
 
@@ -16,5 +16,5 @@ The Dashboard offers both, as `on: test` (the run's test Split, as trained) and 
 
 ## Consequences
 
-- `jdas inspect` loads the model before it picks the images, since `--test-reserve` needs its Labels. Refusals that need no model (no Pool, no Manual Boxes) still come first.
+- `jdas inspect` loads the model before it picks the images, since `--test-reserve` needs its Labels. Refusals that need no model (no Pool, no Ground Truth) still come first.
 - `RunDetail` has `from_pool`; `InspectRequest.on` has `test_reserve`.

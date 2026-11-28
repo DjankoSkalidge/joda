@@ -28,7 +28,7 @@ from jdas.dashboard.models import (
     InspectionState,
     InspectionSummary,
     InspectionView,
-    ManualBox,
+    GroundTruthBox,
     MistakeCount,
     PredictionBox,
 )
@@ -315,7 +315,7 @@ class Inspection:
     def _fixed(self) -> dict[str, Any]:
         s = self._session
         return dict(id=self.id, run=self.run, folder=str(self.folder), labels=self._labels, messages=self._messages,
-                    has_manual=s.has_manual, can_tile=s.can_tile)
+                    has_ground_truth=s.has_ground_truth, can_tile=s.can_tile)
 
     def _busy_state(self, job: _Job) -> InspectionState:
         """With `_status` held."""
@@ -328,14 +328,14 @@ class Inspection:
         predictions = s.predictions
         from_tiles = {id(p) for p in s.tile_predictions}
         disagreement = s.disagreement
-        manual = s.manual.lookup(s.image_name)[1] if s.manual is not None else []
-        status = s.manual_status
+        ground_truth = s.ground_truth.lookup(s.image_name)[1] if s.ground_truth is not None else []
+        status = s.ground_truth_status
         view = InspectionView(
             predictions=[PredictionBox(label=p.box.label, cx=p.box.cx, cy=p.box.cy, w=p.box.w, h=p.box.h,
                                        confidence=p.confidence, from_tiles=id(p) in from_tiles)
                          for p in predictions],
-            manual_boxes=[ManualBox(label=b.label, cx=b.cx, cy=b.cy, w=b.w, h=b.h) for b in manual],
-            manual_status=None if status is None else status.value,
+            ground_truth_boxes=[GroundTruthBox(label=b.label, cx=b.cx, cy=b.cy, w=b.w, h=b.h) for b in ground_truth],
+            ground_truth_status=None if status is None else status.value,
             mistakes=None if disagreement is None else MistakeCount(missed=disagreement.missed,
                                                                     extra=disagreement.extra),
             in_test_reserve=s.in_test_reserve, error=s.error, notice=s.notice,

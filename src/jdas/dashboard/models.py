@@ -427,8 +427,8 @@ class InspectionLabel(BaseModel):
     color: str = Field(description="the colour its boxes are drawn in, as in the inspect window")
 
 
-class ManualBox(BaseModel):
-    """A Manual Box, YOLO-style: centre, width and height, normalised to the upright image (0-1)."""
+class GroundTruthBox(BaseModel):
+    """A Ground Truth Box, YOLO-style: centre, width and height, normalised to the upright image (0-1)."""
 
     label: str
     cx: float
@@ -437,27 +437,28 @@ class ManualBox(BaseModel):
     h: float
 
 
-class PredictionBox(ManualBox):
+class PredictionBox(GroundTruthBox):
     confidence: float
     from_tiles: bool = Field(description="found on a tile, not on the whole image (ADR 0029); tagged ▪")
 
 
 class MistakeCount(BaseModel):
-    """How the Predictions at the threshold differ from the Manual Boxes (ADR 0025)."""
+    """How the Predictions at the threshold differ from the Ground Truth (ADR 0025)."""
 
-    missed: int = Field(description="Manual Boxes no Prediction matches")
-    extra: int = Field(description="Predictions that match no Manual Box")
+    missed: int = Field(description="Ground Truth Boxes no Prediction matches")
+    extra: int = Field(description="Predictions that match no Ground Truth Box")
 
 
 class InspectionView(BaseModel):
     """What the current image shows."""
 
     predictions: list[PredictionBox] = Field(description="at or above the threshold, most confident first")
-    manual_boxes: list[ManualBox] = Field(description="every Manual Box, whether the page shows them or not")
-    manual_status: str | None = Field(description="what is known of its Manual Boxes, e.g. 'annotated'; "
-                                      "null without Manual Boxes")
+    ground_truth_boxes: list[GroundTruthBox] = Field(
+        description="every Ground Truth Box, whether the page shows them or not")
+    ground_truth_status: str | None = Field(description="what is known of its Ground Truth, e.g. 'annotated'; "
+                                            "null without Ground Truth")
     mistakes: MistakeCount | None = Field(description="null when the image is not judged: it has no complete "
-                                          "Manual Boxes, or the model failed on it")
+                                          "Ground Truth, or the model failed on it")
     in_test_reserve: bool
     error: str | None = Field(description="why the image or its Predictions could not be shown")
     notice: str | None = Field(description="what the last scan for Mistakes has to say, until the image changes")
@@ -480,7 +481,7 @@ class InspectionState(BaseModel):
     folder: str
     labels: list[InspectionLabel] = Field(description="the model's Labels, then the Pool's others")
     messages: list[str] = Field(description="what opening it had to say, as inspect prints it")
-    has_manual: bool = Field(description="the folder has Manual Boxes: they can be shown, and Mistakes found")
+    has_ground_truth: bool = Field(description="the folder has Ground Truth: it can be shown, and Mistakes found")
     can_tile: bool
     position: int = Field(description="the current image's place, from 1")
     total: int

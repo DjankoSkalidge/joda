@@ -40,11 +40,11 @@ def find_images(folder: Path) -> list[str]:
     return sorted(found)
 
 
-# --- Manual Boxes -----------------------------------------------------------
+# --- Ground Truth -----------------------------------------------------------
 
 
-class ManualStatus(enum.Enum):
-    """What is known about an image's Manual Boxes; the value is shown to the user."""
+class GroundTruthStatus(enum.Enum):
+    """What is known about an image's Ground Truth; the value is shown to the user."""
 
     ANNOTATED = "annotated"
     NEGATIVE = "Negative sample"
@@ -57,21 +57,21 @@ class ManualStatus(enum.Enum):
 
 # The Pool statuses `jdas inspect --status` filters on, by the name given on the command line.
 STATUSES = {
-    "annotated": ManualStatus.ANNOTATED,
-    "negative": ManualStatus.NEGATIVE,
-    "incomplete": ManualStatus.INCOMPLETE,
-    "unannotated": ManualStatus.UNANNOTATED,
-    "discarded": ManualStatus.DISCARDED,
+    "annotated": GroundTruthStatus.ANNOTATED,
+    "negative": GroundTruthStatus.NEGATIVE,
+    "incomplete": GroundTruthStatus.INCOMPLETE,
+    "unannotated": GroundTruthStatus.UNANNOTATED,
+    "discarded": GroundTruthStatus.DISCARDED,
 }
 
 
-# The statuses whose Manual Boxes are complete enough to judge Predictions by (ADR 0025).
-JUDGED = {ManualStatus.ANNOTATED, ManualStatus.NEGATIVE}
+# The statuses whose Ground Truth is complete enough to judge Predictions by (ADR 0025).
+JUDGED = {GroundTruthStatus.ANNOTATED, GroundTruthStatus.NEGATIVE}
 
 
-class ManualBoxes(Protocol):
-    def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
-        """The status and Manual Boxes of an image, by its path relative to the folder."""
+class GroundTruth(Protocol):
+    def lookup(self, name: str) -> tuple[GroundTruthStatus, list[Box]]:
+        """The status and Ground Truth of an image, by its path relative to the folder."""
         ...
 
     def in_test_reserve(self, name: str) -> bool:
@@ -80,7 +80,7 @@ class ManualBoxes(Protocol):
 
 
 class PoolBoxes:
-    """Manual Boxes from the Metadata file in the folder's root.
+    """Ground Truth from the Metadata file in the folder's root.
 
     `labels` are the Labels an image is judged by, e.g. the model's: an image checked
     for those is complete, and one with no Boxes of them is a Negative sample, as in a
@@ -91,16 +91,16 @@ class PoolBoxes:
         self.pool = pool
         self.labels = [label for label in pool.labels if labels is None or label in labels] or list(pool.labels)
 
-    def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
+    def lookup(self, name: str) -> tuple[GroundTruthStatus, list[Box]]:
         if self.pool.is_discarded(name):
-            return ManualStatus.DISCARDED, []
+            return GroundTruthStatus.DISCARDED, []
         boxes = self.pool.annotation(name)
         if boxes is None:
-            return ManualStatus.UNANNOTATED, []
+            return GroundTruthStatus.UNANNOTATED, []
         if not set(self.labels) <= set(self.pool.checked_labels(name) or []):
-            return ManualStatus.INCOMPLETE, boxes
+            return GroundTruthStatus.INCOMPLETE, boxes
         judged = any(box.label in self.labels for box in boxes)
-        return (ManualStatus.ANNOTATED if judged else ManualStatus.NEGATIVE), boxes
+        return (GroundTruthStatus.ANNOTATED if judged else GroundTruthStatus.NEGATIVE), boxes
 
     def in_test_reserve(self, name: str) -> bool:
         return self.pool.is_reserved(name)
@@ -116,7 +116,7 @@ def yolo_label_path(image: Path) -> Path | None:
 
 
 class YoloLabelBoxes:
-    """Manual Boxes from the YOLO label files of a Training set.
+    """Ground Truth from the YOLO label files of a Training set.
 
     Label numbers are named from the data.yaml next to the `images` folder, or
     else from `fallback_names` (the model's labels).
@@ -127,10 +127,10 @@ class YoloLabelBoxes:
         self.fallback = dict(enumerate(fallback_names))
         self._names: dict[Path, dict[int, str]] = {}
 
-    def lookup(self, name: str) -> tuple[ManualStatus, list[Box]]:
+    def lookup(self, name: str) -> tuple[GroundTruthStatus, list[Box]]:
         label_path = yolo_label_path(self.folder / name)
         if label_path is None or not label_path.is_file():
-            return ManualStatus.NO_LABEL_FILE, []
+            return GroundTruthStatus.NO_LABEL_FILE, []
         names = self._names_for(label_path)
         try:
             boxes = []
@@ -141,8 +141,8 @@ class YoloLabelBoxes:
                 label = names.get(int(number), number)
                 boxes.append(Box(label, float(cx), float(cy), float(w), float(h)))
         except (OSError, UnicodeDecodeError, ValueError):
-            return ManualStatus.UNREADABLE, []
-        return (ManualStatus.ANNOTATED if boxes else ManualStatus.NEGATIVE), boxes
+            return GroundTruthStatus.UNREADABLE, []
+        return (GroundTruthStatus.ANNOTATED if boxes else GroundTruthStatus.NEGATIVE), boxes
 
     def in_test_reserve(self, name: str) -> bool:
         return False
@@ -155,8 +155,8 @@ class YoloLabelBoxes:
         return self._names[root]
 
 
-def manual_boxes_for(folder: Path, images: list[str], model_labels: list[str]) -> ManualBoxes | None:
-    """Where the folder's Manual Boxes come from, or None if it has none.
+def ground_truth_for(folder: Path, images: list[str], model_labels: list[str]) -> GroundTruth | None:
+    """Where the folder's Ground Truth comes from, or None if it has none.
 
     A Metadata file in the folder's root wins; otherwise YOLO label files are
     used when at least one image has one.
@@ -178,10 +178,10 @@ MATCH_IOU = 0.5  # as mAP50
 
 @dataclass(frozen=True)
 class Disagreement:
-    """How an image's Predictions differ from its Manual Boxes."""
+    """How an image's Predictions differ from its Ground Truth."""
 
-    missed: int  # Manual Boxes no Prediction matches
-    extra: int  # Predictions matching no Manual Box
+    missed: int  # Ground Truth Boxes no Prediction matches
+    extra: int  # Predictions matching no Ground Truth Box
 
     @property
     def is_mistake(self) -> bool:
@@ -198,13 +198,13 @@ def iou(a: Box, b: Box) -> float:
     return overlap / (a.w * a.h + b.w * b.h - overlap)
 
 
-def compare(predictions: list[Prediction], manual: list[Box]) -> Disagreement:
-    """Match Predictions to Manual Boxes, the most confident Prediction first.
+def compare(predictions: list[Prediction], ground_truth: list[Box]) -> Disagreement:
+    """Match Predictions to Ground Truth Boxes, the most confident Prediction first.
 
-    A Prediction takes the unmatched Manual Box with its Label that it overlaps most,
+    A Prediction takes the unmatched Ground Truth Box with its Label that it overlaps most,
     if their IoU is at least MATCH_IOU. A wrong Label is so one missed and one extra.
     """
-    unmatched = list(manual)
+    unmatched = list(ground_truth)
     extra = 0
     for prediction in sorted(predictions, key=lambda p: p.confidence, reverse=True):
         p = prediction.box
@@ -273,7 +273,7 @@ class InspectionSession:
         images: list[str],
         predict: Callable[[Image.Image], list[Prediction]],
         threshold: float = DEFAULT_THRESHOLD,
-        manual: ManualBoxes | None = None,
+        ground_truth: GroundTruth | None = None,
         start: int = 0,
         only_mistakes: bool = False,
         labels: list[str] | None = None,
@@ -288,10 +288,10 @@ class InspectionSession:
         self.images = list(images)
         self._predict = predict
         self.threshold = threshold
-        self.manual = manual
+        self.ground_truth = ground_truth
         self.labels = None if labels is None else list(labels)  # the model's; only their Boxes are judged
-        self.show_manual = False
-        self.only_mistakes = only_mistakes and manual is not None
+        self.show_ground_truth = False
+        self.only_mistakes = only_mistakes and ground_truth is not None
         self.notice: str | None = None  # what the last scan has to say, until the image changes
         self._index = start
         self._marked: set[str] = set()
@@ -449,31 +449,31 @@ class InspectionSession:
     def lower_threshold(self) -> None:
         self.set_threshold(self.threshold - THRESHOLD_STEP)
 
-    # --- Manual Boxes
+    # --- Ground Truth
 
     @property
-    def has_manual(self) -> bool:
-        return self.manual is not None
+    def has_ground_truth(self) -> bool:
+        return self.ground_truth is not None
 
-    def toggle_manual(self) -> None:
-        if self.has_manual:
-            self.show_manual = not self.show_manual
-
-    @property
-    def manual_status(self) -> ManualStatus | None:
-        return None if self.manual is None else self.manual.lookup(self.image_name)[0]
+    def toggle_ground_truth(self) -> None:
+        if self.has_ground_truth:
+            self.show_ground_truth = not self.show_ground_truth
 
     @property
-    def manual_boxes(self) -> list[Box]:
-        """The current image's Manual Boxes, when they are switched on."""
-        if self.manual is None or not self.show_manual:
+    def ground_truth_status(self) -> GroundTruthStatus | None:
+        return None if self.ground_truth is None else self.ground_truth.lookup(self.image_name)[0]
+
+    @property
+    def ground_truth_boxes(self) -> list[Box]:
+        """The current image's Ground Truth, when it is switched on."""
+        if self.ground_truth is None or not self.show_ground_truth:
             return []
-        return self.manual.lookup(self.image_name)[1]
+        return self.ground_truth.lookup(self.image_name)[1]
 
     # --- Mistakes
 
     def toggle_only_mistakes(self) -> None:
-        if self.has_manual:
+        if self.has_ground_truth:
             self.only_mistakes = not self.only_mistakes
 
     def set_only_mistakes(self, on: bool) -> Scan | None:
@@ -486,14 +486,14 @@ class InspectionSession:
 
     @property
     def disagreement(self) -> Disagreement | None:
-        """How the current image's Predictions differ from its Manual Boxes at the threshold.
+        """How the current image's Predictions differ from its Ground Truth at the threshold.
 
-        None when the image is not judged: it has no complete Manual Boxes, or the model
+        None when the image is not judged: it has no complete Ground Truth, or the model
         could not run on it.
         """
-        if self.manual is None:
+        if self.ground_truth is None:
             return None
-        status, boxes = self.manual.lookup(self.image_name)
+        status, boxes = self.ground_truth.lookup(self.image_name)
         if status not in JUDGED:
             return None
         predictions = self.predictions
@@ -509,7 +509,7 @@ class InspectionSession:
 
     @property
     def in_test_reserve(self) -> bool:
-        return self.manual is not None and self.manual.in_test_reserve(self.image_name)
+        return self.ground_truth is not None and self.ground_truth.in_test_reserve(self.image_name)
 
     # --- Marked images
 

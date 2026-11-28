@@ -144,16 +144,16 @@ _Avoid_: Evaluation, review, validation
 The lowest confidence a Prediction needs to be shown. Changing it during an Inspection shows which Predictions a model would keep at that setting.
 _Avoid_: Score cut-off, min score
 
-**Manual Boxes**:
-The Boxes a person drew for an image, shown during an Inspection next to the Predictions. They come from the folder's Metadata file, or from the YOLO label files of a Training set.
-_Avoid_: Ground truth, labels (for Boxes)
+**Ground Truth**:
+The Boxes a person drew for an image, which a model's Predictions are judged against; one of them is a Ground Truth Box. Shown during an Inspection next to the Predictions, it comes from the folder's Metadata file, or from the YOLO label files of a Training set.
+_Avoid_: Manual Boxes, labels (for Boxes)
 
 **Tiled inspection**:
 An Inspection where the model also runs on overlapping tiles of each image, the size of its input and at full resolution, and the Predictions it finds there that it did not on the whole image are added. Toggled with T; see ADR 0029.
 _Avoid_: Rolling window, sliced inference, SAHI
 
 **Mistake**:
-An annotated image or Negative sample whose Predictions at the Confidence threshold disagree with its Manual Boxes: a Manual Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). Incomplete, Unannotated and Discarded images are never Mistakes. See ADR 0025.
+An annotated image or Negative sample whose Predictions at the Confidence threshold disagree with its Ground Truth: a Ground Truth Box no Prediction matches (missed), or a Prediction that matches no Ground Truth Box (extra). Incomplete, Unannotated and Discarded images are never Mistakes. See ADR 0025.
 _Avoid_: Error, failure, wrong image
 
 **Marked image**:

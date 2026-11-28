@@ -727,6 +727,40 @@
         "title": "FamilyConfig",
         "type": "object"
       },
+      "GroundTruthBox": {
+        "description": "A Ground Truth Box, YOLO-style: centre, width and height, normalised to the upright image (0-1).",
+        "properties": {
+          "cx": {
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "title": "Cy",
+            "type": "number"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "cx",
+          "cy",
+          "w",
+          "h"
+        ],
+        "title": "GroundTruthBox",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -967,9 +1001,9 @@
             "title": "Folder",
             "type": "string"
           },
-          "has_manual": {
-            "description": "the folder has Manual Boxes: they can be shown, and Mistakes found",
-            "title": "Has Manual",
+          "has_ground_truth": {
+            "description": "the folder has Ground Truth: it can be shown, and Mistakes found",
+            "title": "Has Ground Truth",
             "type": "boolean"
           },
           "id": {
@@ -1062,7 +1096,7 @@
           "folder",
           "labels",
           "messages",
-          "has_manual",
+          "has_ground_truth",
           "can_tile",
           "position",
           "total",
@@ -1132,19 +1166,15 @@
             "description": "why the image or its Predictions could not be shown",
             "title": "Error"
           },
-          "in_test_reserve": {
-            "title": "In Test Reserve",
-            "type": "boolean"
-          },
-          "manual_boxes": {
-            "description": "every Manual Box, whether the page shows them or not",
+          "ground_truth_boxes": {
+            "description": "every Ground Truth Box, whether the page shows them or not",
             "items": {
-              "$ref": "#/components/schemas/ManualBox"
+              "$ref": "#/components/schemas/GroundTruthBox"
             },
-            "title": "Manual Boxes",
+            "title": "Ground Truth Boxes",
             "type": "array"
           },
-          "manual_status": {
+          "ground_truth_status": {
             "anyOf": [
               {
                 "type": "string"
@@ -1153,8 +1183,12 @@
                 "type": "null"
               }
             ],
-            "description": "what is known of its Manual Boxes, e.g. 'annotated'; null without Manual Boxes",
-            "title": "Manual Status"
+            "description": "what is known of its Ground Truth, e.g. 'annotated'; null without Ground Truth",
+            "title": "Ground Truth Status"
+          },
+          "in_test_reserve": {
+            "title": "In Test Reserve",
+            "type": "boolean"
           },
           "mistakes": {
             "anyOf": [
@@ -1165,7 +1199,7 @@
                 "type": "null"
               }
             ],
-            "description": "null when the image is not judged: it has no complete Manual Boxes, or the model failed on it"
+            "description": "null when the image is not judged: it has no complete Ground Truth, or the model failed on it"
           },
           "notice": {
             "anyOf": [
@@ -1190,8 +1224,8 @@
         },
         "required": [
           "predictions",
-          "manual_boxes",
-          "manual_status",
+          "ground_truth_boxes",
+          "ground_truth_status",
           "mistakes",
           "in_test_reserve",
           "error",
@@ -1636,40 +1670,6 @@
         "title": "LogEvent",
         "type": "object"
       },
-      "ManualBox": {
-        "description": "A Manual Box, YOLO-style: centre, width and height, normalised to the upright image (0-1).",
-        "properties": {
-          "cx": {
-            "title": "Cx",
-            "type": "number"
-          },
-          "cy": {
-            "title": "Cy",
-            "type": "number"
-          },
-          "h": {
-            "title": "H",
-            "type": "number"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "w": {
-            "title": "W",
-            "type": "number"
-          }
-        },
-        "required": [
-          "label",
-          "cx",
-          "cy",
-          "w",
-          "h"
-        ],
-        "title": "ManualBox",
-        "type": "object"
-      },
       "MarkRequest": {
         "properties": {
           "marked": {
@@ -1700,15 +1700,15 @@
         "type": "string"
       },
       "MistakeCount": {
-        "description": "How the Predictions at the threshold differ from the Manual Boxes (ADR 0025).",
+        "description": "How the Predictions at the threshold differ from the Ground Truth (ADR 0025).",
         "properties": {
           "extra": {
-            "description": "Predictions that match no Manual Box",
+            "description": "Predictions that match no Ground Truth Box",
             "title": "Extra",
             "type": "integer"
           },
           "missed": {
-            "description": "Manual Boxes no Prediction matches",
+            "description": "Ground Truth Boxes no Prediction matches",
             "title": "Missed",
             "type": "integer"
           }

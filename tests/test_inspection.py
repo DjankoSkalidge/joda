@@ -10,12 +10,12 @@ from jdas.detector import Prediction
 from jdas.inspection import (
     Disagreement,
     InspectionSession,
-    ManualStatus,
+    GroundTruthStatus,
     PoolBoxes,
     YoloLabelBoxes,
     compare,
     find_images,
-    manual_boxes_for,
+    ground_truth_for,
     read_data_yaml_names,
     yolo_label_path,
 )
@@ -182,7 +182,7 @@ def test_marking_again_unmarks(tmp_path):
     assert session.marked == []
 
 
-# --- Manual Boxes from a Pool -----------------------------------------------------------
+# --- Ground Truth from a Pool -----------------------------------------------------------
 
 
 def pool_folder(tmp_path):
@@ -199,16 +199,16 @@ def pool_folder(tmp_path):
     return cat
 
 
-def test_a_metadata_file_gives_manual_boxes_and_the_status_of_each_image(tmp_path):
+def test_a_metadata_file_gives_ground_truth_and_the_status_of_each_image(tmp_path):
     cat = pool_folder(tmp_path)
-    manual = manual_boxes_for(tmp_path, find_images(tmp_path), ["cat", "dog"])
+    ground_truth = ground_truth_for(tmp_path, find_images(tmp_path), ["cat", "dog"])
 
-    assert isinstance(manual, PoolBoxes)
-    assert manual.lookup("boxed.jpg") == (ManualStatus.ANNOTATED, [cat])
-    assert manual.lookup("empty.jpg") == (ManualStatus.NEGATIVE, [])
-    assert manual.lookup("old.jpg") == (ManualStatus.INCOMPLETE, [cat])
-    assert manual.lookup("discarded.jpg") == (ManualStatus.DISCARDED, [])
-    assert manual.lookup("new.jpg") == (ManualStatus.UNANNOTATED, [])
+    assert isinstance(ground_truth, PoolBoxes)
+    assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.ANNOTATED, [cat])
+    assert ground_truth.lookup("empty.jpg") == (GroundTruthStatus.NEGATIVE, [])
+    assert ground_truth.lookup("old.jpg") == (GroundTruthStatus.INCOMPLETE, [cat])
+    assert ground_truth.lookup("discarded.jpg") == (GroundTruthStatus.DISCARDED, [])
+    assert ground_truth.lookup("new.jpg") == (GroundTruthStatus.UNANNOTATED, [])
 
 
 def test_inspecting_never_changes_the_metadata_file(tmp_path):
@@ -216,44 +216,44 @@ def test_inspecting_never_changes_the_metadata_file(tmp_path):
     before = (tmp_path / "jdas_metadata.json").read_bytes()
     session = InspectionSession(
         tmp_path, find_images(tmp_path), FakeModel(),
-        manual=manual_boxes_for(tmp_path, find_images(tmp_path), ["cat"]),
+        ground_truth=ground_truth_for(tmp_path, find_images(tmp_path), ["cat"]),
     )
-    session.toggle_manual()
+    session.toggle_ground_truth()
     for _ in session.images:
-        session.manual_boxes, session.predictions
+        session.ground_truth_boxes, session.predictions
         session.toggle_mark()
         session.next()
 
     assert (tmp_path / "jdas_metadata.json").read_bytes() == before
 
 
-def test_manual_boxes_are_shown_only_when_switched_on(tmp_path):
+def test_ground_truth_is_shown_only_when_switched_on(tmp_path):
     cat = pool_folder(tmp_path)
     session = InspectionSession(
-        tmp_path, ["boxed.jpg"], FakeModel(), manual=manual_boxes_for(tmp_path, ["boxed.jpg"], [])
+        tmp_path, ["boxed.jpg"], FakeModel(), ground_truth=ground_truth_for(tmp_path, ["boxed.jpg"], [])
     )
-    assert session.has_manual
-    assert session.manual_status == ManualStatus.ANNOTATED
-    assert session.manual_boxes == []
+    assert session.has_ground_truth
+    assert session.ground_truth_status == GroundTruthStatus.ANNOTATED
+    assert session.ground_truth_boxes == []
 
-    session.toggle_manual()
-    assert session.manual_boxes == [cat]
+    session.toggle_ground_truth()
+    assert session.ground_truth_boxes == [cat]
 
-    session.toggle_manual()
-    assert session.manual_boxes == []
+    session.toggle_ground_truth()
+    assert session.ground_truth_boxes == []
 
 
-def test_a_plain_folder_has_no_manual_boxes_to_show(tmp_path):
+def test_a_plain_folder_has_no_ground_truth_to_show(tmp_path):
     session = session_for(tmp_path, ["a.jpg"])
-    session.toggle_manual()
+    session.toggle_ground_truth()
 
-    assert manual_boxes_for(tmp_path, ["a.jpg"], ["cat"]) is None
-    assert not session.has_manual
-    assert not session.show_manual
-    assert session.manual_status is None
+    assert ground_truth_for(tmp_path, ["a.jpg"], ["cat"]) is None
+    assert not session.has_ground_truth
+    assert not session.show_ground_truth
+    assert session.ground_truth_status is None
 
 
-# --- Manual Boxes from a Training set ----------------------------------------------------
+# --- Ground Truth from a Training set ----------------------------------------------------
 
 
 def training_set(tmp_path, data_yaml='names:\n  0: "cat"\n  1: "dog"\n'):
@@ -275,28 +275,28 @@ def test_yolo_label_files_are_found_where_ultralytics_looks():
     assert yolo_label_path(Path("/photos/a.jpg")) is None
 
 
-def test_a_training_set_split_gives_manual_boxes_named_from_its_data_yaml(tmp_path):
+def test_a_training_set_split_gives_ground_truth_named_from_its_data_yaml(tmp_path):
     folder = training_set(tmp_path) / "images" / "test"
-    manual = manual_boxes_for(folder, find_images(folder), ["model-cat", "model-dog"])
+    ground_truth = ground_truth_for(folder, find_images(folder), ["model-cat", "model-dog"])
 
-    assert isinstance(manual, YoloLabelBoxes)
-    assert manual.lookup("boxed.jpg") == (ManualStatus.ANNOTATED, [Box("dog", 0.5, 0.4, 0.2, 0.1)])
-    assert manual.lookup("empty.jpg") == (ManualStatus.NEGATIVE, [])
-    assert manual.lookup("bare.jpg") == (ManualStatus.NO_LABEL_FILE, [])
+    assert isinstance(ground_truth, YoloLabelBoxes)
+    assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.ANNOTATED, [Box("dog", 0.5, 0.4, 0.2, 0.1)])
+    assert ground_truth.lookup("empty.jpg") == (GroundTruthStatus.NEGATIVE, [])
+    assert ground_truth.lookup("bare.jpg") == (GroundTruthStatus.NO_LABEL_FILE, [])
 
 
 def test_a_whole_training_set_can_be_inspected(tmp_path):
     root = training_set(tmp_path)
-    manual = manual_boxes_for(root, find_images(root), [])
+    ground_truth = ground_truth_for(root, find_images(root), [])
 
-    assert manual.lookup("images/test/boxed.jpg")[1] == [Box("dog", 0.5, 0.4, 0.2, 0.1)]
+    assert ground_truth.lookup("images/test/boxed.jpg")[1] == [Box("dog", 0.5, 0.4, 0.2, 0.1)]
 
 
 def test_without_a_data_yaml_the_models_label_names_are_used(tmp_path):
     folder = training_set(tmp_path, data_yaml=None) / "images" / "test"
-    manual = manual_boxes_for(folder, find_images(folder), ["cat", "dog"])
+    ground_truth = ground_truth_for(folder, find_images(folder), ["cat", "dog"])
 
-    assert manual.lookup("boxed.jpg")[1][0].label == "dog"
+    assert ground_truth.lookup("boxed.jpg")[1][0].label == "dog"
 
 
 def test_a_broken_label_file_is_reported_not_fatal(tmp_path):
@@ -304,9 +304,9 @@ def test_a_broken_label_file_is_reported_not_fatal(tmp_path):
     (root / "labels" / "test" / "boxed.txt").write_text("one two\n")
     folder = root / "images" / "test"
 
-    manual = manual_boxes_for(folder, find_images(folder), [])
+    ground_truth = ground_truth_for(folder, find_images(folder), [])
 
-    assert manual.lookup("boxed.jpg") == (ManualStatus.UNREADABLE, [])
+    assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.UNREADABLE, [])
 
 
 @pytest.mark.parametrize("text, names", [
@@ -354,13 +354,13 @@ def at(box, confidence=0.9, label=None):
     return Prediction(Box(label or box.label, box.cx, box.cy, box.w, box.h), confidence)
 
 
-def test_predictions_matching_every_manual_box_are_no_mistake():
+def test_predictions_matching_every_ground_truth_box_are_no_mistake():
     assert compare([at(CAT)], [CAT]) == Disagreement(missed=0, extra=0)
     assert not compare([at(CAT)], [CAT]).is_mistake
     assert not compare([], []).is_mistake
 
 
-def test_a_manual_box_without_a_prediction_is_missed_and_a_prediction_without_one_is_extra():
+def test_a_ground_truth_box_without_a_prediction_is_missed_and_a_prediction_without_one_is_extra():
     dog = Box("dog", 0.2, 0.2, 0.1, 0.1)
 
     assert compare([], [CAT]) == Disagreement(missed=1, extra=0)
@@ -381,12 +381,12 @@ def test_a_prediction_matches_from_an_iou_of_one_half():
     assert compare([at(sixty)], [CAT]) == Disagreement(missed=0, extra=0)
 
 
-def test_each_manual_box_matches_one_prediction_the_most_confident_first():
+def test_each_ground_truth_box_matches_one_prediction_the_most_confident_first():
     # Two Predictions on one cat: the second is a duplicate, so extra.
     assert compare([at(CAT, 0.6), at(CAT, 0.9)], [CAT]) == Disagreement(missed=0, extra=1)
 
 
-def test_a_prediction_takes_the_manual_box_it_overlaps_most():
+def test_a_prediction_takes_the_ground_truth_box_it_overlaps_most():
     a = Box("cat", 0.50, 0.5, 0.2, 0.2)
     b = Box("cat", 0.56, 0.5, 0.2, 0.2)
     # The first Prediction sits on b and overlaps a too (IoU 0.54); the second overlaps only a.
@@ -424,7 +424,7 @@ def mistakes_pool(tmp_path, predictions, annotations, discarded=(), reserved=())
 
 def mistakes_session(tmp_path, model, **kwargs):
     images = find_images(tmp_path)
-    return InspectionSession(tmp_path, images, model, manual=manual_boxes_for(tmp_path, images, []), **kwargs)
+    return InspectionSession(tmp_path, images, model, ground_truth=ground_truth_for(tmp_path, images, []), **kwargs)
 
 
 def test_the_current_image_says_how_its_predictions_disagree_at_the_threshold(tmp_path):
@@ -466,7 +466,7 @@ def test_an_image_the_model_failed_on_is_not_judged(tmp_path):
     assert mistakes_session(tmp_path, failing).disagreement is None
 
 
-def test_without_manual_boxes_there_is_no_mistakes_filter(tmp_path):
+def test_without_ground_truth_there_is_no_mistakes_filter(tmp_path):
     session = session_for(tmp_path, ["a.jpg"])
 
     assert session.disagreement is None
@@ -592,7 +592,7 @@ def test_a_training_set_has_no_test_reserve_to_show(tmp_path):
     folder = root / "images" / "test"
     images = find_images(folder)
     session = InspectionSession(
-        folder, images, FakeModel(), manual=manual_boxes_for(folder, images, []), start=images.index("boxed.jpg")
+        folder, images, FakeModel(), ground_truth=ground_truth_for(folder, images, []), start=images.index("boxed.jpg")
     )
 
     assert not session.in_test_reserve
@@ -689,7 +689,7 @@ def test_an_image_the_whole_model_failed_on_runs_no_tiles(tmp_path):
 
 
 def test_mistakes_are_judged_with_the_tiles_when_they_are_on(tmp_path):
-    # 41 has a Manual cat the whole image misses and a tile finds.
+    # 41 has a Ground Truth cat the whole image misses and a tile finds.
     cat = Prediction(CAT, 0.9)
     model = mistakes_pool(tmp_path, {}, {41: [CAT]})
     session = mistakes_session(tmp_path, model, predict_tiles=lambda image: [cat])

@@ -881,7 +881,7 @@ button.ghost:hover { color: var(--fg); }
 }
 .inspection-image img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
 .inspection-box { position: absolute; border: 2px solid; box-sizing: border-box; pointer-events: none; }
-.inspection-box.is-manual { border-style: dashed; }
+.inspection-box.is-ground-truth { border-style: dashed; }
 .inspection-tag {
   position: absolute;
   left: -2px;
@@ -892,7 +892,7 @@ button.ghost:hover { color: var(--fg); }
   line-height: 1.35;
   white-space: nowrap;
 }
-.inspection-box.is-manual .inspection-tag { font-weight: 500; font-style: italic; }
+.inspection-box.is-ground-truth .inspection-tag { font-weight: 500; font-style: italic; }
 .inspection-tag.is-above { bottom: 100%; }
 .inspection-tag.is-below { top: 100%; }
 .inspection-tag.is-inside-top { top: 0; left: 0; }

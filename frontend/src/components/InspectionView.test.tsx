@@ -10,14 +10,14 @@ const LIMITS = { lowest: 0.05, highest: 0.95 };
 
 const view: View = {
   predictions: [{ label: "cat", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2, confidence: 0.8, from_tiles: false }],
-  manual_boxes: [{ label: "dog", cx: 0.3, cy: 0.3, w: 0.1, h: 0.1 }],
-  manual_status: "annotated", mistakes: null, in_test_reserve: true, error: null, notice: null,
+  ground_truth_boxes: [{ label: "dog", cx: 0.3, cy: 0.3, w: 0.1, h: 0.1 }],
+  ground_truth_status: "annotated", mistakes: null, in_test_reserve: true, error: null, notice: null,
 };
 
 function state(changes: Partial<InspectionState> = {}): InspectionState {
   return {
     id: "1", run: "001-yolo26m", folder: "/p/pool", labels: [{ name: "cat", color: "#e6194b" }, { name: "dog", color: "#3cb44b" }],
-    messages: ["Model best.onnx on the CPU, Labels: cat, dog"], has_manual: true, can_tile: true,
+    messages: ["Model best.onnx on the CPU, Labels: cat, dog"], has_ground_truth: true, can_tile: true,
     position: 1, total: 3, image: "a.jpg", threshold: 0.25, tiled: false, only_mistakes: false, is_marked: false,
     marked: 0, busy: null, view, problem: null, ...changes,
   };
@@ -45,7 +45,7 @@ describe("an Inspection in the page", () => {
     expect(screen.getByText("cat 0.80")).toBeInTheDocument();
   });
 
-  test("shows the status line, the Predictions and the badge; Manual Boxes only once B is pressed", async () => {
+  test("shows the status line, the Predictions and the badge; Ground Truth only once B is pressed", async () => {
     const user = userEvent.setup();
     show(state());
 

@@ -19,10 +19,10 @@ from jdas.inspection import (
     MIN_THRESHOLD,
     STATUSES,
     InspectionSession,
-    ManualBoxes,
+    GroundTruth,
     PoolBoxes,
     find_images,
-    manual_boxes_for,
+    ground_truth_for,
 )
 from jdas.pool import METADATA_FILENAME, Pool
 from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP, predict_tiles
@@ -78,7 +78,7 @@ def open_inspection(options: InspectOptions, load_model: LoadModel, say: Say) ->
     if (o.test_reserve or o.status) and not (o.folder / METADATA_FILENAME).exists():
         flag = "--test-reserve" if o.test_reserve else "--status"
         raise JdasError(f"{flag} needs a Pool, a folder with a {METADATA_FILENAME}; {o.folder} has none")
-    if o.mistakes and manual_boxes_for(o.folder, images, []) is None:  # refused before the model loads
+    if o.mistakes and ground_truth_for(o.folder, images, []) is None:  # refused before the model loads
         _count_judged(o.folder, images, None, say)
 
     model = load_model(o.model, MIN_THRESHOLD)
@@ -87,23 +87,23 @@ def open_inspection(options: InspectOptions, load_model: LoadModel, say: Say) ->
         images = _images_in_test_reserve(o.folder, images, model.labels, say)
     if o.status:
         images = _images_with_status(o.folder, images, o.status, model.labels, say)
-    manual = manual_boxes_for(o.folder, images, model.labels)
+    ground_truth = ground_truth_for(o.folder, images, model.labels)
     if o.mistakes:
-        _count_judged(o.folder, images, manual, say)
+        _count_judged(o.folder, images, ground_truth, say)
     start = _start_index(o, images)
     labels = list(model.labels)
-    if isinstance(manual, PoolBoxes):
-        labels += [label for label in manual.pool.labels if label not in labels]
-        say(f"Manual Boxes from {METADATA_FILENAME}")
-    elif manual is not None:
-        say("Manual Boxes from YOLO label files")
+    if isinstance(ground_truth, PoolBoxes):
+        labels += [label for label in ground_truth.pool.labels if label not in labels]
+        say(f"Ground Truth from {METADATA_FILENAME}")
+    elif ground_truth is not None:
+        say("Ground Truth from YOLO label files")
 
     threshold = o.min_confidence
     if threshold is None:
         threshold = starting_threshold(o.model, say)
     tile, overlap = model.input_size, o.tile_overlap
     session = InspectionSession(
-        o.folder, images, model.predict, threshold, manual, start, o.mistakes, labels=list(model.labels),
+        o.folder, images, model.predict, threshold, ground_truth, start, o.mistakes, labels=list(model.labels),
         predict_tiles=lambda image: predict_tiles(model.predict, image, tile, overlap), tiled=o.tiled,
     )
     say(f"Tiles of {tile[0]}x{tile[1]} with overlap {overlap}: {'on' if o.tiled else 'off'}, T toggles")
@@ -132,13 +132,13 @@ def _start_index(options: InspectOptions, images: list[str]) -> int:
     raise JdasError(f"--start-from {options.start_from} is not an image in {options.folder}")
 
 
-def _count_judged(folder: Path, images: list[str], manual: ManualBoxes | None, say: Say) -> None:
+def _count_judged(folder: Path, images: list[str], ground_truth: GroundTruth | None, say: Say) -> None:
     """Say how many of the images can be judged for Mistakes; refuse when none can (ADR 0025)."""
-    if manual is None:
+    if ground_truth is None:
         raise JdasError(
-            f"--mistakes needs Manual Boxes: a Pool, or a Training set with YOLO label files; {folder} has neither"
+            f"--mistakes needs Ground Truth: a Pool, or a Training set with YOLO label files; {folder} has neither"
         )
-    judged = sum(1 for name in images if manual.lookup(name)[0] in JUDGED)
+    judged = sum(1 for name in images if ground_truth.lookup(name)[0] in JUDGED)
     if not judged:
         raise JdasError(f"no annotated or negative images in {folder} to judge for Mistakes")
     say(f"{judged} of {len(images)} images can be judged for Mistakes (annotated or negative)")

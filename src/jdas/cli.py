@@ -354,7 +354,7 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         help="browse a folder's images with a model's Predictions drawn on them",
         description="Show every image in FOLDER (subfolders included) with the Predictions of "
         "MODEL, an ONNX export by Ultralytics (YOLO, RT-DETR) or rfdetr (RF-DETR). When FOLDER has a "
-        "jdas_metadata.json, or is (part of) a Training set with YOLO label files, the Manual Boxes can be "
+        "jdas_metadata.json, or is (part of) a Training set with YOLO label files, the Ground Truth can be "
         "shown alongside. "
         "Nothing in FOLDER is changed. When the window closes, the Marked images are printed on "
         "stdout, one per line (e.g. for annotate --redo), and where it stopped, with the command to "
@@ -378,7 +378,7 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--test-reserve", action="store_true",
         help="show only the Pool's Test reserve: the images a run of MODEL's Labels is tested on, with their "
-        "Manual Boxes as they are now; FOLDER must be a Pool (default: every image)",
+        "Ground Truth as it is now; FOLDER must be a Pool (default: every image)",
     )
     parser.add_argument(
         "--start-from", metavar="IMAGE",
@@ -388,8 +388,8 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--mistakes", action="store_true",
         help="show only the Mistakes: annotated and negative images where the Predictions at the "
-        "Confidence threshold miss a Manual Box or add one; toggle it in the window with W. "
-        "FOLDER needs Manual Boxes (default: every image)",
+        "Confidence threshold miss a Ground Truth Box or add one; toggle it in the window with W. "
+        "FOLDER needs Ground Truth (default: every image)",
     )
     parser.add_argument(
         "--tiled", action="store_true",

@@ -20,7 +20,7 @@ from jdas.viewport import Viewport
 # X11 repeats a held key as press/release pairs; a release only counts if no
 # press follows within this many milliseconds.
 _KEY_REPEAT_MS = 80
-_MANUAL_DASH = (6, 4)
+_GROUND_TRUTH_DASH = (6, 4)
 _RESERVE_BADGE = "#d08000"
 
 
@@ -57,7 +57,7 @@ class InspectionWindow:
         ).pack(side="left")
         tk.Button(actions, text="Close (Esc)", command=root.destroy).pack(side="right")
         self.mistakes_button = None
-        if session.has_manual:
+        if session.has_ground_truth:
             self.mistakes_button = tk.Button(actions, command=self._do(self.toggle_mistakes))
             self.mistakes_button.pack(side="right", padx=4)
         self.tiles_button = None
@@ -66,14 +66,14 @@ class InspectionWindow:
             self.tiles_button.pack(side="right", padx=4)
         self.mark_button = tk.Button(actions, command=self._do(session.toggle_mark))
         self.mark_button.pack(side="right", padx=4)
-        self.manual_button = None
-        if session.has_manual:
-            self.manual_button = tk.Button(actions, command=self._do(session.toggle_manual))
-            self.manual_button.pack(side="right", padx=4)
+        self.ground_truth_button = None
+        if session.has_ground_truth:
+            self.ground_truth_button = tk.Button(actions, command=self._do(session.toggle_ground_truth))
+            self.ground_truth_button.pack(side="right", padx=4)
 
         hint = "Hold Space to hide Predictions"
-        if session.has_manual:
-            hint += "    ·    Manual Boxes are dashed, with the Label in italics below"
+        if session.has_ground_truth:
+            hint += "    ·    Ground Truth is dashed, with the Label in italics below"
             hint += "    ·    W shows only the Mistakes"
         if session.can_tile:
             hint += "    ·    T adds Predictions from tiles at full resolution, tagged ▪"
@@ -88,7 +88,7 @@ class InspectionWindow:
             ("<KP_Add>", session.raise_threshold),
             ("<minus>", session.lower_threshold),
             ("<KP_Subtract>", session.lower_threshold),
-            ("<KeyPress-b>", session.toggle_manual),
+            ("<KeyPress-b>", session.toggle_ground_truth),
             ("<KeyPress-m>", session.toggle_mark),
             ("<KeyPress-w>", self.toggle_mistakes),
             ("<KeyPress-t>", session.toggle_tiled),
@@ -193,8 +193,8 @@ class InspectionWindow:
                  f"{len(predictions)} Prediction{'' if len(predictions) == 1 else 's'}"]
         if s.tiled:
             parts.append(f"tiles on: {len(from_tiles)} from tiles")
-        if s.manual_status is not None:
-            parts.append(f"[{s.manual_status.value}]")
+        if s.ground_truth_status is not None:
+            parts.append(f"[{s.ground_truth_status.value}]")
         if s.only_mistakes:
             parts.append(self._mistake_text())
         if s.is_marked:
@@ -207,9 +207,9 @@ class InspectionWindow:
         if self.threshold.get() != s.threshold:  # moved by a key: move the slider along
             self.threshold.set(s.threshold)
         self.mark_button.config(text="Unmark (M)" if s.is_marked else "Mark (M)")
-        if self.manual_button is not None:
-            verb = "Hide" if s.show_manual else "Show"
-            self.manual_button.config(text=f"{verb} manual bounding boxes (B)")
+        if self.ground_truth_button is not None:
+            verb = "Hide" if s.show_ground_truth else "Show"
+            self.ground_truth_button.config(text=f"{verb} Ground Truth (B)")
         if self.mistakes_button is not None:
             self.mistakes_button.config(text=f"Only Mistakes: {'on' if s.only_mistakes else 'off'} (W)")
         if self.tiles_button is not None:
@@ -229,8 +229,8 @@ class InspectionWindow:
             self._shown_key = key
         self.canvas.create_image(left, top, image=self.photo, anchor="nw")
 
-        for box in s.manual_boxes:
-            self._draw(view, box, box.label, dash=_MANUAL_DASH, tag_below=True)
+        for box in s.ground_truth_boxes:
+            self._draw(view, box, box.label, dash=_GROUND_TRUTH_DASH, tag_below=True)
         if not self.hide_predictions:
             for prediction in reversed(predictions):  # best drawn last, on top
                 box = prediction.box

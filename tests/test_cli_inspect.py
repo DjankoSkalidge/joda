@@ -7,7 +7,7 @@ from conftest import make_image
 from jdas.box import Box
 from jdas.cli import main
 from jdas.detector import ModelUnavailable, Prediction
-from jdas.inspection import ManualStatus
+from jdas.inspection import GroundTruthStatus
 from jdas.pool import Pool, TestReserve
 
 
@@ -98,7 +98,7 @@ def test_inspect_opens_the_window_on_every_image_with_the_model(tmp_path):
     assert loaded == [(Path("best.onnx"), 0.05)]  # Predictions down to the lowest threshold are kept
     assert ui.session.images == ["a.jpg", "sub/b.jpg"]
     assert ui.session.threshold == 0.4
-    assert not ui.session.has_manual
+    assert not ui.session.has_ground_truth
     assert ui.labels == ["cat", "dog"]
 
 
@@ -123,14 +123,14 @@ def test_nothing_marked_prints_nothing_on_stdout(tmp_path, capsys):
     assert "No images marked" in err
 
 
-def test_a_pool_offers_its_manual_boxes(tmp_path, capsys):
+def test_a_pool_offers_its_ground_truth(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
     Pool.create(tmp_path, ["dog", "bird"], {"a.jpg": [Box("dog", 0.5, 0.5, 0.1, 0.1)]})
 
     _, ui, _ = run(["inspect", "best.onnx", str(tmp_path)])
 
-    assert ui.session.has_manual
-    assert ui.session.manual_status == ManualStatus.ANNOTATED
+    assert ui.session.has_ground_truth
+    assert ui.session.ground_truth_status == GroundTruthStatus.ANNOTATED
     assert ui.labels == ["cat", "dog", "bird"]  # model's Labels first, then the Pool's others
     assert "jdas_metadata.json" in capsys.readouterr().err
 
@@ -144,8 +144,8 @@ def test_a_training_set_split_offers_its_yolo_labels(tmp_path, capsys):
     _, ui, _ = run(["inspect", "best.onnx", str(split)])
 
     ui.session.previous()
-    ui.session.toggle_manual()
-    assert ui.session.manual_boxes == [Box("dog", 0.5, 0.5, 0.1, 0.1)]  # named by the model
+    ui.session.toggle_ground_truth()
+    assert ui.session.ground_truth_boxes == [Box("dog", 0.5, 0.5, 0.1, 0.1)]  # named by the model
     assert "YOLO label files" in capsys.readouterr().err
 
 
@@ -346,7 +346,7 @@ def test_without_mistakes_the_window_shows_every_image(tmp_path):
     assert not ui.session.only_mistakes
 
 
-def test_mistakes_is_refused_on_a_folder_without_manual_boxes(tmp_path, capsys):
+def test_mistakes_is_refused_on_a_folder_without_ground_truth(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
 
     code, ui, loaded = run(["inspect", "best.onnx", str(tmp_path), "--mistakes"])
@@ -354,7 +354,7 @@ def test_mistakes_is_refused_on_a_folder_without_manual_boxes(tmp_path, capsys):
     assert code == 1
     assert ui.session is None
     assert loaded == []
-    assert "--mistakes needs Manual Boxes" in capsys.readouterr().err
+    assert "--mistakes needs Ground Truth" in capsys.readouterr().err
 
 
 def test_mistakes_with_statuses_that_are_never_judged_is_refused(tmp_path, capsys):
@@ -454,9 +454,9 @@ def test_test_reserve_shows_the_boxes_as_they_are_now(tmp_path):
 
     _, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--test-reserve"])
 
-    ui.session.toggle_manual()
+    ui.session.toggle_ground_truth()
     ui.session._index = 0
-    assert ui.session.manual_boxes == [Box("dog", 0.3, 0.3, 0.1, 0.1)]
+    assert ui.session.ground_truth_boxes == [Box("dog", 0.3, 0.3, 0.1, 0.1)]
 
 
 def test_test_reserve_needs_a_pool(tmp_path, capsys):
@@ -477,7 +477,7 @@ def test_a_box_of_a_label_the_model_does_not_know_is_no_mistake(tmp_path):
     _, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--test-reserve", "--mistakes"])
 
     ui.session._index = ui.session.images.index("t2.jpg")
-    assert ui.session.manual_status is ManualStatus.ANNOTATED
+    assert ui.session.ground_truth_status is GroundTruthStatus.ANNOTATED
     assert ui.session.disagreement.missed == 0  # the bird is not counted against the model
 
 

@@ -7,13 +7,13 @@ const view: InspectionView = {
     { label: "cat", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2, confidence: 0.8, from_tiles: false },
     { label: "cat", cx: 0.2, cy: 0.2, w: 0.1, h: 0.1, confidence: 0.4, from_tiles: true },
   ],
-  manual_boxes: [], manual_status: "annotated", mistakes: { missed: 1, extra: 0 },
+  ground_truth_boxes: [], ground_truth_status: "annotated", mistakes: { missed: 1, extra: 0 },
   in_test_reserve: false, error: null, notice: null,
 };
 
 function state(changes: Partial<InspectionState> = {}): InspectionState {
   return {
-    id: "1", run: "001-yolo26m", folder: "/p/pool", labels: [], messages: [], has_manual: true, can_tile: true,
+    id: "1", run: "001-yolo26m", folder: "/p/pool", labels: [], messages: [], has_ground_truth: true, can_tile: true,
     position: 3, total: 40, image: "c.jpg", threshold: 0.25, tiled: false, only_mistakes: false, is_marked: false,
     marked: 0, busy: null, view, problem: null, ...changes,
   };
@@ -58,7 +58,7 @@ test("a box is placed in percentages of the image", () => {
     { left: "40.000%", top: "30.000%", width: "20.000%", height: "40.000%" });
 });
 
-test("a Prediction's tag goes above it and a Manual Box's below, inside when there is no room", () => {
+test("a Prediction's tag goes above it and a Ground Truth Box's below, inside when there is no room", () => {
   const middle = { label: "cat", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2 };
   const atTheTop = { ...middle, cy: 0.1 };
   const atTheBottom = { ...middle, cy: 0.9 };

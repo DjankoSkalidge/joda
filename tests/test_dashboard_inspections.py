@@ -107,13 +107,13 @@ def test_an_inspection_opens_in_the_server_without_a_display(project):
     assert (state["position"], state["total"], state["image"]) == (1, 3, "a.jpg")
     assert state["run"] == "001-yolo26m"
     assert state["labels"] == [{"name": "cat", "color": label_color(0)}, {"name": "dog", "color": label_color(1)}]
-    assert state["has_manual"] and state["can_tile"]
+    assert state["has_ground_truth"] and state["can_tile"]
     assert "Model best.onnx on the CPU, Labels: cat, dog" in state["messages"]
     view = state["view"]
     assert view["predictions"] == [{"label": "cat", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2,
                                     "confidence": 0.8, "from_tiles": False}]
-    assert view["manual_boxes"] == [{"label": "cat", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}]
-    assert view["manual_status"] == "annotated"
+    assert view["ground_truth_boxes"] == [{"label": "cat", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}]
+    assert view["ground_truth_status"] == "annotated"
     assert view["mistakes"] == {"missed": 0, "extra": 0}
 
 

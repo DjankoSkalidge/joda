@@ -16,7 +16,7 @@ Inspecting never changes the folder, so an Inspection takes no lock on the Pool 
 
 ## Opened the same way as the window
 
-`jdas/inspect_setup.py` holds what `jdas inspect` did before its window opened: the refusals in their order, loading the model, `--status` and `--test-reserve`, Manual Boxes, the start threshold (ADR 0022) and tiles (ADR 0029). The CLI and the Dashboard both call `open_inspection`. A refusal there is a `409` with the same text inspect prints; an option out of range is a `400`. The Dashboard turns its `InspectRequest` into these options with `inspect_options`, from which the window's `inspect_args` are also built.
+`jdas/inspect_setup.py` holds what `jdas inspect` did before its window opened: the refusals in their order, loading the model, `--status` and `--test-reserve`, Ground Truth, the start threshold (ADR 0022) and tiles (ADR 0029). The CLI and the Dashboard both call `open_inspection`. A refusal there is a `409` with the same text inspect prints; an option out of range is a `400`. The Dashboard turns its `InspectRequest` into these options with `inspect_options`, from which the window's `inspect_args` are also built.
 
 The session decides when a move becomes a scan for Mistakes (`browse`, `set_only_mistakes`, ADR 0025), so the window and the page cannot drift apart.
 
@@ -30,7 +30,7 @@ Running the model on a new image takes a fraction of a second, on its tiles seco
 
 ## What the page does itself
 
-Anything that is kept, or that needs the model, is the server's: the position, the threshold, Marked images, Only Mistakes, tiles. Anything only looked at is the page's: holding Space to hide Predictions, and showing Manual Boxes (B). The state always carries the Manual Boxes. The threshold is not applied in the page: the merge of tile Predictions and the Mistake counts depend on it, and on the same machine the round trip takes milliseconds since Predictions are cached per image.
+Anything that is kept, or that needs the model, is the server's: the position, the threshold, Marked images, Only Mistakes, tiles. Anything only looked at is the page's: holding Space to hide Predictions, and showing Ground Truth (B). The state always carries the Ground Truth. The threshold is not applied in the page: the merge of tile Predictions and the Mistake counts depend on it, and on the same machine the round trip takes milliseconds since Predictions are cached per image.
 
 Mark, Only Mistakes and tiles take an explicit on or off, so a double click never toggles twice. A mark also names the position the page shows and is refused once the Inspection has moved on. Images are asked for by position, never by name or path, as JPEGs at most 2560 pixels on their longest side (`jdas/web_images.py`, shared with annotate --remote).
 

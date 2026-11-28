@@ -16,7 +16,7 @@ function pause(ms: number): Promise<void> {
 
 /**
  * An Inspection held by jdas serve, shown over the whole Dashboard (ADR 0041): the image with its
- * Predictions and Manual Boxes, and the inspect window's keys. Anything that is kept, or needs the
+ * Predictions and Ground Truth, and the inspect window's keys. Anything that is kept, or needs the
  * model, is the server's; Space and B only change what this page draws.
  */
 export function InspectionView(props: {
@@ -28,7 +28,7 @@ export function InspectionView(props: {
   const [state, setState] = useState(props.initial);
   const [shown, setShown] = useState<Shown | null>(null);
   const [threshold, setThreshold] = useState(props.initial.threshold);
-  const [showManual, setShowManual] = useState(false);
+  const [showGroundTruth, setShowGroundTruth] = useState(false);
   const [hidePredictions, setHidePredictions] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -167,9 +167,9 @@ export function InspectionView(props: {
       "+": () => sendThreshold(threshold + THRESHOLD_STEP),
       "=": () => sendThreshold(threshold + THRESHOLD_STEP),
       "-": () => sendThreshold(threshold - THRESHOLD_STEP),
-      b: () => state.has_manual && setShowManual((on) => !on),
+      b: () => state.has_ground_truth && setShowGroundTruth((on) => !on),
       m: () => void mark(),
-      w: () => state.has_manual && void mistakes(),
+      w: () => state.has_ground_truth && void mistakes(),
       t: () => state.can_tile && void tiles(),
       Escape: () => (state.busy?.kind === "scan" ? stopScan() : void close()),
     };
@@ -222,7 +222,7 @@ export function InspectionView(props: {
         id={id}
         state={state}
         view={view}
-        showManual={showManual}
+        showGroundTruth={showGroundTruth}
         hidePredictions={hidePredictions}
       />
 
@@ -253,15 +253,15 @@ export function InspectionView(props: {
           <span className="inspection-threshold-value" aria-hidden="true">{threshold.toFixed(2)}</span>
         </label>
         <div className="button-row">
-          {state.has_manual && (
-            <button type="button" aria-pressed={showManual} onClick={() => setShowManual((on) => !on)}>
-              {showManual ? "Hide" : "Show"} manual bounding boxes (B)
+          {state.has_ground_truth && (
+            <button type="button" aria-pressed={showGroundTruth} onClick={() => setShowGroundTruth((on) => !on)}>
+              {showGroundTruth ? "Hide" : "Show"} Ground Truth (B)
             </button>
           )}
           <button type="button" aria-pressed={state.is_marked} onClick={() => void mark()} disabled={busy}>
             {state.is_marked ? "Unmark (M)" : "Mark (M)"}
           </button>
-          {state.has_manual && (
+          {state.has_ground_truth && (
             <button type="button" aria-pressed={state.only_mistakes} onClick={() => void mistakes()} disabled={busy}>
               Only Mistakes: {state.only_mistakes ? "on" : "off"} (W)
             </button>
@@ -275,7 +275,7 @@ export function InspectionView(props: {
         </div>
         <p className="hint">
           Hold Space to hide Predictions
-          {state.has_manual && " · Manual Boxes are dashed, with the Label in italics below · W shows only the Mistakes"}
+          {state.has_ground_truth && " · Ground Truth is dashed, with the Label in italics below · W shows only the Mistakes"}
           {state.can_tile && " · T adds Predictions from tiles at full resolution, tagged ▪"}
           {state.marked > 0 && ` · ${state.marked} marked`}
         </p>
@@ -288,7 +288,7 @@ export function InspectionView(props: {
  * The image as large as fits, with the boxes on it in percentages of the image. CSS does the fitting
  * (container query units, styles.css); the page only needs the image's shape, once it has loaded.
  */
-function Stage(props: { id: string; state: InspectionState; view: View | null; showManual: boolean; hidePredictions: boolean }) {
+function Stage(props: { id: string; state: InspectionState; view: View | null; showGroundTruth: boolean; hidePredictions: boolean }) {
   const { state, view } = props;
   const [loaded, setLoaded] = useState<{ src: string; ratio: number } | null>(null);
   const colors = new Map(state.labels.map((label) => [label.name, label.color]));
@@ -307,8 +307,8 @@ function Stage(props: { id: string; state: InspectionState; view: View | null; s
             if (w > 0 && h > 0) setLoaded({ src, ratio: w / h });
           }}
         />
-        {ratio && view && props.showManual && view.manual_boxes.map((box, i) => (
-          <BoxMark key={`m${i}`} box={box} color={colors.get(box.label) ?? "#fff"} text={box.label} manual />
+        {ratio && view && props.showGroundTruth && view.ground_truth_boxes.map((box, i) => (
+          <BoxMark key={`m${i}`} box={box} color={colors.get(box.label) ?? "#fff"} text={box.label} groundTruth />
         ))}
         {ratio && view && !props.hidePredictions && [...view.predictions].reverse().map((p, i) => ( // the best drawn last, on top
           <BoxMark key={`p${i}`} box={p} color={colors.get(p.label) ?? "#fff"} text={`${p.label} ${p.confidence.toFixed(2)}${p.from_tiles ? " ▪" : ""}`} />
@@ -319,11 +319,11 @@ function Stage(props: { id: string; state: InspectionState; view: View | null; s
   );
 }
 
-function BoxMark(props: { box: View["manual_boxes"][number]; color: string; text: string; manual?: boolean }) {
-  const { box, color, manual = false } = props;
+function BoxMark(props: { box: View["ground_truth_boxes"][number]; color: string; text: string; groundTruth?: boolean }) {
+  const { box, color, groundTruth = false } = props;
   return (
-    <div className={`inspection-box${manual ? " is-manual" : ""}`} style={{ ...boxRect(box), borderColor: color }}>
-      <span className={`inspection-tag is-${tagPlace(box, manual)}`} style={{ background: color }}>{props.text}</span>
+    <div className={`inspection-box${groundTruth ? " is-ground-truth" : ""}`} style={{ ...boxRect(box), borderColor: color }}>
+      <span className={`inspection-tag is-${tagPlace(box, groundTruth)}`} style={{ background: color }}>{props.text}</span>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // What an Inspection in the page shows, apart from React (ADR 0041): the status line, the busy
 // text, and where a box and its tag sit on the image. Boxes are normalised to the upright image.
-import type { InspectionState, InspectionView, ManualBox } from "./api/client";
+import type { InspectionState, InspectionView, GroundTruthBox } from "./api/client";
 
 /** The Confidence threshold's step for + and −, as in the inspect window. */
 export const THRESHOLD_STEP = 0.05;
@@ -25,7 +25,7 @@ export function statusParts(state: InspectionState, view: InspectionView | null)
     const count = view.predictions.length;
     parts.push(`${count} Prediction${count === 1 ? "" : "s"}`);
     if (state.tiled) parts.push(`tiles on: ${view.predictions.filter((p) => p.from_tiles).length} from tiles`);
-    if (view.manual_status) parts.push(`[${view.manual_status}]`);
+    if (view.ground_truth_status) parts.push(`[${view.ground_truth_status}]`);
     if (state.only_mistakes) parts.push(mistakeText(view, state.threshold));
   }
   if (state.is_marked) parts.push("MARKED");
@@ -41,18 +41,18 @@ export function busyText(state: InspectionState): string | null {
 }
 
 /** A box as percentages of the image, for an absolutely placed element. */
-export function boxRect(box: ManualBox): { left: string; top: string; width: string; height: string } {
+export function boxRect(box: GroundTruthBox): { left: string; top: string; width: string; height: string } {
   const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
   return { left: pct(box.cx - box.w / 2), top: pct(box.cy - box.h / 2), width: pct(box.w), height: pct(box.h) };
 }
 
 /**
- * Where a box's tag goes: a Prediction's above it, a Manual Box's below it (as in the window),
+ * Where a box's tag goes: a Prediction's above it, a Ground Truth Box's below it (as in the window),
  * each inside the box when there is no room outside the image.
  */
-export function tagPlace(box: ManualBox, manual: boolean): "above" | "below" | "inside-top" | "inside-bottom" {
+export function tagPlace(box: GroundTruthBox, groundTruth: boolean): "above" | "below" | "inside-top" | "inside-bottom" {
   const room = 0.04; // about a tag's height on a fitted image
-  if (manual) return box.cy + box.h / 2 + room <= 1 ? "below" : "inside-bottom";
+  if (groundTruth) return box.cy + box.h / 2 + room <= 1 ? "below" : "inside-bottom";
   return box.cy - box.h / 2 - room >= 0 ? "above" : "inside-top";
 }
 

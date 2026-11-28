@@ -466,7 +466,7 @@ with `jdas_metadata.json`) and is refused on any other folder. Put it after `MOD
 or argparse takes them for statuses.
 
 `--test-reserve` shows only the Pool's Test reserve: the images a run on the model's Labels is
-tested on, with their Manual Boxes as they are in `jdas_metadata.json` now, the same images and
+tested on, with their Ground Truth as it is in `jdas_metadata.json` now, the same images and
 Boxes `jdas test` scores. A run's own `training_set/images/test` is the copy it was trained and
 first tested with, and keeps the Boxes from then; after fixing Boxes, inspect with
 `--test-reserve` to see the model against the fixed ones (ADR 0027). It needs a Pool.
@@ -475,9 +475,9 @@ Drag the slider to set the Confidence threshold (start value `--min-confidence`;
 the run's F1 was best when MODEL is a Training run's export, otherwise 0.25);
 Predictions below it disappear as you drag. Keys: `→`/`←` next/previous image, `+`/`-` move
 the threshold by 0.05, hold `Space` to hide the Predictions, `B` show/hide
-Manual Boxes, `W` only Mistakes on/off, `M` mark/unmark the image, `Esc` close.
+Ground Truth, `W` only Mistakes on/off, `M` mark/unmark the image, `Esc` close.
 
-**Manual Boxes**, the Boxes you drew, are offered (button and `B`) when the folder has a
+**Ground Truth**, the Boxes you drew, is offered (button and `B`) when the folder has a
 `jdas_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
 looks for them (`…/images/test/a.jpg` → `…/labels/test/a.txt`, named from the `data.yaml`
 next to them). They are dashed, with the Label in italics below. The status line says whether
@@ -486,15 +486,15 @@ Split rather than the Pool for an honest picture: the model has learned from the
 In a Pool, images in the Test reserve carry a TEST RESERVE badge in the top-left corner.
 
 **Mistakes** (`--mistakes`, or `W` in the window) shows only the annotated images and Negative
-samples where the Predictions at the Confidence threshold disagree with the Manual Boxes: a Manual
-Box no Prediction matches (missed), or a Prediction that matches no Manual Box (extra). Only
+samples where the Predictions at the Confidence threshold disagree with the Ground Truth: a Ground Truth
+Box no Prediction matches (missed), or a Prediction that matches no Ground Truth Box (extra). Only
 the model's Labels count: in a Pool, an image is judged once it is checked for those, and Boxes of
 other Labels (a run with `--only-labels`) are shown but never counted as missed. A
-Prediction matches a Manual Box with the same Label that it overlaps with an IoU of at least 0.5;
+Prediction matches a Ground Truth Box with the same Label that it overlaps with an IoU of at least 0.5;
 a wrong Label is one missed and one extra. Incomplete, Unannotated and Discarded images are never
 judged. `→`/`←` then run the model ahead until they reach the next Mistake ("checking 212 /
 1830…"; `Esc` stops there), and the status line says "2 missed · 1 extra". Moving the threshold
-changes what counts from the next step on, never the image you are on. It needs Manual Boxes, and
+changes what counts from the next step on, never the image you are on. It needs Ground Truth, and
 works with `--status`: `--status annotated incomplete --mistakes` judges the annotated ones (ADR 0025).
 
 **Marked images** are printed on stdout when the window closes, one per line, relative to the

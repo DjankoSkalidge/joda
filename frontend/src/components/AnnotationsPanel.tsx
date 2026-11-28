@@ -248,7 +248,7 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onInspect: (in
 export function MistakesCheck(props: { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <div className="field">
-      <label className="check" title="Annotated images and Negative samples where the Predictions miss a Manual Box or add one, at the Confidence threshold">
+      <label className="check" title="Annotated images and Negative samples where the Predictions miss a Ground Truth Box or add one, at the Confidence threshold">
         <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} /> Only Mistakes (W while inspecting)
       </label>
     </div>

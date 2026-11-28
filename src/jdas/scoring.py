@@ -143,7 +143,7 @@ class _Scored(TypedDict):
     """A Label's matches before a Confidence threshold is chosen."""
 
     label: str
-    count: int  # its Manual Boxes
+    count: int  # its Ground Truth Boxes
     hits: Hits
     images: int
     map50: float
