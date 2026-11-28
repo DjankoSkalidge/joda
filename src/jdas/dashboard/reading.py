@@ -490,11 +490,11 @@ def train_nudge(
     the test Split's fingerprint now, for those Labels (all when None); `pool` is
     the Pool's summary.
     """
-    runs = run_folders(project)
-    if any(run_state(run, read_record(run)) is RunState.RUNNING for run in runs):
+    runs = [(run, read_record(run)) for run in run_folders(project)]  # each record read once
+    if any(run_state(run, record) is RunState.RUNNING for run, record in runs):
         return None
-    for run in reversed(runs):  # newest first
-        record = read_record(run) or {}
+    for run, read in reversed(runs):  # newest first
+        record = read or {}
         if best_weights(run, record.get("family")).is_file():
             draw = pool().test_reserve.draw
             if reserve_draw_of(record) < draw:  # reshuffled since: no model scores on this draw (ADR 0035)

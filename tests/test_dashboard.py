@@ -342,6 +342,22 @@ def test_a_failed_newer_run_does_not_silence_the_nudge(tmp_path):
     assert train_nudge(folder)["run"] == "001-yolo26m"
 
 
+def test_the_train_nudge_reads_each_runs_record_once(tmp_path, monkeypatch):
+    from jdas.dashboard import reading
+
+    folder = project(tmp_path)
+    with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
+    run_folder(folder, "002-yolo26m", record(date="2026-11-22T10:00:00", metrics=None))
+    log(folder, ("2026-11-21T09:00:00", 3, 0, 0))
+    read, read_record = [], reading.read_record
+    monkeypatch.setattr(reading, "read_record", lambda run: read.append(run.name) or read_record(run))
+
+    nudge = reading.train_nudge(folder, lambda labels: None, lambda: reading.pool_summary(folder / "pool"))
+
+    assert nudge is not None and nudge.run == "001-yolo26m"
+    assert sorted(read) == ["001-yolo26m", "002-yolo26m"]
+
+
 @pytest.mark.parametrize("events", [
     [],
     [("2026-11-20T09:00:00", 30, 2, 0)],  # before the run began
