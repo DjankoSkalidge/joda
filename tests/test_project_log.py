@@ -181,7 +181,7 @@ def test_the_dashboard_serves_the_log_with_wrong_fields_left_empty(tmp_path):
     folder = project(tmp_path)
     append_event(folder / "pool", {"event": "add-to-pool", "started": "2026-11-21T10:00:00", "written": 5,
                                    "wanted": "lots", "seed": True})
-    append_event(folder / "pool", {"event": "train"})  # not one the log knows
+    append_event(folder / "pool", {"event": "rename-label"})  # not one the log knows
     append_event(folder / "pool", {"event": "annotate", "annotated": 2, "added_labels": ["bird", 3]})
     c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
     c.cookies.set("jdas_token_8359", "t")
@@ -216,3 +216,103 @@ def test_annotate_logs_the_labels_a_session_checked(tmp_path):
     annotate([str(folder), "--labels", "cat,dog,bird", "--only-labels", "bird"], lambda session: session.save_next())
 
     assert [e["checked_labels"] for e in events(folder)] == [None, ["bird"]]  # None: every Label
+
+
+# --- reshuffle, Training runs and deleting them (ADR 0038) -------------------------------------
+
+
+def a_project_to_train(tmp_path):
+    from helpers import a_pool
+
+    pool = a_pool(tmp_path)
+    (tmp_path / "jdas_project.json").write_text("{}\n")
+    return pool
+
+
+def dashboard_log(folder):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from jdas.dashboard.app import create_app
+
+    c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
+    c.cookies.set("jdas_token_8359", "t")
+    return c.get("/api/log").json()
+
+
+def test_train_logs_a_line_when_it_starts_and_one_when_it_ends(tmp_path):
+    from helpers import run
+
+    pool = a_project_to_train(tmp_path)
+
+    code, _, _ = run(["yolo", str(pool), "--seed", "1", "--note", "first try", "-y"])
+
+    assert code == 0
+    started, ended = events(tmp_path)
+    assert (started["event"], ended["event"]) == ("train-started", "train")
+    assert started["run"] == ended["run"] == "001-yolo26m"
+    assert started["started"] == ended["started"] and ended["ended"]
+    assert (ended["state"], ended["note"], ended["family"]) == ("finished", "first try", "yolo")
+    assert ended["split"] == "test" and ended["map50_95"] == pytest.approx(1.0)
+    assert ended["command"].startswith("jdas train")
+
+
+def test_the_dashboard_serves_a_run_as_one_event(tmp_path):
+    from helpers import run
+
+    pool = a_project_to_train(tmp_path)
+    run(["yolo", str(pool), "--seed", "1", "-y"])
+
+    [event] = dashboard_log(tmp_path)
+
+    assert (event["event"], event["run"], event["state"]) == ("train", "001-yolo26m", "finished")
+    assert event["map50_95"] == pytest.approx(1.0)
+
+
+def test_a_failed_run_logs_why(tmp_path):
+    from helpers import FakeTrainer, run
+
+    pool = a_project_to_train(tmp_path)
+
+    run(["yolo", str(pool), "--seed", "1", "-y"], trainer=FakeTrainer(exit_code=1))
+
+    ended = events(tmp_path)[-1]
+    assert (ended["event"], ended["state"]) == ("train", "failed")
+    assert "training failed" in ended["error"]
+
+
+def test_a_run_in_another_runs_folder_is_not_logged(tmp_path):
+    from helpers import run
+
+    pool = a_project_to_train(tmp_path)
+
+    run(["yolo", str(pool), str(tmp_path / "elsewhere"), "--seed", "1", "-y"])
+
+    assert events(tmp_path) == []
+
+
+def test_a_run_that_started_and_never_ended_is_running_while_its_lock_is_held_and_crashed_after(tmp_path):
+    from jdas.lock import hold
+
+    folder = project(tmp_path)
+    run_dir = folder / "runs" / "001-yolo26m"
+    run_dir.mkdir(parents=True)
+    append_event(folder / "pool", {"event": "train-started", "run": "001-yolo26m", "started": "2026-11-28T10:00:00"})
+
+    with hold(run_dir / "jdas_train.lock", "jdas train", "{holder}"):
+        [running] = dashboard_log(folder)
+    [crashed] = dashboard_log(folder)
+
+    assert (running["event"], running["state"], running["ended"]) == ("train", "running", None)
+    assert crashed["state"] == "crashed"
+
+
+def test_the_dashboard_serves_a_reshuffle_and_reads_one_written_before_it_had_started(tmp_path):
+    folder = project(tmp_path)
+    append_event(folder / "pool", {"event": "reshuffle", "date": "2026-11-20T10:00:00", "draw": 2, "into": 10,
+                                   "out_of": 9})
+
+    [event] = dashboard_log(folder)
+
+    assert (event["event"], event["started"], event["draw"], event["into"], event["out_of"]) == (
+        "reshuffle", "2026-11-20T10:00:00", 2, 10, 9)

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { Command, LogEvent, RunSummary } from "../api/client";
+import type { Command, LogEvent } from "../api/client";
 import { BRICK_HEIGHT, STACKS, brickPoints, columnsThatFit, hiveLayout, type Stack } from "../hive";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { lastLines, useCommand } from "./CommandStatus";
@@ -33,30 +33,41 @@ const COMMAND_WORDS: Record<Command["command"], string> = {
   reshuffle: "Reshuffled the Test reserve",
 };
 
-/**
- * What happened in the Project, newest first: annotate sessions and add-to-pool runs from the
- * Project log (ADR 0016), the Training runs from their records, and the commands this server
- * started that are in neither: running, failed, or inspect (ADR 0015).
- */
-export function logEntries(runs: RunSummary[], commands: Command[], events: LogEvent[]): Entry[] {
-  const runNames = new Set(runs.map((run) => run.name));
-  const entries: Entry[] = [];
-  for (const run of runs) {
-    if (!run.date) continue;
-    const state = run.state === "running" ? "running" : run.state === "finished" || run.state === "stopped" ? "done" : "failed";
-    entries.push({ when: run.ended ?? run.date, key: `run-${run.name}`, stack: "models", state, node: <RunLine run={run} /> });
+const EVENT_STACKS: Record<LogEvent["event"], Stack> = {
+  "add-to-pool": "pool",
+  reshuffle: "pool",
+  annotate: "annotations",
+  train: "models",
+  "delete-run": "models",
+};
+
+/** In the log file (ADR 0016, 0038), so a command that ended well is shown from there. */
+const LOGGED_COMMANDS: Command["command"][] = ["annotate", "add-to-pool", "reshuffle"];
+
+function eventState(event: LogEvent): Entry["state"] {
+  if (event.event === "train") {
+    return event.state === "running" ? "running" : event.state === "failed" || event.state === "crashed" ? "failed" : "done";
   }
+  return event.error ? "failed" : "done";
+}
+
+/**
+ * What happened in the Project, newest first: everything in the Project log (ADR 0016, 0038), and the
+ * commands this server started that are not in it: running, failed, or inspect and test (ADR 0015).
+ */
+export function logEntries(commands: Command[], events: LogEvent[]): Entry[] {
+  const trained = new Set(events.filter((event) => event.event === "train" && event.run).map((event) => event.run));
+  const entries: Entry[] = [];
   events.forEach((event, index) => {
     const when = event.ended ?? event.started;
     if (!when) return;
-    const stack = event.event === "add-to-pool" ? "pool" : "annotations";
-    const state = event.error ? "failed" : "done";
-    entries.push({ when, key: `log-${index}`, stack, state, node: <EventLine event={event} /> });
+    entries.push({ when, key: `log-${index}`, stack: EVENT_STACKS[event.event], state: eventState(event),
+                   node: <EventLine event={event} /> });
   });
   for (const command of commands) {
     const succeeded = command.exit_code === 0;
-    if (command.command === "train" && command.run && runNames.has(command.run) && succeeded) continue;
-    if ((command.command === "annotate" || command.command === "add-to-pool") && succeeded) continue; // in the log file
+    if (command.command === "train" && command.run && trained.has(command.run) && succeeded) continue;
+    if (LOGGED_COMMANDS.includes(command.command) && succeeded) continue;
     const state = command.exit_code === null ? "running" : succeeded ? "done" : "failed";
     entries.push({
       when: command.ended ?? command.started, key: `cmd-${command.id}`, stack: COMMAND_STACKS[command.command], state,
@@ -67,9 +78,9 @@ export function logEntries(runs: RunSummary[], commands: Command[], events: LogE
 }
 
 /** The Project log: a hive of bricks, one per thing that happened, or the same as a list. */
-export function ProjectLog(props: { runs: RunSummary[]; commands: Command[]; events: LogEvent[] }) {
+export function ProjectLog(props: { commands: Command[]; events: LogEvent[] }) {
   const [view, setView] = useState<"bricks" | "list">("bricks");
-  const entries = logEntries(props.runs, props.commands, props.events);
+  const entries = logEntries(props.commands, props.events);
   return (
     <div className="panel">
       <div className="panel-head">
@@ -208,6 +219,18 @@ function plural(count: number, word: string): string {
 }
 
 function EventLine({ event }: { event: LogEvent }) {
+  if (event.event === "train") return <RunLine event={event} />;
+  if (event.event === "delete-run") return <DeletedLine event={event} />;
+  if (event.event === "reshuffle") {
+    return (
+      <span>
+        Reshuffled the Test reserve{event.draw !== null && <>: <strong>Reserve draw {event.draw}</strong></>}
+        {event.into !== null && event.out_of !== null && (
+          <span className="muted"> · {event.into} in, {event.out_of} out</span>
+        )}
+      </span>
+    );
+  }
   if (event.event === "add-to-pool") {
     const written = event.written ?? 0;
     return (
@@ -245,23 +268,43 @@ function EventLine({ event }: { event: LogEvent }) {
   );
 }
 
-function RunLine({ run }: { run: RunSummary }) {
-  const verb: Record<RunSummary["state"], string> = {
-    running: "Training",
-    finished: "Trained",
-    stopped: "Stopped",
-    failed: "Failed to train",
-    crashed: "Crashed while training",
-  };
+const RUN_VERBS: Record<NonNullable<LogEvent["state"]>, string> = {
+  running: "Training",
+  finished: "Trained",
+  stopped: "Stopped",
+  failed: "Failed to train",
+  crashed: "Crashed while training",
+};
+
+/** A Training run from its lines in the Project log; its score is its own test's, as it ended (ADR 0038). */
+function RunLine({ event }: { event: LogEvent }) {
   return (
     <>
       <span>
-        {verb[run.state]} <strong>{run.name}</strong>
-        {run.state === "running" && <> · {formatDuration(run.date, null)} so far</>}
-        {run.scores && <> · mAP50-95 {formatScore(run.scores.map50_95)}</>}
+        {RUN_VERBS[event.state ?? "finished"]} <strong>{event.run}</strong>
+        {event.state === "running" && event.started && <> · {formatDuration(event.started, null)} so far</>}
+        {event.map50_95 !== null && <> · mAP50-95 {formatScore(event.map50_95)}</>}
       </span>
-      {run.note && <span className="muted"> — {run.note}</span>}
-      {run.error && <div className="muted">{run.error}</div>}
+      {event.note && <span className="muted"> — {event.note}</span>}
+      {event.error && <div className="muted">{event.error}</div>}
+    </>
+  );
+}
+
+function DeletedLine({ event }: { event: LogEvent }) {
+  return (
+    <>
+      <span>
+        Deleted the Training run <strong>{event.run}</strong>
+        {event.map50_95 !== null && <span className="muted"> · it scored mAP50-95 {formatScore(event.map50_95)}</span>}
+      </span>
+      {(event.model || event.trained) && (
+        <div className="muted small">
+          {event.model}
+          {event.model && event.trained && ", "}
+          {event.trained && <>trained {formatWhen(event.trained)}</>}
+        </div>
+      )}
     </>
   );
 }

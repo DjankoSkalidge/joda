@@ -58,7 +58,7 @@ def reshuffle_project(
         drawn = now()
         pool.reshuffle(plan, drawn)
         append_event(pool_dir, {
-            "event": "reshuffle", "date": drawn, "command": command_line, "draw": plan.draw,
+            "event": "reshuffle", "started": drawn, "ended": now(), "command": command_line, "draw": plan.draw,
             "fraction": plan.fraction, "negative_ratio": plan.negative_ratio,
             "into": plan.moved_in, "out_of": plan.moved_out,
         })

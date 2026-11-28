@@ -389,16 +389,30 @@ def _str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+LOG_EVENTS = ("annotate", "add-to-pool", "reshuffle", "train-started", "train", "delete-run")
+
+
 def log_events(project: Path) -> list[LogEvent]:
-    """The Project log, oldest first; a line with a field of the wrong kind gets that field empty (ADR 0016)."""
+    """The Project log, oldest first; a line with a field of the wrong kind gets that field empty (ADR 0016).
+
+    A Training run's start line is left out once its end line is there; without one, it is served as
+    a `train` event that is running, or crashed when nobody holds the run's lock (ADR 0038).
+    """
+    lines = [raw for raw in read_events(project) if raw.get("event") in LOG_EVENTS]
+    ended = {(raw.get("run"), raw.get("started")) for raw in lines if raw["event"] == "train"}
     events = []
-    for raw in read_events(project):
-        if raw.get("event") not in ("annotate", "add-to-pool"):
-            continue
+    for raw in lines:
+        if raw["event"] == "train-started":
+            if (raw.get("run"), raw.get("started")) in ended:
+                continue
+            run = _str(raw.get("run"))
+            running = run is not None and "/" not in run and holder_of(project / RUNS_DIR / run / LOCK_FILENAME)
+            raw = {**raw, "event": "train", "ended": None, "state": "running" if running else "crashed"}
         labels = raw.get("added_labels")
+        state, stopped_during = raw.get("state"), raw.get("stopped_during")
         events.append(LogEvent(
             event=raw["event"],
-            started=_str(raw.get("started")),
+            started=_str(raw.get("started", raw.get("date"))),  # "date": a reshuffle line from before ADR 0038
             ended=_str(raw.get("ended")),
             command=_str(raw.get("command")),
             annotated=_int(raw.get("annotated")),
@@ -412,8 +426,25 @@ def log_events(project: Path) -> list[LogEvent]:
             written=_int(raw.get("written")),
             seed=_int(raw.get("seed")),
             error=_str(raw.get("error")),
+            draw=_int(raw.get("draw")),
+            into=_int(raw.get("into")),
+            out_of=_int(raw.get("out_of")),
+            run=_str(raw.get("run")),
+            family=_str(raw.get("family")),
+            model=_str(raw.get("model")),
+            note=_str(raw.get("note")),
+            state=state if state in ("running", "finished", "stopped", "failed", "crashed") else None,
+            stopped_during=stopped_during if stopped_during in ("test", "export") else None,
+            split=_str(raw.get("split")),
+            map50_95=_score(raw.get("map50_95")),
+            trained=_str(raw.get("trained")),
         ))
     return events
+
+
+def _score(value: object) -> float | None:
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return float(value) if is_number and math.isfinite(value) else None
 
 
 def nudges(

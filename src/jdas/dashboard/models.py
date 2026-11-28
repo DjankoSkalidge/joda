@@ -278,11 +278,12 @@ class RunDetail(RunSummary):
 
 
 class LogEvent(BaseModel):
-    """One line of the Project log: an annotate session, or an add-to-pool run."""
+    """One thing the Project log says happened: an annotate session, an add-to-pool run (ADR 0016), a Reshuffle,
+    a Training run or the deleting of one (ADR 0038). A run's start and end lines are served as one event."""
 
-    event: Literal["annotate", "add-to-pool"]
+    event: Literal["annotate", "add-to-pool", "reshuffle", "train", "delete-run"]
     started: str | None = Field(description="ISO 8601")
-    ended: str | None = Field(description="ISO 8601")
+    ended: str | None = Field(description="ISO 8601; null for a Training run that is running or crashed")
     command: str | None
     annotated: int | None = Field(description="annotate: images saved with Boxes")
     negative: int | None = Field(description="annotate: images saved as Negative samples")
@@ -295,7 +296,21 @@ class LogEvent(BaseModel):
     wanted: int | None = Field(description="add-to-pool: how many pictures were asked for")
     written: int | None = Field(description="add-to-pool: how many were added")
     seed: int | None = Field(description="add-to-pool: the seed, to repeat the picks")
-    error: str | None = Field(description="add-to-pool: why it stopped early, when it did")
+    error: str | None = Field(description="add-to-pool: why it stopped early; train: why it failed")
+    draw: int | None = Field(None, description="reshuffle: the new Reserve draw")
+    into: int | None = Field(None, description="reshuffle: images moved into the Test reserve")
+    out_of: int | None = Field(None, description="reshuffle: images moved out of it")
+    run: str | None = Field(None, description="train, delete-run: the Training run's name")
+    family: str | None = Field(None, description="train, delete-run")
+    model: str | None = Field(None, description="train, delete-run: the model it started from, as asked for")
+    note: str | None = Field(None, description="train, delete-run: why the run was made (train --note)")
+    state: RunStateName | None = Field(None, description="train: how it ended, or running, or crashed: started "
+                                       "with no end line and nobody holds its lock; delete-run: its state then")
+    stopped_during: Literal["test", "export"] | None = Field(None, description="train")
+    split: str | None = Field(None, description="train: the Split its own test scored on")
+    map50_95: float | None = Field(None, description="train: its own test's score, when it was tested; "
+                                   "delete-run: its newest test's")
+    trained: str | None = Field(None, description="delete-run: when the run started training")
 
 
 # --- starting commands (ADR 0015) --------------------------------------------------------

@@ -501,7 +501,9 @@ epochs so far), and the Project log. It stores nothing of its own in the Project
 
 `annotate` and `add-to-pool` append a line to the Project log, `jdas_log.jsonl` in the Project's
 folder, when they end: how many images a session annotated, Discarded or Skipped, which Labels it added,
-and how many pictures add-to-pool added from where (ADR 0016). Pools outside a Project have none.
+and how many pictures add-to-pool added from where (ADR 0016). `reshuffle` logs the new Reserve draw;
+`train` logs a line when a run starts and one when it ends, with how it ended and its score; and deleting
+a run from the Dashboard logs what the run was (ADR 0038). Pools outside a Project have none.
 
 Its API can also start commands: `add-to-pool`, `annotate` (also to add a Label), `train` and
 `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be

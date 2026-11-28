@@ -1,5 +1,7 @@
 # annotate and add-to-pool append to a Project log, `jdas_log.jsonl`
 
+Partly superseded by ADR 0038: Reshuffles, Training runs and deleted runs are logged too, and the Dashboard reads Training runs for the log from it instead of from their records.
+
 The Dashboard's log should say "annotated 37 pictures" and "added 100 pictures to the Pool", also for sessions run in a terminal. Nothing in a Project records that: the Metadata file holds what is annotated, not when, and the Manifest holds where each picture came from, with a header per run, but only for add-to-pool and in a format made for add-to-pool. So `annotate` and `add-to-pool` each append one line to `jdas_log.jsonl` in the Project's root when they end, and the Dashboard reads it (`GET /api/log`).
 
 Each line is one JSON object, an **event**: what ran, when it started and ended, its command line, and what it did.

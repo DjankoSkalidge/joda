@@ -141,7 +141,7 @@ def test_the_project_log_records_the_reshuffle(tmp_path):
     [event] = read_events(project)
     assert event["event"] == "reshuffle" and event["draw"] == 2
     assert (event["into"], event["out_of"], event["fraction"], event["negative_ratio"]) == (10, 10, 0.1, "proportional")
-    assert event["command"].startswith("jdas reshuffle") and event["date"]
+    assert event["command"].startswith("jdas reshuffle") and event["started"] and event["ended"]
 
 
 @pytest.mark.parametrize("lock", [LOCK_FILENAME, TEST_LOCK_FILENAME])

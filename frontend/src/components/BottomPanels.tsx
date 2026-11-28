@@ -26,7 +26,7 @@ export function BottomPanels(props: {
       {open && (
         <div className="bottom-grid">
           <ProjectDetails project={props.project} runs={props.runs} session={props.session} />
-          <ProjectLog runs={props.runs ?? []} commands={props.commands ?? []} events={props.events ?? []} />
+          <ProjectLog commands={props.commands ?? []} events={props.events ?? []} />
         </div>
       )}
     </section>

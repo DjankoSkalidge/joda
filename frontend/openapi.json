@@ -942,7 +942,7 @@
         "type": "object"
       },
       "LogEvent": {
-        "description": "One line of the Project log: an annotate session, or an add-to-pool run.",
+        "description": "One thing the Project log says happened: an annotate session, an add-to-pool run (ADR 0016), a Reshuffle,\na Training run or the deleting of one (ADR 0038). A run's start and end lines are served as one event.",
         "properties": {
           "added_labels": {
             "description": "annotate: Labels added to the Label set",
@@ -1002,6 +1002,18 @@
             "description": "annotate: images Discarded",
             "title": "Discarded"
           },
+          "draw": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reshuffle: the new Reserve draw",
+            "title": "Draw"
+          },
           "ended": {
             "anyOf": [
               {
@@ -1011,7 +1023,7 @@
                 "type": "null"
               }
             ],
-            "description": "ISO 8601",
+            "description": "ISO 8601; null for a Training run that is running or crashed",
             "title": "Ended"
           },
           "error": {
@@ -1023,16 +1035,67 @@
                 "type": "null"
               }
             ],
-            "description": "add-to-pool: why it stopped early, when it did",
+            "description": "add-to-pool: why it stopped early; train: why it failed",
             "title": "Error"
           },
           "event": {
             "enum": [
               "annotate",
-              "add-to-pool"
+              "add-to-pool",
+              "reshuffle",
+              "train",
+              "delete-run"
             ],
             "title": "Event",
             "type": "string"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train, delete-run",
+            "title": "Family"
+          },
+          "into": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reshuffle: images moved into the Test reserve",
+            "title": "Into"
+          },
+          "map50_95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train: its own test's score, when it was tested; delete-run: its newest test's",
+            "title": "Map50 95"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train, delete-run: the model it started from, as asked for",
+            "title": "Model"
           },
           "negative": {
             "anyOf": [
@@ -1045,6 +1108,42 @@
             ],
             "description": "annotate: images saved as Negative samples",
             "title": "Negative"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train, delete-run: why the run was made (train --note)",
+            "title": "Note"
+          },
+          "out_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reshuffle: images moved out of it",
+            "title": "Out Of"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train, delete-run: the Training run's name",
+            "title": "Run"
           },
           "seed": {
             "anyOf": [
@@ -1082,6 +1181,18 @@
             "description": "add-to-pool: the folder picked from",
             "title": "Source"
           },
+          "split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train: the Split its own test scored on",
+            "title": "Split"
+          },
           "started": {
             "anyOf": [
               {
@@ -1093,6 +1204,53 @@
             ],
             "description": "ISO 8601",
             "title": "Started"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "finished",
+                  "stopped",
+                  "failed",
+                  "crashed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train: how it ended, or running, or crashed: started with no end line and nobody holds its lock; delete-run: its state then",
+            "title": "State"
+          },
+          "stopped_during": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "export"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "train",
+            "title": "Stopped During"
+          },
+          "trained": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "delete-run: when the run started training",
+            "title": "Trained"
           },
           "wanted": {
             "anyOf": [
@@ -3830,7 +3988,7 @@
     },
     "/api/log": {
       "get": {
-        "description": "The Project log: every annotate session and add-to-pool run, oldest first (ADR 0016).",
+        "description": "The Project log, oldest first: what changed the Project, and when (ADR 0016, 0038).",
         "operationId": "getLog",
         "responses": {
           "200": {

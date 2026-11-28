@@ -328,8 +328,11 @@ def run_state(run_dir: Path, record: dict | None = _NO_RECORD) -> RunState:
         return RunState.RUNNING
     if lock.exists():
         return RunState.CRASHED  # nobody holds it, and nobody cleaned it up
-    if record is _NO_RECORD:
-        record = read_record(run_dir)
+    return ended_state(read_record(run_dir) if record is _NO_RECORD else record)
+
+
+def ended_state(record: dict | None) -> RunState:
+    """How a run that is no longer running ended, from its record alone (None for none)."""
     if record is None:
         return RunState.FAILED
     if record.get("interrupted") is True or record.get("stopped_during") == "test":

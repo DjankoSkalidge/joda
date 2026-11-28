@@ -760,6 +760,26 @@ def test_delete_removes_a_finished_runs_folder_and_nothing_else(project, command
     assert [r["name"] for r in c.get("/api/runs").json()] == ["002-yolo26m"]
 
 
+def test_delete_leaves_a_line_in_the_project_log_saying_what_the_run_was(project, commands):
+    from jdas.project_log import read_events
+
+    run = project / "runs" / "001-yolo26m"
+    run.mkdir(parents=True)
+    (run / "jdas_train.json").write_text(json.dumps({
+        "family": "yolo", "model": "yolo26m.pt", "note": "first try", "date": "2026-11-03T10:00:00",
+        "metrics": {"split": "test", "overall": {"label": "all", "images": 10, "instances": 12, "precision": 0.9,
+                                                "recall": 0.8, "map50": 0.85, "map50_95": 0.61, "f1": 0.84}},
+    }))
+
+    assert delete(client(project, commands), "001-yolo26m").status_code == 204
+
+    [event] = read_events(project)
+    assert (event["event"], event["run"], event["model"], event["note"]) == (
+        "delete-run", "001-yolo26m", "yolo26m.pt", "first try")
+    assert (event["trained"], event["state"], event["map50_95"]) == ("2026-11-03T10:00:00", "finished", 0.61)
+    assert event["started"] and event["ended"]
+
+
 def test_delete_takes_a_crashed_run_whose_lock_was_left_behind(project, commands):
     run = project / "runs" / "001-yolo26m"
     run.mkdir(parents=True)

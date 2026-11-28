@@ -248,7 +248,7 @@ def create_app(
 
     @app.get("/api/log", name="getLog", dependencies=[Depends(signed_in)])
     def get_log() -> list[LogEvent]:
-        """The Project log: every annotate session and add-to-pool run, oldest first (ADR 0016)."""
+        """The Project log, oldest first: what changed the Project, and when (ADR 0016, 0038)."""
         return log_events(project)
 
     @app.get("/api/nudge", name="getNudge", dependencies=[Depends(signed_in)])

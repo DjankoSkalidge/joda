@@ -43,6 +43,7 @@ from jdas.detector import Prediction
 from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold
 from jdas.project import RUNS_DIR
+from jdas.project_log import append_run_event
 from jdas.scoring import MIN_CONFIDENCE, SCORER, label_boxes, own_thresholds, score
 from jdas.stored_predictions import VAL_PREDICTIONS, read_val_predictions, write_val_predictions
 from jdas.structure import STRUCTURE_RECORD, Plan, write_yolo
@@ -53,6 +54,7 @@ from jdas.training_run import (
     TRAINING_SET_NAME,
     Family,
     best_weights,
+    ended_state,
     next_run_name,
     resolve_model,
     run_settings,
@@ -424,6 +426,7 @@ def _train_test_export(
     # Written now, so a run in progress shows what it is; updated after every step (ADR 0013).
     record = _record(family, model, training_set, device, command_line, note, settings)
     _write_record(run_dir, record)
+    append_run_event(run_dir, {"event": "train-started", **_logged(record)})  # the Project log (ADR 0038)
     try:
         if stop.requested:
             raise JdasError("stopped before training started; there is no model")
@@ -503,6 +506,24 @@ def _train_test_export(
     finally:
         record["ended"] = datetime.now().isoformat(timespec="seconds")
         _write_record(run_dir, record)
+        append_run_event(run_dir, _end_event(record))
+
+
+def _logged(record: dict) -> dict:
+    """What the Project log says about a run from its record, in both of its lines (ADR 0038)."""
+    return {"started": record["date"], "command": record["command"], "family": record["family"],
+            "model": record["model"], "note": record["note"]}
+
+
+def _end_event(record: dict) -> dict:
+    """The Project log's line for a run that has ended, however it ended; the score is its own test's."""
+    metrics = record.get("metrics") or {}
+    overall = metrics.get("overall") or {}
+    return {
+        "event": "train", **_logged(record), "ended": record["ended"],
+        "state": ended_state(record).value, "stopped_during": record.get("stopped_during"),
+        "split": metrics.get("split"), "map50_95": overall.get("map50_95"), "error": record.get("error"),
+    }
 
 
 def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluation | None,

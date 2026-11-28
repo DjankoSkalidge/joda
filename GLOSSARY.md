@@ -85,7 +85,7 @@ The `manifest.txt` in a Pool, recording the source (a photo, or a video and mome
 _Avoid_: Source list, index
 
 **Project log**:
-The `jdas_log.jsonl` in a Project's root: one line per annotate session or add-to-pool run, saying when it ran and what it did (images annotated, pictures added). Written by those commands; read by the Dashboard. See ADR 0016.
+The `jdas_log.jsonl` in a Project's root: one line per annotate session, add-to-pool run or Reshuffle, two per Training run (when it starts and when it ends), and one per deleted run, saying when it happened and what it did. Written by those commands, and by the Dashboard when it deletes a run; read by the Dashboard. See ADR 0016 and 0038.
 _Avoid_: History, activity log, audit log
 
 ### Structuring

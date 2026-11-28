@@ -33,12 +33,13 @@ from jdas.dashboard.models import (
     ReshuffleRequest,
     TrainRequest,
 )
-from jdas.dashboard.reading import trained_from_pool
+from jdas.dashboard.reading import run_tests, trained_from_pool
 from jdas.errors import JdasError
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import Pool
 from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.project_log import append_run_event, now
 from jdas.remote_annotate import LINK_PREFIX
 from jdas.reshuffle import scored_runs
 from jdas.training_run import (
@@ -53,6 +54,7 @@ from jdas.training_run import (
     reserve_draw_of,
     resolve_model,
     run_settings,
+    run_state,
     running_in,
 )
 from jdas.yolo_folder import check_yolo_folder
@@ -527,8 +529,12 @@ def delete_run(run_dir: Path) -> None:
     The run's own lock is held while the folder is renamed to a hidden name, which
     no reader lists, so train cannot be running in it and no reader sees half a run;
     the hidden folder is then deleted. A Training set outside the folder is left alone.
+    The Project log keeps a line saying what the run was (ADR 0038).
     """
     hidden = run_dir.with_name(f".deleting-{run_dir.name}-{uuid.uuid4().hex[:8]}")
+    started = now()
+    record = read_record(run_dir)
+    event = _deleted_event(record, run_state(run_dir, record).value)  # before the lock below is ours
     try:
         with hold(run_dir / LOCK_FILENAME, "jdas serve: delete",
                   f"Training run {run_dir.name} is running ({{holder}}); stop it first"), \
@@ -537,11 +543,23 @@ def delete_run(run_dir: Path) -> None:
             run_dir.rename(hidden)
     except LockHeld as held:
         raise Refused(str(held)) from None
+    append_run_event(run_dir, {**event, "started": started, "ended": now()})  # it is gone from the list now
     try:
         shutil.rmtree(hidden)
     except OSError as error:
         raise JdasError(f"Training run {run_dir.name} is gone from the list, but {hidden} could not be "
                         f"deleted entirely: {error}") from None
+
+
+def _deleted_event(record: dict | None, state: str) -> dict:
+    """What the Project log keeps of a deleted run: what it was, when it trained, and its newest score."""
+    record = record or {}
+    tests = run_tests(record)
+    text = {key: value if isinstance(value, str) else None
+            for key in ("family", "model", "note", "date") for value in [record.get(key)]}
+    return {"event": "delete-run", "command": None, "family": text["family"], "model": text["model"],
+            "note": text["note"], "trained": text["date"], "state": state,
+            "map50_95": tests[-1].scores.map50_95 if tests else None}
 
 
 def command_line_of(pid: int) -> list[str]:

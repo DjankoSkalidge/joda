@@ -1,4 +1,6 @@
-"""The Project log: `jdas_log.jsonl` in a Project's root, one JSON line per annotate or add-to-pool (ADR 0016).
+"""The Project log: `jdas_log.jsonl` in a Project's root, one JSON line per thing that changed the Project.
+
+annotate and add-to-pool (ADR 0016); reshuffle, train's start and end, and deleting a run (ADR 0038).
 
 Only Pools inside a Project have one. Writing it never makes a command fail, and
 reading it skips any line it cannot read.
@@ -12,7 +14,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from jdas.project import PROJECT_FILENAME
+from jdas.project import PROJECT_FILENAME, RUNS_DIR
 
 LOG_FILENAME = "jdas_log.jsonl"
 log = logging.getLogger(__name__)
@@ -44,6 +46,16 @@ def append_event(pool_dir: Path, event: dict) -> None:
             os.close(fd)
     except OSError as e:
         log.warning("could not write to the Project log %s: %s", path, e)
+
+
+def append_run_event(run_dir: Path, event: dict) -> None:
+    """Append an event about a Training run, when its runs folder is a Project's `runs/` (ADR 0038).
+
+    A run in another runs folder (`train --runs`) is not one the Dashboard lists, so it is not logged.
+    """
+    runs = run_dir.resolve().parent
+    if runs.name == RUNS_DIR:
+        append_event(runs, {**event, "run": run_dir.name})
 
 
 def read_events(project: Path) -> list[dict]:
