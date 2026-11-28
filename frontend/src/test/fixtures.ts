@@ -47,7 +47,7 @@ export const config: Config = {
     ],
   },
   inspect: { min_confidence: 0.25, min_confidence_lowest: 0.05, min_confidence_highest: 0.95, statuses: ["annotated", "negative"] },
-  test_reserve: { fraction: 0.1, negative_ratio: 0.1 },
+  test_reserve: { fraction: 0.1, negative_ratio: "proportional" },
   windows: { available: true, reason: null },
 };
 

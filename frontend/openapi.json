@@ -1494,9 +1494,19 @@
             "type": "integer"
           },
           "negative_ratio": {
-            "description": "the share of the new Test reserve that is Negative samples",
-            "title": "Negative Ratio",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "const": "proportional",
+                "type": "string"
+              }
+            ],
+            "description": "the share of the new Test reserve that is Negative samples, or proportional (ADR 0037)",
+            "title": "Negative Ratio"
           },
           "out_of": {
             "description": "annotated images of the current Test reserve, that go to train and val",
@@ -1558,10 +1568,14 @@
                 "type": "number"
               },
               {
+                "const": "proportional",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "the share of Negative samples the new reserve holds (--reserve-negatives); one given is refused when there are too few, while the current one takes all there are, with a warning",
+            "description": "the share of Negative samples the new reserve holds (--reserve-negatives), or proportional: the same share of them as of the images with Boxes, from now on (ADR 0037); a share given is refused when there are too few, while the current one, and proportional, take all there are, with a warning",
             "title": "Negative Ratio"
           }
         },
@@ -2490,8 +2504,18 @@
             "type": "number"
           },
           "negative_ratio": {
-            "title": "Negative Ratio",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "const": "proportional",
+                "type": "string"
+              }
+            ],
+            "title": "Negative Ratio"
           }
         },
         "required": [
@@ -2526,9 +2550,19 @@
             "type": "number"
           },
           "negative_ratio": {
-            "description": "the share of the reserve that is Negative samples",
-            "title": "Negative Ratio",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "const": "proportional",
+                "type": "string"
+              }
+            ],
+            "description": "the share of the reserve that is Negative samples, or proportional: the same share of them as of the images with Boxes",
+            "title": "Negative Ratio"
           },
           "reserved": {
             "description": "images reserved for Test that are in the folder",
@@ -4070,7 +4104,7 @@
             }
           },
           {
-            "description": "null: the Test reserve's current one",
+            "description": "a share, or proportional (ADR 0037); null: the Test reserve's current one",
             "in": "query",
             "name": "negative_ratio",
             "required": false,
@@ -4082,10 +4116,14 @@
                   "type": "number"
                 },
                 {
+                  "const": "proportional",
+                  "type": "string"
+                },
+                {
                   "type": "null"
                 }
               ],
-              "description": "null: the Test reserve's current one",
+              "description": "a share, or proportional (ADR 0037); null: the Test reserve's current one",
               "title": "Negative Ratio"
             }
           }

@@ -16,7 +16,7 @@ from jdas.structure import current_test_fingerprint, plan_training_set, write_yo
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
 
-def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog"), reserved=None):
+def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog"), reserved=None, negative_ratio="proportional"):
     """A Pool with `positives` images holding one cat Box, and `negatives` Negative samples.
 
     Every image is decided for the Test reserve. Unless `reserved` names them,
@@ -30,7 +30,8 @@ def pool_with(tmp_path, positives=0, negatives=0, labels=("cat", "dog"), reserve
     if reserved is None:
         reserved = [f"p{i:03d}.jpg" for i in range(9, positives, 10)]
         reserved += [f"n{i:03d}.jpg" for i in range(min(negatives, round(len(reserved) / 9)))]
-    reserve = TestReserve(reserved=set(reserved), not_reserved=set(annotations) - set(reserved))
+    reserve = TestReserve(negative_ratio=negative_ratio, reserved=set(reserved),
+                          not_reserved=set(annotations) - set(reserved))
     return Pool.create(tmp_path, list(labels), annotations, reserve=reserve)
 
 
@@ -81,12 +82,22 @@ def test_annotated_images_not_yet_decided_are_refused_with_a_pointer_to_annotate
         plan_training_set(Pool.open(tmp_path), seed=1)
 
 
-def test_a_test_reserve_short_of_negative_samples_is_warned_about(tmp_path):
-    pool = pool_with(tmp_path, positives=300, negatives=30, reserved=[f"p{i:03d}.jpg" for i in range(30)])
+def test_a_test_reserve_short_of_its_enforced_negative_ratio_is_warned_about(tmp_path):
+    pool = pool_with(tmp_path, positives=300, negatives=30, reserved=[f"p{i:03d}.jpg" for i in range(30)],
+                     negative_ratio=0.1)
 
     plan = plan_training_set(pool, seed=1)
 
     assert any("Test reserve has 0% Negative samples, below its 10%" in w for w in plan.warnings)
+
+
+def test_a_proportional_test_reserve_is_never_warned_about_its_negative_samples(tmp_path):
+    pool = pool_with(tmp_path, positives=300, negatives=30, reserved=[f"p{i:03d}.jpg" for i in range(30)])
+    pool.reshuffle(pool.plan_reshuffle(negative_ratio="proportional"), "2026-11-28T10:00:00")
+
+    plan = plan_training_set(Pool.open(tmp_path), seed=1)
+
+    assert not any("Test reserve has" in w for w in plan.warnings)
 
 
 def test_count_never_shrinks_the_test_split(tmp_path):
@@ -400,8 +411,8 @@ def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
     record = json.loads((out / "jdas_structure.json").read_text())
     assert record["seed"] == 7
     assert record["options"] == {
-        "val": 0.2, "negatives": 0.1, "count": None, "reserve_fraction": 0.1, "reserve_negative_ratio": 0.1,
-        "format": "yolo",
+        "val": 0.2, "negatives": 0.1, "count": None, "reserve_fraction": 0.1,
+        "reserve_negative_ratio": "proportional", "format": "yolo",
     }
     assert record["source"] == str((tmp_path / "images").resolve())
     assert record["counts"] == {split: len(names) for split, names in plan.splits.items()}

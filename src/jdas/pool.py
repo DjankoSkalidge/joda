@@ -6,6 +6,7 @@ import json
 import random
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from jdas.atomic import atomic_replace
 from jdas.box import Box
@@ -13,23 +14,32 @@ from jdas.errors import JdasError
 from jdas.image_formats import IMAGE_EXTENSIONS
 
 METADATA_FILENAME = "jdas_metadata.json"
-FORMAT_VERSION = 3  # 2 added the Test reserve, 3 its Reserve draws (ADR 0035); 1 and 2 are still read
+# 2 added the Test reserve, 3 its Reserve draws (ADR 0035), 4 the proportional Negative ratio (ADR 0037);
+# 1 to 3 are still read
+FORMAT_VERSION = 4
 DEFAULT_RESERVE_FRACTION = 0.1
-DEFAULT_RESERVE_NEGATIVE_RATIO = 0.1
+# No enforced Negative ratio: the reserve takes `fraction` of the Negative samples, as of the images with Boxes,
+# so it holds the Pool's own mix (ADR 0037).
+PROPORTIONAL: Literal["proportional"] = "proportional"
+# PROPORTIONAL, the default, or a share the reserve itself must hold, enforced, set only with --reserve-negatives R
+NegativeRatio = float | Literal["proportional"]
+DEFAULT_RESERVE_NEGATIVE_RATIO: NegativeRatio = PROPORTIONAL
 
 
 @dataclass
 class TestReserve:
     """Which images are decided for the Test reserve (ADR 0008), and how much to reserve.
 
-    `fraction` is the share of images with Boxes to reserve; `negative_ratio` the
-    share of Negative samples the reserve itself should hold.
+    `fraction` is the share of images to reserve. By default the Negative samples
+    are reserved at that same share, PROPORTIONAL, with no ratio of their own
+    (ADR 0037); only a share set with --reserve-negatives makes `negative_ratio`
+    the share of Negative samples the reserve itself must hold, and is checked.
     """
 
     __test__ = False  # not a pytest test class, despite the name
 
     fraction: float = DEFAULT_RESERVE_FRACTION
-    negative_ratio: float = DEFAULT_RESERVE_NEGATIVE_RATIO
+    negative_ratio: NegativeRatio = DEFAULT_RESERVE_NEGATIVE_RATIO
     reserved: set[str] = field(default_factory=set)
     not_reserved: set[str] = field(default_factory=set)
     draw: int = 1  # the Reserve draw: 1 until the first Reshuffle (ADR 0035)
@@ -44,7 +54,7 @@ class EarlierDraw:
     draw: int
     drawn: str | None
     fraction: float
-    negative_ratio: float
+    negative_ratio: NegativeRatio
     reserved: list[str]
 
 
@@ -54,7 +64,7 @@ class ReshufflePlan:
 
     draw: int  # the new Reserve draw's number
     fraction: float
-    negative_ratio: float
+    negative_ratio: NegativeRatio
     reserved: set[str]  # the new Test reserve
     moved_out: int  # annotated images of the current reserve, that go to train and val
     label_gaps: list[str]  # Labels without a Box in the new reserve
@@ -181,8 +191,8 @@ class Pool:
         return self._reserve.fraction
 
     @property
-    def reserve_negative_ratio(self) -> float:
-        """The share of Negative samples the Test reserve should hold."""
+    def reserve_negative_ratio(self) -> NegativeRatio:
+        """The share of Negative samples the Test reserve should hold, or PROPORTIONAL (ADR 0037)."""
         return self._reserve.negative_ratio
 
     def is_reserved(self, name: str) -> bool:
@@ -206,13 +216,16 @@ class Pool:
         """When the current Reserve draw was drawn; None for draw 1, which grew with the Pool."""
         return self._reserve.drawn
 
-    def plan_reshuffle(self, fraction: float | None = None, negative_ratio: float | None = None) -> ReshufflePlan:
+    def plan_reshuffle(
+        self, fraction: float | None = None, negative_ratio: NegativeRatio | None = None
+    ) -> ReshufflePlan:
         """Draw a new Test reserve from the annotated images not reserved now, without writing it (ADR 0035).
 
-        Exactly `fraction` of the images with Boxes, and the Negative samples
-        `negative_ratio` asks for; the current settings when they are None. Too
-        few Negative samples for a `negative_ratio` given is refused; for the
-        Pool's own, the reserve takes them all, with a warning.
+        Exactly `fraction` of the images with Boxes, and of the Negative samples
+        when `negative_ratio` is PROPORTIONAL (ADR 0037), else the ones that
+        ratio asks for; the current settings when they are None. Too few
+        Negative samples are refused only for a share given here, an enforced
+        ratio asked for now; otherwise the reserve takes them all, with a warning.
         """
         fraction = self._reserve.fraction if fraction is None else fraction
         ratio_given = negative_ratio is not None
@@ -231,16 +244,21 @@ class Pool:
             highest = _highest(lambda f: round(f * len(positives)) <= len(free_positives))
             raise JdasError(f"--reserve {fraction:g} needs {take} images with Boxes for the Test reserve, but only "
                             f"{len(free_positives)} are not reserved now; at most {highest:g}")
-        take_negatives = _negatives_for(negative_ratio, take)
         warnings = []
-        if take_negatives > len(free_negatives) and not ratio_given:
-            warnings.append(f"the Test reserve's Negative ratio of {negative_ratio:g} asks for {take_negatives} "
-                            f"Negative samples, but only {len(free_negatives)} are not reserved now; it takes those")
-            take_negatives = len(free_negatives)
+        if negative_ratio == PROPORTIONAL:  # the default: no ratio of their own
+            take_negatives = round(fraction * len(negatives))
+            asks = f"the Pool's own share of Negative samples asks for {take_negatives} of them"
+        else:
+            take_negatives = _negatives_for(negative_ratio, take)
+            asks = f"the Test reserve's Negative ratio of {negative_ratio:g} asks for {take_negatives} Negative samples"
         if take_negatives > len(free_negatives):
-            highest = _highest(lambda r: _negatives_for(r, take) <= len(free_negatives))
-            raise JdasError(f"--reserve-negatives {negative_ratio:g} needs {take_negatives} Negative samples for the "
-                            f"Test reserve, but only {len(free_negatives)} are not reserved now; at most {highest:g}")
+            if ratio_given and negative_ratio != PROPORTIONAL:  # an enforced ratio, asked for now
+                highest = _highest(lambda r: _negatives_for(r, take) <= len(free_negatives))
+                raise JdasError(f"--reserve-negatives {negative_ratio:g} needs {take_negatives} Negative samples for "
+                                f"the Test reserve, but only {len(free_negatives)} are not reserved now; "
+                                f"at most {highest:g}")
+            warnings.append(f"{asks}, but only {len(free_negatives)} are not reserved now; it takes those")
+            take_negatives = len(free_negatives)
 
         reserved = set(self._rng.sample(free_positives, take)) | set(self._rng.sample(free_negatives, take_negatives))
         drawn_labels = {box.label for name in reserved for box in self._annotations[name]}
@@ -264,7 +282,7 @@ class Pool:
                                     draw=plan.draw, drawn=drawn, earlier=earlier)
         self._write()
 
-    def set_reserve_settings(self, fraction: float, negative_ratio: float) -> None:
+    def set_reserve_settings(self, fraction: float, negative_ratio: NegativeRatio) -> None:
         """Change how much is reserved for Test; only while no image is decided yet."""
         check_reserve_settings(fraction, negative_ratio)
         decided = len(self._reserve.reserved) + len(self._reserve.not_reserved)
@@ -301,16 +319,21 @@ class Pool:
 
         Random with chance `fraction`, but forced so that afterwards the reserve
         is never 2 or more behind its target nor more than 1 ahead of it, so the
-        counts never drift; a target of 0 reserves nothing. The target for images with Boxes is `fraction` of
-        them; for Negative samples it is `negative_ratio` of the reserve those
-        images are expected to give, and at least 1, so Negative samples
-        annotated before any image with Boxes can still be reserved.
+        counts never drift; a target of 0 reserves nothing. The target is `fraction`
+        of the images with Boxes, and by default (PROPORTIONAL, ADR 0037) of the
+        Negative samples too. Only an enforced `negative_ratio` makes the Negative
+        samples' target that share of the reserve the images with Boxes are
+        expected to give, and at least 1, so Negative samples annotated before
+        any image with Boxes can still be reserved.
         """
         reserve = self._reserve
         if self._annotations[name]:
             target = reserve.fraction * (tally.positives + 1)
             have = tally.reserved_positives
-        else:
+        elif reserve.negative_ratio == PROPORTIONAL:  # the default: no ratio of their own
+            target = reserve.fraction * (tally.negatives + 1)
+            have = tally.reserved_negatives
+        else:  # an enforced ratio, set with --reserve-negatives R
             ratio = reserve.negative_ratio
             target = ratio / (1 - ratio) * reserve.fraction * tally.positives
             if ratio > 0:
@@ -352,10 +375,12 @@ class Pool:
 
     def _write(self) -> None:
         reserve = self._reserve
-        reshuffled = reserve.draw > 1 or bool(reserve.earlier)
+        proportional = PROPORTIONAL in (reserve.negative_ratio, *(e.negative_ratio for e in reserve.earlier))
+        with_draws = proportional or reserve.draw > 1 or bool(reserve.earlier)
         data = {
-            # Version 2 until the first Reshuffle, so an older jdas reads the Pool until then (ADR 0035).
-            "version": FORMAT_VERSION if reshuffled else 2,
+            # The oldest version that holds the Pool, so an older jdas reads it for as long as it can: 4 while a
+            # ratio is PROPORTIONAL, as a new Pool's is (ADR 0037); else 2 until the first Reshuffle (ADR 0035).
+            "version": FORMAT_VERSION if proportional else 3 if with_draws else 2,
             "labels": self.labels,
             "annotations": {
                 name: {
@@ -372,7 +397,7 @@ class Pool:
                 "not_reserved": sorted(self._reserve.not_reserved),
             },
         }
-        if reshuffled:
+        if with_draws:
             data["test_reserve"] |= {
                 "draw": reserve.draw,
                 "drawn": reserve.drawn,
@@ -387,7 +412,7 @@ class _ReserveTally:
     """How many decided, annotated images have Boxes or not, and how many of each are reserved."""
 
     def __init__(self, pool: Pool):
-        self.positives = self.reserved_positives = self.reserved_negatives = 0
+        self.positives = self.negatives = self.reserved_positives = self.reserved_negatives = 0
         for name, boxes in pool._annotations.items():
             if pool.is_decided(name):
                 self.add(bool(boxes), pool.is_reserved(name))
@@ -397,6 +422,7 @@ class _ReserveTally:
             self.positives += 1
             self.reserved_positives += reserved
         else:
+            self.negatives += 1
             self.reserved_negatives += reserved
 
 
@@ -443,7 +469,7 @@ def _parse_metadata(
     missing = {"version", "labels", "annotations", "discarded"} - data.keys()
     if missing:
         raise damaged(f"missing keys: {', '.join(sorted(missing))}")
-    if data["version"] not in (1, 2, FORMAT_VERSION):
+    if data["version"] not in (1, 2, 3, FORMAT_VERSION):
         raise damaged(f"unsupported version {data['version']!r}, expected {FORMAT_VERSION}")
     if (data["version"] == 1) == ("test_reserve" in data):
         raise damaged("'test_reserve' belongs in version 2, and only there")
@@ -487,7 +513,7 @@ def _parse_metadata(
     both = sorted(set(discarded) & annotations.keys())
     if both:
         raise damaged(f"images both annotated and discarded: {', '.join(both)}")
-    reserve = _parse_reserve(data.get("test_reserve"), damaged, with_draws=data["version"] >= 3)
+    reserve = _parse_reserve(data.get("test_reserve"), damaged, version=data["version"])
     return list(labels), annotations, set(discarded), checked, reserve
 
 
@@ -495,11 +521,28 @@ def _is_share(value: object) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and 0 <= value < 1
 
 
-def check_reserve_settings(fraction: float, negative_ratio: float) -> None:
-    """Refuse a Test reserve fraction or Negative ratio outside 0 to below 1."""
-    for flag, value in (("--reserve", fraction), ("--reserve-negatives", negative_ratio)):
-        if not _is_share(value):
-            raise JdasError(f"{flag} must be at least 0 and below 1, got {value}")
+def check_reserve_settings(fraction: float, negative_ratio: NegativeRatio) -> None:
+    """Refuse a Test reserve fraction, or an enforced Negative ratio, outside 0 to below 1."""
+    if not _is_share(fraction):
+        raise JdasError(f"--reserve must be at least 0 and below 1, got {fraction}")
+    if negative_ratio == PROPORTIONAL:  # the default: no ratio to check
+        return
+    if not _is_share(negative_ratio):
+        raise JdasError(f"--reserve-negatives must be at least 0 and below 1, or {PROPORTIONAL}, got {negative_ratio}")
+
+
+def describe_negative_ratio(negative_ratio: NegativeRatio) -> str:
+    """How the Test reserve's Negative samples are counted, to follow "N% of the images with Boxes, "."""
+    if negative_ratio == PROPORTIONAL:
+        return "the same share of the Negative samples"
+    return f"{negative_ratio:.0%} of it Negative samples"
+
+
+def _ratio(value: object, proportional: bool) -> NegativeRatio | None:
+    """`value` as a Negative ratio; None when it is not one. PROPORTIONAL only when `proportional`."""
+    if proportional and value == PROPORTIONAL:
+        return PROPORTIONAL
+    return float(value) if _is_share(value) else None
 
 
 def _highest(fits) -> float:
@@ -512,16 +555,20 @@ def _negatives_for(negative_ratio: float, positives: int) -> int:
     return round(negative_ratio / (1 - negative_ratio) * positives)
 
 
-def _parse_reserve(raw: object, damaged, with_draws: bool = False) -> TestReserve:
+def _parse_reserve(raw: object, damaged, version: int = 2) -> TestReserve:
     if raw is None:
         return TestReserve()
+    with_draws, proportional = version >= 3, version >= 4
     keys = {"fraction", "negative_ratio", "reserved", "not_reserved"} | (
         {"draw", "drawn", "earlier_draws"} if with_draws else set())
     if not isinstance(raw, dict) or not keys <= raw.keys():
         raise damaged(f"'test_reserve' must be an object with {', '.join(sorted(keys))}")
-    for key in ("fraction", "negative_ratio"):
-        if not _is_share(raw[key]):
-            raise damaged(f"the Test reserve '{key}' must be at least 0 and below 1")
+    if not _is_share(raw["fraction"]):
+        raise damaged("the Test reserve 'fraction' must be at least 0 and below 1")
+    negative_ratio = _ratio(raw["negative_ratio"], proportional)
+    if negative_ratio is None:
+        raise damaged("the Test reserve 'negative_ratio' must be at least 0 and below 1"
+                      + (f", or {PROPORTIONAL!r}" if proportional else ""))
     lists = {}
     for key in ("reserved", "not_reserved"):
         value = raw[key]
@@ -531,13 +578,13 @@ def _parse_reserve(raw: object, damaged, with_draws: bool = False) -> TestReserv
     both = sorted(lists["reserved"] & lists["not_reserved"])
     if both:
         raise damaged(f"images both reserved and not reserved for Test: {', '.join(both)}")
-    reserve = TestReserve(float(raw["fraction"]), float(raw["negative_ratio"]), lists["reserved"], lists["not_reserved"])
+    reserve = TestReserve(float(raw["fraction"]), negative_ratio, lists["reserved"], lists["not_reserved"])
     if with_draws:
         reserve.draw, reserve.drawn = _parse_draw(raw, "the Test reserve", damaged)
         earlier = raw["earlier_draws"]
         if not isinstance(earlier, list):
             raise damaged("'earlier_draws' in 'test_reserve' must be a list")
-        reserve.earlier = [_parse_earlier_draw(entry, damaged) for entry in earlier]
+        reserve.earlier = [_parse_earlier_draw(entry, damaged, proportional) for entry in earlier]
     return reserve
 
 
@@ -550,14 +597,16 @@ def _parse_draw(raw: dict, what: str, damaged) -> tuple[int, str | None]:
     return draw, drawn
 
 
-def _parse_earlier_draw(raw: object, damaged) -> EarlierDraw:
+def _parse_earlier_draw(raw: object, damaged, proportional: bool) -> EarlierDraw:
     keys = {"draw", "drawn", "fraction", "negative_ratio", "reserved"}
     if not isinstance(raw, dict) or not keys <= raw.keys():
         raise damaged(f"each of 'earlier_draws' must be an object with {', '.join(sorted(keys))}")
     draw, drawn = _parse_draw(raw, "an earlier draw", damaged)
-    if not (_is_share(raw["fraction"]) and _is_share(raw["negative_ratio"])):
-        raise damaged(f"Reserve draw {draw}'s 'fraction' and 'negative_ratio' must be at least 0 and below 1")
+    negative_ratio = _ratio(raw["negative_ratio"], proportional)
+    if not _is_share(raw["fraction"]) or negative_ratio is None:
+        raise damaged(f"Reserve draw {draw}'s 'fraction' and 'negative_ratio' must be at least 0 and below 1"
+                      + (f", or 'negative_ratio' {PROPORTIONAL!r}" if proportional else ""))
     reserved = raw["reserved"]
     if not isinstance(reserved, list) or not all(isinstance(x, str) for x in reserved):
         raise damaged(f"'reserved' of Reserve draw {draw} must be a list of filenames")
-    return EarlierDraw(draw, drawn, float(raw["fraction"]), float(raw["negative_ratio"]), list(reserved))
+    return EarlierDraw(draw, drawn, float(raw["fraction"]), negative_ratio, list(reserved))

@@ -45,7 +45,7 @@ folder (except `inspect`), so `jdas annotate ~/projects/cats` annotates `~/proje
 |---|---|
 | `--labels a,b` | The Label set; its order fixes the class IDs. Required for a new Pool; more can be added later with `annotate --labels` |
 | `--reserve F` | The share of images with Boxes reserved for Test (default 0.1) |
-| `--reserve-negatives R` | The share of Negative samples in the Test reserve (default 0.1). Set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
+| `--reserve-negatives R` | By default (`proportional`) the Test reserve takes the same share of the Negative samples as `--reserve` does of the images with Boxes, so it holds the Pool's own mix (ADR 0037). A share R instead makes the reserve itself hold R Negative samples, and is enforced: set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
 
 The reserve settings only affect images not yet decided, so they can only be chosen before the
 first image is annotated, or later with `jdas reshuffle`, which draws a new reserve. **Adopting:** on a folder that already holds a `pool/`, init keeps that
@@ -381,13 +381,16 @@ is refused, and `--all` skips it and says so (see below).
 ```bash
 jdas reshuffle ~/projects/cats                     # shows what it will draw, then asks
 jdas reshuffle ~/projects/cats --reserve 0.15 -y   # a bigger reserve, without asking
+jdas reshuffle ~/projects/cats --reserve-negatives proportional   # the Pool's own share of Negative samples
 ```
 
 Draws a new Test reserve from the annotated images that are not reserved now, for when you have
 looked at the old one too closely (inspecting its Mistakes, fixing its Boxes) to trust its scores
 (ADR 0035). It takes exactly `--reserve` of the images with Boxes and the Negative samples
 `--reserve-negatives` asks for, at random; both default to the Pool's current settings, which a
-reshuffle is the one chance to change. The old reserve goes to train and val. Images annotated
+reshuffle is the one chance to change. With `--reserve-negatives proportional` it takes `--reserve`
+of the Negative samples too, and images annotated later are reserved at that same share, however
+few images with Boxes there are (ADR 0037). The old reserve goes to train and val. Images annotated
 later are decided one by one, as always.
 
 Each reshuffle starts a new *Reserve draw*. Every Training set and run records the draw it was made

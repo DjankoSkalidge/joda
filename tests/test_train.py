@@ -331,7 +331,7 @@ def test_the_pool_options_shape_train_and_val_and_are_recorded(tmp_path):
 
     structured = json.loads((tmp_path / "runs" / "001-yolo26m" / "training_set" / "jdas_structure.json").read_text())
     assert structured["options"] == {
-        "val": 0.1, "negatives": 0.0, "count": 50, "reserve_fraction": 0.1, "reserve_negative_ratio": 0.1,
+        "val": 0.1, "negatives": 0.0, "count": 50, "reserve_fraction": 0.1, "reserve_negative_ratio": "proportional",
         "format": "yolo",
     }
     assert structured["counts"] == {"train": 45, "val": 5, "test": 10}

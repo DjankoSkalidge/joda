@@ -958,7 +958,8 @@ def test_the_reshuffle_preview_says_what_would_move_and_which_runs_stop_being_sc
     preview = c.get("/api/reshuffle")
 
     assert preview.status_code == 200, preview.text
-    assert preview.json() == {"draw": 2, "fraction": DEFAULT_RESERVE_FRACTION, "negative_ratio": 0.1, "into": 1,
+    assert preview.json() == {"draw": 2, "fraction": DEFAULT_RESERVE_FRACTION, "negative_ratio": "proportional",
+                              "into": 1,
                               "into_with_boxes": 1, "out_of": 1, "scored_runs": ["001-yolo26m"], "warnings": []}
     assert commands.list() == []  # nothing was drawn or started
 
@@ -1004,8 +1005,21 @@ def test_the_reshuffle_preview_and_reshuffle_take_new_settings(project, commands
     detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"fraction": 0.3, "negative_ratio": 0.05}))
 
     assert preview.status_code == 200, preview.text
-    assert (preview.json()["fraction"], preview.json()["negative_ratio"], preview.json()["into"]) == (0.3, 0.1, 3)
+    settings = preview.json()
+    assert (settings["fraction"], settings["negative_ratio"], settings["into"]) == (0.3, "proportional", 3)
     assert args_of(detail) == ["reshuffle", "--reserve=0.3", "--reserve-negatives=0.05", "-y", "--", str(project)]
+
+
+def test_the_reshuffle_preview_and_reshuffle_take_a_proportional_negative_ratio(project, commands):
+    a_pool_to_reshuffle(project)
+    c = client(project, commands)
+
+    preview = c.get("/api/reshuffle", params={"negative_ratio": "proportional"})
+    detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"negative_ratio": "proportional"}))
+
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["negative_ratio"] == "proportional"
+    assert args_of(detail) == ["reshuffle", "--reserve-negatives=proportional", "-y", "--", str(project)]
 
 
 def test_a_negative_ratio_given_that_cannot_be_reached_is_refused_with_the_highest_one(project, commands):
@@ -1017,7 +1031,8 @@ def test_a_negative_ratio_given_that_cannot_be_reached_is_refused_with_the_highe
     assert "needs 3 Negative samples" in response.json()["detail"]
 
 
-@pytest.mark.parametrize("settings", [{"fraction": 1}, {"negative_ratio": -0.1}, {"fraction": "half"}])
+@pytest.mark.parametrize("settings", [{"fraction": 1}, {"negative_ratio": -0.1}, {"fraction": "half"},
+                                      {"negative_ratio": "half"}, {"fraction": "proportional"}])
 def test_reshuffle_settings_outside_0_to_below_1_are_refused(project, commands, settings):
     a_pool_to_reshuffle(project)
     c = client(project, commands)

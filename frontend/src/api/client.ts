@@ -31,6 +31,7 @@ export type OptionConfig = Schemas["OptionConfig"];
 export type FamilyConfig = Schemas["FamilyConfig"];
 export type InspectRequest = Schemas["InspectRequest"];
 export type ReshufflePreview = Schemas["ReshufflePreview"];
+export type ReshuffleRequest = Schemas["ReshuffleRequest"];
 export type StatusName = Config["inspect"]["statuses"][number];
 
 /** Why a request got no data: not signed in (an old or missing link), or another error. */

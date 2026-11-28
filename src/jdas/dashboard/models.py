@@ -7,7 +7,7 @@ the front-end build instead of failing quietly in the browser.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,9 @@ from jdas.add_to_pool.shares import ShareType
 from jdas.media import MediaTypes
 
 RunStateName = Literal["running", "finished", "stopped", "failed", "crashed"]
+# A Test reserve's Negative ratio: a share, or "proportional", the same share of the Negative samples as of
+# the images with Boxes (ADR 0037)
+NegativeRatio = Annotated[float, Field(ge=0, lt=1)] | Literal["proportional"]
 
 
 class ErrorDetail(BaseModel):
@@ -53,7 +56,8 @@ class TestReserveSummary(BaseModel):
     __test__ = False  # not a pytest test class, despite the name
 
     fraction: float = Field(description="the share of images with Boxes reserved for Test")
-    negative_ratio: float = Field(description="the share of the reserve that is Negative samples")
+    negative_ratio: NegativeRatio = Field(description="the share of the reserve that is Negative samples, or "
+                                          "proportional: the same share of them as of the images with Boxes")
     reserved: int = Field(description="images reserved for Test that are in the folder")
     reserved_with_boxes: int
     reserved_negatives: int
@@ -400,10 +404,11 @@ class ReshuffleRequest(BaseModel):
 
     fraction: float | None = Field(default=None, ge=0, lt=1,
                                    description="the share of images with Boxes to reserve (--reserve)")
-    negative_ratio: float | None = Field(
-        default=None, ge=0, lt=1,
-        description="the share of Negative samples the new reserve holds (--reserve-negatives); one given is "
-        "refused when there are too few, while the current one takes all there are, with a warning")
+    negative_ratio: NegativeRatio | None = Field(
+        default=None,
+        description="the share of Negative samples the new reserve holds (--reserve-negatives), or proportional: "
+        "the same share of them as of the images with Boxes, from now on (ADR 0037); a share given is refused "
+        "when there are too few, while the current one, and proportional, take all there are, with a warning")
 
     model_config = {"extra": "forbid"}
 
@@ -414,7 +419,8 @@ class ReshufflePreview(BaseModel):
 
     draw: int = Field(description="the new Reserve draw's number")
     fraction: float = Field(description="the share of images with Boxes the new Test reserve takes")
-    negative_ratio: float = Field(description="the share of the new Test reserve that is Negative samples")
+    negative_ratio: NegativeRatio = Field(description="the share of the new Test reserve that is Negative samples, "
+                                          "or proportional (ADR 0037)")
     into: int = Field(description="images that go into the new Test reserve, none of them reserved now")
     into_with_boxes: int = Field(description="of those, the images with Boxes; the rest are Negative samples")
     out_of: int = Field(description="annotated images of the current Test reserve, that go to train and val")
@@ -504,7 +510,7 @@ class TestReserveConfig(BaseModel):
     __test__ = False  # not a pytest test class, despite the name
 
     fraction: float
-    negative_ratio: float
+    negative_ratio: NegativeRatio
 
 
 class Windows(BaseModel):

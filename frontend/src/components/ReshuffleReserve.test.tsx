@@ -113,6 +113,53 @@ describe("Reshuffle Test reserve", () => {
     expect(requests("POST", START)).toEqual([]);
   });
 
+  test("the same share of the Negative samples can be chosen instead of a Negative ratio (ADR 0037)", async () => {
+    const user = userEvent.setup();
+    answer((r) =>
+      r.method === "GET" && r.path === PREVIEW_PATH && r.query.negative_ratio === "proportional"
+        ? { body: { ...preview, negative_ratio: "proportional", into: 15 } }
+        : undefined,
+    );
+    reshufflable();
+    render(<ReshuffleReserve pool={pool()} onStarted={vi.fn()} />);
+    await openDialog(user);
+
+    await user.click(screen.getByLabelText("Same share of the Negative samples, from now on"));
+
+    const dialog = screen.getByRole("dialog");
+    expect(screen.getByLabelText("Negative ratio")).toBeDisabled();
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("the same share of Negative samples"));
+    expect(requests("GET", PREVIEW_PATH).at(-1)?.query).toEqual({ negative_ratio: "proportional" });
+    await user.click(screen.getByRole("button", { name: "Reshuffle for good" }));
+
+    expect(bodyOf("POST", START)).toEqual({ fraction: null, negative_ratio: "proportional" });
+  });
+
+  test("a proportional reserve keeps it unless a Negative ratio is typed in", async () => {
+    const user = userEvent.setup();
+    answer((r) =>
+      r.method === "GET" && r.path === PREVIEW_PATH && r.query.negative_ratio === undefined
+        ? { body: { ...preview, negative_ratio: "proportional" } }
+        : undefined,
+    );
+    reshufflable();
+    render(<ReshuffleReserve pool={pool()} onStarted={vi.fn()} />);
+    await openDialog(user);
+    const same = screen.getByLabelText("Same share of the Negative samples, from now on");
+    const confirm = screen.getByRole("button", { name: "Reshuffle for good" });
+    expect(same).toBeChecked();
+
+    await user.click(same);
+    expect(screen.getByRole("alert")).toHaveTextContent("Type a Negative ratio");
+    expect(confirm).toBeDisabled();
+
+    await user.type(screen.getByLabelText("Negative ratio"), "0.2");
+    await vi.waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+
+    expect(bodyOf("POST", START)).toEqual({ fraction: null, negative_ratio: 0.2 });
+  });
+
   test("Cancel in the dialog reshuffles nothing", async () => {
     const user = userEvent.setup();
     reshufflable();

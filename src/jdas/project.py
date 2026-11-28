@@ -21,6 +21,7 @@ from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
     DEFAULT_RESERVE_NEGATIVE_RATIO,
     METADATA_FILENAME,
+    NegativeRatio,
     Pool,
     TestReserve,
     check_reserve_settings,
@@ -48,7 +49,7 @@ def init_project(
     folder: Path,
     labels: list[str] | None,
     fraction: float | None = None,
-    negative_ratio: float | None = None,
+    negative_ratio: NegativeRatio | None = None,
     command: str | None = None,
 ) -> InitReport:
     """Make `folder` a Project with a new Pool, or adopt the pool/ already in it.

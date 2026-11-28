@@ -13,7 +13,7 @@ from pathlib import Path
 
 from jdas.errors import JdasError
 from jdas.lock import hold_pool
-from jdas.pool import Pool, ReshufflePlan
+from jdas.pool import NegativeRatio, Pool, ReshufflePlan, describe_negative_ratio
 from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.project_log import append_event, now
 from jdas.training_run import best_weights, read_record, reserve_draw_of, running_in
@@ -24,7 +24,7 @@ QUESTION = "Reshuffle the Test reserve? This cannot be undone. [y/N] "
 def reshuffle_project(
     project: Path,
     fraction: float | None,
-    negative_ratio: float | None,
+    negative_ratio: NegativeRatio | None,
     yes: bool,
     ask: Callable[[str], bool | None],
     command_line: str,
@@ -33,7 +33,8 @@ def reshuffle_project(
 ) -> ReshufflePlan | None:
     """Show what a Reshuffle of `project`'s Pool would draw, ask, and draw it; None when the answer is no.
 
-    `fraction` and `negative_ratio` are the new settings, the current ones when None.
+    `fraction` and `negative_ratio` are the new settings, the current ones when None; `negative_ratio`
+    may be PROPORTIONAL (ADR 0037).
     """
     if not (project / PROJECT_FILENAME).is_file():
         raise JdasError(f"{project} is not a Project (it has no {PROJECT_FILENAME})")
@@ -84,7 +85,7 @@ def _show(project: Path, pool: Pool, plan: ReshufflePlan, scored: list[str], say
     say(f"  Into the Test reserve: {_images(plan.moved_in)} ({with_boxes} with Boxes, {negatives} Negative "
         f"{'sample' if negatives == 1 else 'samples'}), none of them reserved now")
     say(f"  Out of it, to train and val: {_images(plan.moved_out)}")
-    say(f"  Settings: {plan.fraction:.0%} of the images with Boxes, {plan.negative_ratio:.0%} of it Negative samples")
+    say(f"  Settings: {plan.fraction:.0%} of the images with Boxes, {describe_negative_ratio(plan.negative_ratio)}")
     if plan.label_gaps:
         say(f"  No Box in the new Test reserve: {', '.join(plan.label_gaps)}")
     if scored:

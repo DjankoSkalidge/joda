@@ -13,7 +13,7 @@ from pathlib import Path
 
 from jdas.box import Box
 from jdas.errors import JdasError
-from jdas.pool import Pool
+from jdas.pool import PROPORTIONAL, Pool
 from jdas.source_folders import left_out_images, normalize, source_folders
 from jdas.yolo_folder import DATA_YAML
 
@@ -163,12 +163,15 @@ def _chosen_labels(pool: Pool, only_labels: list[str] | None) -> list[str]:
 
 
 def _check_reserve_negatives(pool: Pool, reserved: set[str], negative: set[str], warnings: list[str]) -> None:
-    """Warn when the Test reserve holds 2 or more Negative samples fewer than its ratio asks.
+    """Warn when the Test reserve holds 2 or more Negative samples fewer than its enforced ratio asks.
 
     That happens when many Negative samples were annotated before the images
     with Boxes: they were decided while the reserve still needed few of them.
+    By default the reserve has no ratio of its own to fall short of (ADR 0037).
     """
     ratio = pool.reserve_negative_ratio
+    if ratio == PROPORTIONAL:  # the default: nothing to check
+        return
     negatives = len(reserved & negative)
     wanted = ratio / (1 - ratio) * (len(reserved) - negatives)
     if wanted - negatives >= 2:

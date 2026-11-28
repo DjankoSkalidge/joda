@@ -57,6 +57,7 @@ from jdas.dashboard.models import (
     InspectRequest,
     OptionConfig,
     LogEvent,
+    NegativeRatio,
     Nudges,
     PickedFolder,
     PickFolderRequest,
@@ -387,7 +388,8 @@ def create_app(
     @app.get("/api/reshuffle", name="planReshuffle", dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def plan_reshuffle(
         fraction: float | None = Query(None, ge=0, lt=1, description="null: the Test reserve's current one"),
-        negative_ratio: float | None = Query(None, ge=0, lt=1, description="null: the Test reserve's current one"),
+        negative_ratio: NegativeRatio | None = Query(
+            None, description="a share, or proportional (ADR 0037); null: the Test reserve's current one"),
     ) -> ReshufflePreview:
         """What a Reshuffle of the Test reserve would do now with these settings, without drawing it (ADR 0035)."""
         return reshuffle_preview(project, ReshuffleRequest(fraction=fraction, negative_ratio=negative_ratio))

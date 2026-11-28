@@ -737,6 +737,14 @@ def test_the_test_reserve_says_which_reserve_draw_it_is_and_when_it_was_drawn(tm
     assert (after["draw"], after["drawn"]) == (2, "2026-11-27T10:00:00")
 
 
+def test_the_test_reserve_says_when_its_negative_ratio_is_proportional(tmp_path):
+    folder = project(tmp_path)
+    pool = Pool.open(folder / "pool")
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.0, negative_ratio="proportional"), "2026-11-28T10:00:00")
+
+    assert client(folder).get("/api/project").json()["pool"]["test_reserve"]["negative_ratio"] == "proportional"
+
+
 def test_a_run_says_which_reserve_draw_it_trained_under_and_whether_that_is_an_earlier_one(tmp_path):
     folder = project(tmp_path)
     run_folder(folder, "001-yolo26m", record())  # from before Reserve draws: draw 1

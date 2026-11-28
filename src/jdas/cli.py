@@ -23,7 +23,14 @@ from jdas.inspection import (
     find_images,
     manual_boxes_for,
 )
-from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, METADATA_FILENAME, Pool
+from jdas.pool import (
+    DEFAULT_RESERVE_FRACTION,
+    METADATA_FILENAME,
+    PROPORTIONAL,
+    NegativeRatio,
+    Pool,
+    describe_negative_ratio,
+)
 from jdas.project_log import append_event
 from jdas.project_log import now as log_now
 from jdas.annotation import AnnotationSession, Summary
@@ -35,6 +42,16 @@ from jdas.yolo_folder import DATA_YAML
 if TYPE_CHECKING:
     from jdas.detector import Detector
     from jdas.train import Trainer
+
+def _parse_negative_ratio(value: str) -> NegativeRatio:
+    """--reserve-negatives: a share, or PROPORTIONAL (ADR 0037); the share's range is checked by the Pool."""
+    if value == PROPORTIONAL:
+        return PROPORTIONAL
+    try:
+        return float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a number or '{PROPORTIONAL}', got {value!r}") from None
+
 
 def _parse_labels(value: str) -> list[str]:
     return [label.strip() for label in value.split(",")]
@@ -76,9 +93,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "only while no image is decided yet (later, 'jdas reshuffle' draws a new reserve)",
     )
     init.add_argument(
-        "--reserve-negatives", type=float, metavar="R",
-        help="the share of Negative samples the Test reserve holds; set it to the share of empty "
-        f"pictures the model will meet in use (default {DEFAULT_RESERVE_NEGATIVE_RATIO:g})",
+        "--reserve-negatives", type=_parse_negative_ratio, metavar="R",
+        help="by default the Test reserve takes the same share of the Negative samples as --reserve takes of "
+        f"the images with Boxes ('{PROPORTIONAL}'); a share R instead makes the reserve itself hold R Negative "
+        "samples, enforced: set it to the share of empty pictures the model will meet in use",
     )
 
     annotate = sub.add_parser(
@@ -182,8 +200,10 @@ def _add_reshuffle(sub: argparse._SubParsersAction) -> None:
         help="the share of images with Boxes to reserve for Test (default: the Pool's current one)",
     )
     reshuffle.add_argument(
-        "--reserve-negatives", type=float, metavar="R",
-        help="the share of Negative samples the new Test reserve holds (default: the Pool's current one)",
+        "--reserve-negatives", type=_parse_negative_ratio, metavar="R",
+        help="the share of Negative samples the new Test reserve holds, or "
+        f"'{PROPORTIONAL}' for the same share of the Negative samples as --reserve takes of the images with "
+        "Boxes, from now on (default: the Pool's current one)",
     )
     reshuffle.add_argument("-y", "--yes", action="store_true", help="reshuffle without asking")
 
@@ -527,7 +547,7 @@ def _init(args: argparse.Namespace, command_line: str) -> int:
     print(f"{'Adopted the Pool in' if report.adopted else 'Started a Project in'} {report.folder}")
     print(f"  Labels: {', '.join(pool.labels)}")
     print(f"  Test reserve: {pool.reserve_fraction:.0%} of the images with Boxes, "
-          f"{pool.reserve_negative_ratio:.0%} of it Negative samples")
+          f"{describe_negative_ratio(pool.reserve_negative_ratio)}")
     print(f"Next: jdas add-to-pool SOURCE {report.folder} --count N, then jdas annotate {report.folder}")
     return 0
 

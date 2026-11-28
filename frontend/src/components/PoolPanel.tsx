@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, started, type AddToPoolRequest, type Config, type PoolSummary, type ReshufflePreview } from "../api/client";
+import { api, started, type AddToPoolRequest, type Config, type PoolSummary, type ReshufflePreview, type ReshuffleRequest } from "../api/client";
 import { floatOrNull, formatPercent, formatWhen, intOrNull, listOf, usableImages } from "../numbers";
 import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
@@ -91,7 +91,7 @@ function PoolDetails({ pool, onStarted }: { pool: PoolSummary; onStarted: () => 
         <div>
           <dt>Settings</dt>
           <dd>
-            {formatPercent(reserve.fraction)} of images with Boxes, {formatPercent(reserve.negative_ratio)} Negative
+            {formatPercent(reserve.fraction)} of images with Boxes, {negativesWord(reserve.negative_ratio)}
           </dd>
         </div>
         {reserve.draw > 1 && (
@@ -133,13 +133,23 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
   const [previewOf, setPreviewOf] = useState<string | null>(null); // the settings `preview` is for
   const [fraction, setFraction] = useState(""); // empty: the current setting
   const [negatives, setNegatives] = useState("");
+  const [proportional, setProportional] = useState<boolean | null>(null); // null: as the current setting
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [commandId, setCommandId] = useState<string | null>(null);
   const busy = props.pool.open_in ? "The Pool is open in another command" : null;
 
-  const settings = { fraction: floatOrNull(fraction), negative_ratio: floatOrNull(negatives) };
-  const invalid = [settings.fraction, settings.negative_ratio].some((v) => v !== null && !(v >= 0 && v < 1));
+  // A proportional Negative ratio (ADR 0037): the same share of the Negative samples as of the images with Boxes.
+  const nowProportional = current?.negative_ratio === "proportional";
+  const isProportional = proportional ?? nowProportional;
+  const share = floatOrNull(fraction);
+  const ratio = floatOrNull(negatives);
+  const settings: ReshuffleRequest = {
+    fraction: share,
+    negative_ratio: isProportional ? (nowProportional ? null : "proportional") : ratio,
+  };
+  const needsRatio = !isProportional && nowProportional && ratio === null; // no share of its own to keep
+  const invalid = [share, isProportional ? null : ratio].some((v) => v !== null && !(v >= 0 && v < 1));
   const key = JSON.stringify(settings);
 
   const showPreview = async () => {
@@ -158,6 +168,7 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
   // A setting typed in: what the draw would take with it, once typing pauses.
   useEffect(() => {
     if (!open) return;
+    if (needsRatio) return setProblem("Type a Negative ratio, or keep the same share of the Negative samples");
     if (key === previewOf) return setProblem(null); // back to the settings shown
     if (invalid) return setProblem("The share and the Negative ratio must be at least 0 and below 1");
     setProblem(null);
@@ -175,7 +186,7 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [open, key, previewOf, invalid]);
+  }, [open, key, previewOf, invalid, needsRatio]);
 
   const reshuffle = async () => {
     setProblem(null);
@@ -196,10 +207,11 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
     setPreviewOf(null);
     setFraction("");
     setNegatives("");
+    setProportional(null);
     setProblem(null);
   };
 
-  const upToDate = preview !== null && previewOf === key && !invalid && problem === null;
+  const upToDate = preview !== null && previewOf === key && !invalid && !needsRatio && problem === null;
   return (
     <div className="reshuffle">
       {!warning || busy ? (
@@ -241,12 +253,17 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
               <div className="field">
                 <label htmlFor="reshuffle-negatives">Negative ratio</label>
                 <input id="reshuffle-negatives" type="number" step="0.01" min={0} max={0.99} value={negatives}
-                  onChange={(e) => setNegatives(e.target.value)} placeholder={String(current.negative_ratio)} />
+                  onChange={(e) => setNegatives(e.target.value)} disabled={isProportional}
+                  placeholder={nowProportional ? "" : String(current.negative_ratio)} />
               </div>
             </div>
+            <label className="check">
+              <input type="checkbox" checked={isProportional} onChange={(e) => setProportional(e.target.checked)} />{" "}
+              Same share of the Negative samples, from now on
+            </label>
             <p className="hint">
               Empty keeps the current setting. A Negative ratio typed in is refused when there are too few Negative
-              samples; the current one takes all there are.
+              samples; the current one, and the same share, take all there are.
             </p>
             <dl className={`stat-list${upToDate ? "" : " is-stale"}`} aria-busy={!upToDate}>
               <div>
@@ -266,7 +283,7 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
               <div>
                 <dt>Settings</dt>
                 <dd>
-                  {formatPercent(preview.fraction)} of images with Boxes, {formatPercent(preview.negative_ratio)} Negative
+                  {formatPercent(preview.fraction)} of images with Boxes, {negativesWord(preview.negative_ratio)}
                 </dd>
               </div>
             </dl>
@@ -295,6 +312,11 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
       <CommandStatus id={commandId} running="Reshuffling…" done="Reshuffled." onEnd={props.onStarted} />
     </div>
   );
+}
+
+/** "10% Negative", or how a proportional Test reserve counts its Negative samples (ADR 0037). */
+function negativesWord(ratio: number | "proportional"): string {
+  return ratio === "proportional" ? "the same share of Negative samples" : `${formatPercent(ratio)} Negative`;
 }
 
 function imagesWord(count: number): string {
