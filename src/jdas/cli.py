@@ -84,9 +84,9 @@ def _build_parser() -> argparse.ArgumentParser:
     init.add_argument("project", type=Path, help="a new or empty folder, or one holding a pool/ to adopt")
     init.add_argument(
         "--from", dest="source", type=Path, metavar="FOLDER",
-        help="fill the new Pool from a dataset annotated elsewhere (YOLO): its images, copied, and their Boxes; "
-        "an image without a label file is Unannotated, a polygon becomes the Box around it, and the "
-        "dataset's test Split becomes the Test reserve (ADR 0040)",
+        help="fill the new Pool from a dataset annotated elsewhere (YOLO or COCO): its images, copied, and "
+        "their Boxes; a YOLO image without a label file is Unannotated, a polygon becomes the Box around "
+        "it, and the dataset's test Split becomes the Test reserve (ADR 0040)",
     )
     init.add_argument("--format", choices=["auto", "yolo", "coco"], default="auto",
                       help="the dataset's format, with --from (default: auto, told from its files)")
@@ -585,7 +585,8 @@ def _init_from(args: argparse.Namespace, command_line: str) -> int:
     how = f", {report.linked} of them hard links" if report.linked else ", copied"
     print(f"Started a Project in {report.folder} from a {report.format.upper()} dataset: "
           f"{report.images} images{how}")
-    print(f"  {report.annotated} with Boxes, {report.negative} Negative samples, {report.unannotated} Unannotated")
+    negative = f"{report.negative} Negative {'sample' if report.negative == 1 else 'samples'}"
+    print(f"  {report.annotated} with Boxes, {negative}, {report.unannotated} Unannotated")
     print(f"  Labels: {', '.join(pool.labels)}")
     source = "the dataset's test Split" if report.reserve_from_test_split else "drawn"
     reserved = len(pool.reserved())

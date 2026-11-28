@@ -277,11 +277,11 @@ def test_the_import_flags_need_from(tmp_path, capsys):
     assert "go with --from" in capsys.readouterr().err
 
 
-def test_coco_is_not_read_yet(tmp_path, capsys):
+def test_a_yolo_dataset_read_as_coco_says_it_has_no_coco_file(tmp_path, capsys):
     source = ultralytics_dataset(tmp_path / "data")
 
     assert main(["init", str(tmp_path / "cats"), "--from", str(source), "--format", "coco"]) == 1
-    assert "COCO" in capsys.readouterr().err
+    assert "holds no COCO annotation file" in capsys.readouterr().err
 
 
 def test_a_pool_made_from_a_dataset_trains_like_any_other(tmp_path):

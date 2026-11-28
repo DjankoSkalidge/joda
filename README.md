@@ -60,15 +60,21 @@ jdas init ~/projects/cats --from ~/datasets/cats-yolo            # copies the im
 jdas init ~/projects/cats --from ~/datasets/cats-yolo --hardlink # links them: no extra space
 ```
 
-`--from FOLDER` fills the new Pool from a YOLO dataset made elsewhere (COCO is to follow). Every
-image under FOLDER is imported, with its label file found as Ultralytics finds it, so the usual
-layouts all work: `images/<split>/` and `labels/<split>/`, `<split>/images/` and `<split>/labels/`
-(Roboflow), and labels beside their images. FOLDER itself is never changed (ADR 0040).
+`--from FOLDER` fills the new Pool from a YOLO or COCO dataset made elsewhere. FOLDER itself is
+never changed (ADR 0040).
 
-- **Labels** come from `data.yaml`, `classes.txt` or `obj.names`. `--labels` then picks some of
-  them; without any of those files it names the class IDs 0, 1, ... in order.
-- **An image with a label file** is annotated: its Boxes, or a Negative sample when the file is empty.
-  **One without** is Unannotated, for `jdas annotate`.
+- **YOLO**: every image under FOLDER is imported, with its label file found as Ultralytics finds it,
+  so the usual layouts all work: `images/<split>/` and `labels/<split>/`, `<split>/images/` and
+  `<split>/labels/` (Roboflow), and labels beside their images. Labels come from `data.yaml`,
+  `classes.txt` or `obj.names`; without any of those, `--labels` names the class IDs 0, 1, ... in
+  order. An image with a label file is annotated (an empty file: a Negative sample); **one without is
+  Unannotated**, for `jdas annotate`.
+- **COCO**: every `.json` with `images` and `categories` is read, one Split each (from its name, such
+  as `instances_val2017.json`, or its folder). Its images are found beside it, in an `images/` folder,
+  in a folder named after it (`train2017/`), or by name. A listed image with no annotations is a
+  Negative sample; crowd annotations are left out. Boxes measured on the stored pixels of an image
+  with an EXIF rotation are turned with it.
+- **Labels**: `--labels` picks some of the dataset's, in the order that fixes jdas's class IDs.
 - **A polygon** (segmentation) becomes the Box around it. A Box reaching past its image is cut to it.
 - **The Test reserve** is the dataset's `test` Split, and its share stays the one for images annotated
   later (unless `--reserve` is given). `--draw-reserve` draws a new one instead; a dataset without a
