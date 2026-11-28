@@ -14,3 +14,8 @@ frontend/node_modules/
 # Generated from frontend/openapi.json by `npm run types` before every dev, build and typecheck.
 frontend/src/api/schema.ts
 frontend/src/annotate/schema.ts
+
+# Personal notes, kept next to the code but never committed.
+jaco_files/
+# PyCharm's settings for this clone.
+.idea/
