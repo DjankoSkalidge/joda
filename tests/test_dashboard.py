@@ -463,13 +463,13 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch", "Config", "Command"} <= set(
         schema["components"]["schemas"])
     assert set(schema["paths"]) == {
-        "/api/session", "/api/project", "/api/runs", "/api/runs/{name}", "/api/config", "/api/commands",
+        "/api/session", "/api/project", "/api/project/name", "/api/runs", "/api/runs/{name}", "/api/config", "/api/commands",
         "/api/commands/{id}", "/api/commands/{id}/stop", "/api/commands/add-to-pool", "/api/commands/annotate", "/api/commands/train",
         "/api/commands/inspect", "/api/commands/test", "/api/upload-to-pool", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log", "/api/nudge",
         "/api/reshuffle", "/api/commands/reshuffle",
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
-    assert ids == {"getSession", "getProject", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
+    assert ids == {"getSession", "getProject", "setProjectName", "listRuns", "getRun", "getConfig", "listCommands", "getCommand",
                    "startAddToPool", "startAnnotate", "startTrain", "startInspect", "startTest", "uploadToPool", "stopRun", "deleteRun", "pickFolder", "getLog", "getNudge",
                    "planReshuffle", "startReshuffle", "stopCommand"}
     assert "ErrorDetail" in schema["components"]["schemas"]

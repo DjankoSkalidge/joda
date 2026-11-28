@@ -8,7 +8,7 @@ A Pool used to start wherever `add-to-pool` first wrote images, or wherever `ann
 
 - **Keep `annotate --labels` as a second way to start a Pool**: flexible, but a Pool started that way never gets to choose its Test reserve settings, and there would be two entrances to keep alike.
 - **init moves an existing Pool into a new Project**: convenient, but jdas would be moving data, and the runs next to the old Pool would stay behind. Instead init *adopts in place*: run on a folder that already holds `pool/`, it only adds `jdas_project.json` and a missing `runs/`, and changes nothing else.
-- **Store more in `jdas_project.json`** (the Label set, counts, the latest run): every fact already lives in the Pool's Metadata file or in the runs' records, and a second copy goes stale the moment a command runs in a terminal. It holds only a version and the date it was made.
+- **Store more in `jdas_project.json`** (the Label set, counts, the latest run): every fact already lives in the Pool's Metadata file or in the runs' records, and a second copy goes stale the moment a command runs in a terminal. It holds only a version and the date it was made (and, since ADR 0039, the Project's name, which lives nowhere else).
 
 ## Consequences
 

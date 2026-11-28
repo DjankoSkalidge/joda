@@ -32,7 +32,7 @@ A Project is one folder holding a Pool and the Training runs made from it (ADR 0
 
 ```
 cats/
-├── jdas_project.json   marks the folder as a Project (a version and a date, nothing else)
+├── jdas_project.json   marks the folder as a Project (a version, a date, and its name if set)
 ├── pool/               the Pool: images, jdas_metadata.json, manifest.txt
 └── runs/               Training runs: 001-yolo26m/, 002-…
 ```
@@ -497,7 +497,9 @@ since the dev server passes requests on to one port only.
 
 Shows a Project in the browser: its Pool (images by status, Boxes per Label, the Test reserve)
 and its Training runs (running, finished, stopped, failed or crashed, with their scores and
-epochs so far), and the Project log. It stores nothing of its own in the Project (ADR 0012).
+epochs so far), and the Project log. It stores nothing of its own in the Project (ADR 0012). **Edit
+name** in Project details gives the Project a name to be shown by instead of its folder's; it is kept
+as `name` in `jdas_project.json`, and an empty name goes back to the folder's (ADR 0039).
 
 `annotate` and `add-to-pool` append a line to the Project log, `jdas_log.jsonl` in the Project's
 folder, when they end: how many images a session annotated, Discarded or Skipped, which Labels it added,

@@ -73,7 +73,7 @@ _Avoid_: Dataset, Dataset folder, input folder, image folder
 ### Storage
 
 **Project**:
-The folder that holds one Pool together with the Training runs made from it, and the Project's own record. The Pool stays a folder of its own inside it.
+The folder that holds one Pool together with the Training runs made from it, and the Project's own record. The Pool stays a folder of its own inside it. It is shown by its name, set on the Dashboard, or else by its folder's name (ADR 0039).
 _Avoid_: Workspace, dataset, repo
 
 **Metadata file**:

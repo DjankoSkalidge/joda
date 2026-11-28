@@ -40,8 +40,9 @@ export async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): P
   for (const handler of handlers) {
     const reply = handler(record);
     if (reply) {
-      return new Response(JSON.stringify(reply.body), {
-        status: reply.status ?? 200,
+      const status = reply.status ?? 200;
+      return new Response(status === 204 ? null : JSON.stringify(reply.body), { // a 204 has no body at all
+        status,
         headers: { "Content-Type": "application/json" },
       });
     }

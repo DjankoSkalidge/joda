@@ -62,6 +62,7 @@ from jdas.dashboard.models import (
     PickedFolder,
     PickFolderRequest,
     PoolSummary,
+    ProjectNameRequest,
     ProjectSummary,
     ReshufflePreview,
     ReshuffleRequest,
@@ -90,7 +91,7 @@ from jdas.errors import JdasError
 from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, Pool
-from jdas.project import POOL_DIR
+from jdas.project import POOL_DIR, project_name, set_project_name
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.training_run import FAMILIES, OPTIONS, SETTINGS, family_options
 
@@ -143,6 +144,7 @@ def create_app(
     fingerprint_cache = _Cache()
     fingerprints: dict[str, str | None] = {}  # per Label list, for the Pool version under "version"
     fingerprints_lock = threading.Lock()
+    naming = threading.Lock()  # two tabs that rename at once write the record one after the other
 
     def signed_in(request: Request) -> None:
         if not secrets.compare_digest(request.cookies.get(cookie, ""), token):
@@ -206,12 +208,23 @@ def create_app(
         # The Source folders start from the newest run's choice, which changes without the Pool changing.
         choice = newest_choice(project)
         key = f"{key}-{zlib.crc32(repr(choice).encode()):x}" if choice.run else key
+        key = f"{key}-{zlib.crc32(project_name(project).encode()):x}"  # a rename changes nothing else (ADR 0039)
         etag = f'"{server_id}-{key}-{holder.pid}-{holder.started}"' if holder else f'"{server_id}-{key}"'
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})  # type: ignore[return-value]
         response.headers["ETag"] = etag
         summary = pool_cache.get(key, lambda: project_summary(project, choice))
         return summary.model_copy(update={"pool": summary.pool.model_copy(update={"open_in": holder})})
+
+    @app.put("/api/project/name", name="setProjectName", status_code=204,
+             dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def set_name(request: ProjectNameRequest) -> None:
+        """Set the name the Project is shown by, in its jdas_project.json; empty goes back to the folder's (ADR 0039)."""
+        with naming:
+            try:
+                set_project_name(project, request.name)
+            except ValueError as e:
+                raise BadRequest(str(e)) from None
 
     @app.get("/api/runs", name="listRuns", dependencies=[Depends(signed_in)])
     def list_runs() -> list[RunSummary]:

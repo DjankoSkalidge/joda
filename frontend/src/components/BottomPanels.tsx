@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Command, LogEvent, ProjectSummary, RunSummary, Session } from "../api/client";
 import { formatScore } from "../numbers";
 import { ProjectLog } from "./ProjectLog";
+import { RenameProject } from "./RenameProject";
 
 /** Project details on the left, the Project log on the right; folds away under its tab. */
 export function BottomPanels(props: {
@@ -10,6 +11,7 @@ export function BottomPanels(props: {
   commands?: Command[];
   events?: LogEvent[];
   session?: Session;
+  onRenamed?: () => void;
 }) {
   const [open, setOpen] = useState(true);
   return (
@@ -25,7 +27,8 @@ export function BottomPanels(props: {
       </button>
       {open && (
         <div className="bottom-grid">
-          <ProjectDetails project={props.project} runs={props.runs} session={props.session} />
+          <ProjectDetails project={props.project} runs={props.runs} session={props.session}
+            onRenamed={props.onRenamed ?? (() => {})} />
           <ProjectLog commands={props.commands ?? []} events={props.events ?? []} />
         </div>
       )}
@@ -33,7 +36,7 @@ export function BottomPanels(props: {
   );
 }
 
-function ProjectDetails(props: { project?: ProjectSummary; runs?: RunSummary[]; session?: Session }) {
+function ProjectDetails(props: { project?: ProjectSummary; runs?: RunSummary[]; session?: Session; onRenamed: () => void }) {
   const { project, runs, session } = props;
   if (!project) return <div className="panel" />;
   const finished = (runs ?? []).filter((run) => run.state === "finished");
@@ -42,6 +45,7 @@ function ProjectDetails(props: { project?: ProjectSummary; runs?: RunSummary[]; 
     null,
   );
   const rows: [string, string][] = [
+    ["Name", project.name],
     ["Folder", project.path],
     ["Labels", project.pool.labels.join(", ")],
     ["Training runs", `${(runs ?? []).length} (${finished.length} finished)`],
@@ -50,7 +54,10 @@ function ProjectDetails(props: { project?: ProjectSummary; runs?: RunSummary[]; 
   ];
   return (
     <div className="panel">
-      <h2>Project details</h2>
+      <div className="panel-head">
+        <h2>Project details</h2>
+        <RenameProject project={project} onRenamed={props.onRenamed} />
+      </div>
       <dl className="details">
         {rows.map(([term, value]) => (
           <div key={term}>

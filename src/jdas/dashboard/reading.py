@@ -42,7 +42,7 @@ from jdas.errors import JdasError
 from jdas.inspection import ManualStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, Pool
-from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.project import POOL_DIR, RUNS_DIR, project_name
 from jdas.project_log import read_events
 from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
@@ -87,7 +87,8 @@ def pool_version(project: Path) -> str:
 
 def project_summary(project: Path, choice: NewestChoice | None = None) -> ProjectSummary:
     """`choice`: the newest run from the Pool and the Source folders it left out (`newest_choice`)."""
-    return ProjectSummary(name=project.name, path=str(project), pool=pool_summary(project / POOL_DIR, choice))
+    return ProjectSummary(name=project_name(project), folder=project.name, path=str(project),
+                          pool=pool_summary(project / POOL_DIR, choice))
 
 
 class NewestChoice(NamedTuple):

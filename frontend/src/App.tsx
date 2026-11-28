@@ -86,6 +86,10 @@ export function App() {
   const config = usePoll<Config>(loadConfig, 300);
   const session = usePoll<Session>(loadSession, 30);
   const problem = project.problem ?? runs.problem ?? config.problem;
+  const projectName = project.data?.name;
+  useEffect(() => {
+    document.title = projectName ? `${projectName} · jdas Dashboard` : "jdas Dashboard";
+  }, [projectName]);
 
   const [open, setOpen] = useState<Circle | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -244,6 +248,7 @@ export function App() {
           commands={commands.data}
           events={projectLog.data}
           session={session.data}
+          onRenamed={project.refresh}
         />
       </div>
 

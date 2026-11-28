@@ -1606,9 +1606,29 @@
         "title": "PoolSummary",
         "type": "object"
       },
-      "ProjectSummary": {
+      "ProjectNameRequest": {
         "properties": {
           "name": {
+            "description": "the new name; empty goes back to the folder's name",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ProjectNameRequest",
+        "type": "object"
+      },
+      "ProjectSummary": {
+        "properties": {
+          "folder": {
+            "description": "the Project folder's own name, which an empty name goes back to",
+            "title": "Folder",
+            "type": "string"
+          },
+          "name": {
+            "description": "the name the Project is shown by: the one set on the Dashboard, or `folder` (ADR 0039)",
             "title": "Name",
             "type": "string"
           },
@@ -1622,6 +1642,7 @@
         },
         "required": [
           "name",
+          "folder",
           "path",
           "pool"
         ],
@@ -4234,6 +4255,98 @@
           }
         },
         "summary": "Getproject"
+      }
+    },
+    "/api/project/name": {
+      "put": {
+        "description": "Set the name the Project is shown by, in its jdas_project.json; empty goes back to the folder's (ADR 0039).",
+        "operationId": "setProjectName",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Setprojectname"
       }
     },
     "/api/reshuffle": {

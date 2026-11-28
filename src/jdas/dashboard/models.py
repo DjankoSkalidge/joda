@@ -103,13 +103,19 @@ class PoolSummary(BaseModel):
 
 
 class ProjectSummary(BaseModel):
-    name: str
+    name: str = Field(description="the name the Project is shown by: the one set on the Dashboard, or `folder` "
+                      "(ADR 0039)")
+    folder: str = Field(description="the Project folder's own name, which an empty name goes back to")
     path: str
     pool: PoolSummary
 
 
 FIRST_MODEL_STEPS = (50, 100, 150)  # images per Label at which to train a first model, and say so again
 POOL_RUNNING_LOW = 100  # fewer images left to annotate than this: Nudge to Add to Pool
+
+
+class ProjectNameRequest(BaseModel):
+    name: str = Field(description="the new name; empty goes back to the folder's name")
 
 
 class AddToPoolNudge(BaseModel):
