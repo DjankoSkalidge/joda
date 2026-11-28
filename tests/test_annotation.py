@@ -82,14 +82,14 @@ def test_summary_counts_what_happened_this_session(tmp_path):
     session = start(tmp_path, ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"])
     session.add_box(0.1, 0.1, 0.2, 0.2)
     session.save_next()  # annotated
-    session.save_next()  # negative sample
+    session.save_next()  # background image
     session.skip()
     session.discard()
     session.add_box(0.1, 0.1, 0.2, 0.2)
     session.save_next()  # annotated
 
     summary = session.summary
-    assert (summary.annotated, summary.negative, summary.skipped, summary.discarded) == (2, 1, 1, 1)
+    assert (summary.annotated, summary.background, summary.skipped, summary.discarded) == (2, 1, 1, 1)
 
 
 def test_undo_removes_the_most_recent_box(tmp_path):
@@ -295,7 +295,7 @@ def test_saving_again_after_previous_replaces_the_annotation_and_counts_again(tm
 
     assert session.image_name == "b.jpg"
     assert Pool.open(tmp_path).annotation("a.jpg") == []
-    assert (session.summary.annotated, session.summary.negative) == (1, 1)
+    assert (session.summary.annotated, session.summary.background) == (1, 1)
 
 
 def test_previous_reaches_skipped_and_discarded_images(tmp_path):
@@ -386,7 +386,7 @@ def test_the_summary_counts_by_the_labels_being_checked(tmp_path):
 
     session.save_next()  # only a cat Box: no dog or bird found
 
-    assert session.summary.negative == 1 and session.summary.annotated == 0
+    assert session.summary.background == 1 and session.summary.annotated == 0
 
 
 def test_an_ordinary_session_checks_every_label_and_locks_nothing(tmp_path):

@@ -162,7 +162,7 @@ class AnnotationWindow:
         tk.Label(frame, text="All done", font=("TkDefaultFont", 18, "bold")).pack(pady=(0, 16))
         for name, count in [
             ("Annotated", s.annotated),
-            ("Negative samples", s.negative),
+            ("Background images", s.background),
             ("Discarded", s.discarded),
             ("Skipped", s.skipped),
         ]:

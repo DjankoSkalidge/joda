@@ -25,7 +25,7 @@ export function TrainDialog(props: {
   const [otherModel, setOtherModel] = useState(""); // typed when model is OTHER
   const [note, setNote] = useState("");
   const [val, setVal] = useState("");
-  const [negatives, setNegatives] = useState("");
+  const [backgrounds, setBackgrounds] = useState("");
   const [count, setCount] = useState("");
   const [seed, setSeed] = useState("");
   const [name, setName] = useState("");
@@ -64,7 +64,7 @@ export function TrainDialog(props: {
       note: note.trim() || null,
       name: name.trim() || null,
       val: floatOrNull(val),
-      negatives: floatOrNull(negatives),
+      backgrounds: floatOrNull(backgrounds),
       count: intOrNull(count),
       seed: intOrNull(seed),
       only_labels: leftOut.length > 0 ? trained : null,
@@ -172,7 +172,7 @@ export function TrainDialog(props: {
               </div>
               <p className="hint">
                 {leftOut.length === 0
-                  ? "All of them. Untick one to leave its Boxes out: images with only those become Negative samples."
+                  ? "All of them. Untick one to leave its Boxes out: images with only those become Background images."
                   : "Boxes of unticked Labels are left out, and images need only be checked for the ticked ones. Scores compare only with runs on the same Labels."}
               </p>
             </fieldset>
@@ -183,8 +183,8 @@ export function TrainDialog(props: {
               <input id="train-val" type="number" step="0.05" min={0.01} max={0.99} value={val} onChange={(e) => setVal(e.target.value)} placeholder={String(config?.train.val ?? "")} />
             </div>
             <div className="field">
-              <label htmlFor="train-negatives">Negative ratio</label>
-              <input id="train-negatives" type="number" step="0.05" min={0} max={0.99} value={negatives} onChange={(e) => setNegatives(e.target.value)} placeholder={String(config?.train.negatives ?? "")} />
+              <label htmlFor="train-backgrounds">Background ratio</label>
+              <input id="train-backgrounds" type="number" step="0.05" min={0} max={0.99} value={backgrounds} onChange={(e) => setBackgrounds(e.target.value)} placeholder={String(config?.train.backgrounds ?? "")} />
             </div>
           </div>
           <div className="field-row">

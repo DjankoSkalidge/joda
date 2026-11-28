@@ -70,7 +70,7 @@ def open_inspection(options: InspectOptions, load_model: LoadModel, say: Say) ->
         raise JdasError(f"{o.folder} is not a folder")
     if o.mistakes and o.status and not {STATUSES[s] for s in o.status} & JUDGED:
         raise JdasError(
-            f"--mistakes judges only annotated and negative images; --status {' '.join(o.status)} has none"
+            f"--mistakes judges only annotated and background images; --status {' '.join(o.status)} has none"
         )
     images = find_images(o.folder)
     if not images:
@@ -140,8 +140,8 @@ def _count_judged(folder: Path, images: list[str], ground_truth: GroundTruth | N
         )
     judged = sum(1 for name in images if ground_truth.lookup(name)[0] in JUDGED)
     if not judged:
-        raise JdasError(f"no annotated or negative images in {folder} to judge for Mistakes")
-    say(f"{judged} of {len(images)} images can be judged for Mistakes (annotated or negative)")
+        raise JdasError(f"no annotated or background images in {folder} to judge for Mistakes")
+    say(f"{judged} of {len(images)} images can be judged for Mistakes (annotated or background)")
 
 
 def _images_in_test_reserve(folder: Path, images: list[str], model_labels: list[str], say: Say) -> list[str]:

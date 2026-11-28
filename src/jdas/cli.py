@@ -17,14 +17,14 @@ from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
     METADATA_FILENAME,
     PROPORTIONAL,
-    NegativeRatio,
+    BackgroundRatio,
     Pool,
-    describe_negative_ratio,
+    describe_background_ratio,
 )
 from jdas.project_log import append_event
 from jdas.project_log import now as log_now
 from jdas.annotation import AnnotationSession, Summary
-from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
+from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.source_folders import BY_HAND
 from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP
 from jdas.yolo_folder import DATA_YAML
@@ -33,8 +33,8 @@ if TYPE_CHECKING:
     from jdas.detector import Detector
     from jdas.train import Trainer
 
-def _parse_negative_ratio(value: str) -> NegativeRatio:
-    """--reserve-negatives: a share, or PROPORTIONAL (ADR 0037); the share's range is checked by the Pool."""
+def _parse_background_ratio(value: str) -> BackgroundRatio:
+    """--reserve-backgrounds: a share, or PROPORTIONAL (ADR 0037); the share's range is checked by the Pool."""
     if value == PROPORTIONAL:
         return PROPORTIONAL
     try:
@@ -96,10 +96,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "only while no image is decided yet (later, 'jdas reshuffle' draws a new reserve)",
     )
     init.add_argument(
-        "--reserve-negatives", type=_parse_negative_ratio, metavar="R",
-        help="by default the Test reserve takes the same share of the Negative samples as --reserve takes of "
-        f"the images with Boxes ('{PROPORTIONAL}'); a share R instead makes the reserve itself hold R Negative "
-        "samples, enforced: set it to the share of empty pictures the model will meet in use",
+        "--reserve-backgrounds", type=_parse_background_ratio, metavar="R",
+        help="by default the Test reserve takes the same share of the Background images as --reserve takes of "
+        f"the images with Boxes ('{PROPORTIONAL}'); a share R instead makes the reserve itself hold R Background "
+        "images, enforced: set it to the share of empty pictures the model will meet in use",
     )
 
     annotate = sub.add_parser(
@@ -191,7 +191,7 @@ def _add_reshuffle(sub: argparse._SubParsersAction) -> None:
         "reshuffle",
         help="draw a new Test reserve from the images not reserved now",
         description="Draw a new Test reserve for PROJECT's Pool, from the annotated images that are not reserved "
-        "now: the share of images with Boxes --reserve asks for, and the Negative samples --reserve-negatives asks "
+        "now: the share of images with Boxes --reserve asks for, and the Background images --reserve-backgrounds asks "
         "for, at random. The old reserve goes to train and val, and a new Reserve draw begins. Runs trained under an "
         "earlier draw learned from some of the new reserve's images, so 'jdas test' no longer scores them; their "
         "own scores are kept, and they can still be inspected (ADR 0035). It shows what it will do and asks first. "
@@ -203,9 +203,9 @@ def _add_reshuffle(sub: argparse._SubParsersAction) -> None:
         help="the share of images with Boxes to reserve for Test (default: the Pool's current one)",
     )
     reshuffle.add_argument(
-        "--reserve-negatives", type=_parse_negative_ratio, metavar="R",
-        help="the share of Negative samples the new Test reserve holds, or "
-        f"'{PROPORTIONAL}' for the same share of the Negative samples as --reserve takes of the images with "
+        "--reserve-backgrounds", type=_parse_background_ratio, metavar="R",
+        help="the share of Background images the new Test reserve holds, or "
+        f"'{PROPORTIONAL}' for the same share of the Background images as --reserve takes of the images with "
         "Boxes, from now on (default: the Pool's current one)",
     )
     reshuffle.add_argument("-y", "--yes", action="store_true", help="reshuffle without asking")
@@ -267,20 +267,20 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             help=f"fraction of the images not reserved for Test that go to val (default {DEFAULT_VAL:g})",
         )
         pool.add_argument(
-            "--negatives", type=float, metavar="R",
-            help=f"Negative ratio in train and val, 0 to below 1 (default {DEFAULT_NEGATIVE_RATIO:g}; "
+            "--backgrounds", type=float, metavar="R",
+            help=f"Background ratio in train and val, 0 to below 1 (default {DEFAULT_BACKGROUND_RATIO:g}; "
             "an explicit ratio that cannot be reached is an error)",
         )
         pool.add_argument(
             "--count", type=int, metavar="N",
-            help="use N images for train and val, picked at random, with the Negative ratio inside "
+            help="use N images for train and val, picked at random, with the Background ratio inside "
             "them; the test Split is always the whole Test reserve (default: every usable image)",
         )
         pool.add_argument("--seed", type=int, help="seed for train and val (default: random, recorded)")
         pool.add_argument(
             "--only-labels", type=_parse_labels, metavar="LABELS",
             help="train on these Labels only, comma-separated, e.g. pigeon,sparrow; Boxes of other Labels "
-            "are left out, so an image with only those is a Negative sample, and images need only be "
+            "are left out, so an image with only those is a Background image, and images need only be "
             "checked for these (default: the whole Label set)",
         )
         pool.add_argument(
@@ -373,7 +373,7 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--status", nargs="+", choices=list(STATUSES), metavar="STATUS",
         help=f"show only the Pool images with these statuses, one or more of: {', '.join(STATUSES)}; "
-        "e.g. --status annotated negative; FOLDER must be a Pool (default: every image)",
+        "e.g. --status annotated background; FOLDER must be a Pool (default: every image)",
     )
     parser.add_argument(
         "--test-reserve", action="store_true",
@@ -387,7 +387,7 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
     )
     parser.add_argument(
         "--mistakes", action="store_true",
-        help="show only the Mistakes: annotated and negative images where the Predictions at the "
+        help="show only the Mistakes: annotated and background images where the Predictions at the "
         "Confidence threshold miss a Ground Truth Box or add one; toggle it in the window with W. "
         "FOLDER needs Ground Truth (default: every image)",
     )
@@ -553,13 +553,13 @@ def _init(args: argparse.Namespace, command_line: str) -> int:
         return _init_from(args, command_line)
     if args.hardlink or args.draw_reserve or args.format != "auto":
         raise JdasError("--format, --hardlink and --draw-reserve go with --from")
-    report = init_project(args.project, args.labels, args.reserve, args.reserve_negatives,
+    report = init_project(args.project, args.labels, args.reserve, args.reserve_backgrounds,
                           command=command_line)
     pool = report.pool
     print(f"{'Adopted the Pool in' if report.adopted else 'Started a Project in'} {report.folder}")
     print(f"  Labels: {', '.join(pool.labels)}")
     print(f"  Test reserve: {pool.reserve_fraction:.0%} of the images with Boxes, "
-          f"{describe_negative_ratio(pool.reserve_negative_ratio)}")
+          f"{describe_background_ratio(pool.reserve_background_ratio)}")
     print(f"Next: jdas add-to-pool SOURCE {report.folder} --count N, then jdas annotate {report.folder}")
     return 0
 
@@ -568,20 +568,21 @@ def _init_from(args: argparse.Namespace, command_line: str) -> int:
     from jdas.project import init_from_dataset
 
     report = init_from_dataset(args.project, args.source, args.format, args.labels, args.reserve,
-                               args.reserve_negatives, args.hardlink, args.draw_reserve, command=command_line)
+                               args.reserve_backgrounds, args.hardlink, args.draw_reserve, command=command_line)
     for warning in report.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)
     pool = report.pool
     how = f", {report.linked} of them hard links" if report.linked else ", copied"
     print(f"Started a Project in {report.folder} from a {report.format.upper()} dataset: "
           f"{report.images} images{how}")
-    negative = f"{report.negative} Negative {'sample' if report.negative == 1 else 'samples'}"
-    print(f"  {report.annotated} with Boxes, {negative}, {report.unannotated} Unannotated")
+    background = f"{report.background} Background {'image' if report.background == 1 else 'images'}"
+    print(f"  {report.annotated} with Boxes, {background}, {report.unannotated} Unannotated")
     print(f"  Labels: {', '.join(pool.labels)}")
     source = "the dataset's test Split" if report.reserve_from_test_split else "drawn"
     reserved = len(pool.reserved())
     print(f"  Test reserve: {reserved} {'image' if reserved == 1 else 'images'}, {source}; later images "
-          f"{pool.reserve_fraction:.0%} of those with Boxes, {describe_negative_ratio(pool.reserve_negative_ratio)}")
+          f"{pool.reserve_fraction:.0%} of those with Boxes, "
+          f"{describe_background_ratio(pool.reserve_background_ratio)}")
     print(f"Next: jdas annotate {report.folder}" if report.unannotated else f"Next: jdas train yolo {report.folder}")
     return 0
 
@@ -655,11 +656,11 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
 def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str],
                   only: list[str] | None) -> None:
     """One line in the Project log, unless the session changed nothing (ADR 0016)."""
-    if not (summary.annotated or summary.negative or summary.discarded or added):
+    if not (summary.annotated or summary.background or summary.discarded or added):
         return
     append_event(folder, {
         "event": "annotate", "started": started, "ended": log_now(), "command": command_line,
-        "annotated": summary.annotated, "negative": summary.negative, "discarded": summary.discarded,
+        "annotated": summary.annotated, "background": summary.background, "discarded": summary.discarded,
         "skipped": summary.skipped, "added_labels": added,
         "checked_labels": only,  # null: every Label (ADR 0034)
     })
@@ -769,7 +770,7 @@ def _reshuffle(args: argparse.Namespace, command_line: str, ask: Callable[[str],
     from jdas.reshuffle import reshuffle_project
     from jdas.train import ask_in_terminal
 
-    reshuffle_project(args.project.expanduser().resolve(), args.reserve, args.reserve_negatives, args.yes,
+    reshuffle_project(args.project.expanduser().resolve(), args.reserve, args.reserve_backgrounds, args.yes,
                       ask or (lambda question: ask_in_terminal(question, default=False)), command_line)
     return 0
 
@@ -797,7 +798,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
     if folder.is_dir() and not is_pool and not is_set:
         raise JdasError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'jdas annotate' "
                         f"on it first) nor a Training set (it has no {DATA_YAML})")
-    pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "negatives", "count", "seed", "only_labels",
+    pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "backgrounds", "count", "seed", "only_labels",
                                                                      "without_folders")
                     if getattr(args, name) is not None]
     if not is_pool:
@@ -808,7 +809,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
     plan = plan_training_set(
         Pool.open(folder),
         val=DEFAULT_VAL if args.val is None else args.val,
-        negatives=args.negatives,
+        backgrounds=args.backgrounds,
         seed=args.seed,
         count=args.count,
         only_labels=args.only_labels,
@@ -824,18 +825,18 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
 
 def _summary_table(plan: Plan) -> str:
     labels = plan.labels
-    rows = [["Split", "Images", "Negatives", "", *labels]]
+    rows = [["Split", "Images", "Backgrounds", "", *labels]]
     for split in SPLITS:
         names = plan.splits[split]
         if not names:
             continue
-        negatives = sum(1 for n in names if not plan.boxes(n))
+        backgrounds = sum(1 for n in names if not plan.boxes(n))
         per_label = {label: 0 for label in labels}
         for name in names:
             for box in plan.boxes(name):
                 per_label[box.label] += 1
         rows.append([
-            split, str(len(names)), str(negatives), f"({negatives / len(names):.0%})",
+            split, str(len(names)), str(backgrounds), f"({backgrounds / len(names):.0%})",
             *(str(per_label[label]) for label in labels),
         ])
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]

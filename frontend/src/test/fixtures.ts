@@ -33,7 +33,7 @@ export const config: Config = {
       },
     ],
     val: 0.2,
-    negatives: 0.1,
+    backgrounds: 0.1,
     settings: { epochs: 150, patience: 30, imgsz: 640, batch: 0.85, cache: "ram" },
     options: [
       { key: "epochs", label: "Epochs", kind: "int", help: "train at most N epochs", low: 1, above: false, high: null, step: null, choices: [], default: null },
@@ -46,8 +46,8 @@ export const config: Config = {
       { key: "lr0", label: "Learning rate (lr0)", kind: "float", help: "the learning rate", low: 0, above: true, high: 1, step: null, choices: [], default: null },
     ],
   },
-  inspect: { min_confidence: 0.25, min_confidence_lowest: 0.05, min_confidence_highest: 0.95, statuses: ["annotated", "negative"] },
-  test_reserve: { fraction: 0.1, negative_ratio: "proportional" },
+  inspect: { min_confidence: 0.25, min_confidence_lowest: 0.05, min_confidence_highest: 0.95, statuses: ["annotated", "background"] },
+  test_reserve: { fraction: 0.1, background_ratio: "proportional" },
   windows: { available: true, reason: null },
 };
 

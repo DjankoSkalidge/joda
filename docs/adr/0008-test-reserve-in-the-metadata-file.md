@@ -7,15 +7,15 @@ Annotate makes the decision because it is the command that writes Annotations: t
 ## How an image is decided
 
 - **Images with Boxes** are reserved at random with chance `fraction` (default 10%), but forced so the reserve is never 2 or more behind `fraction` × the decided images with Boxes, nor more than 1 ahead. Random choice avoids following a pattern in file names, such as every tenth photo of a shoot; the forcing keeps small Pools on target.
-- **Negative samples** are reserved against the reserve's own `negative_ratio` (default 10%). Their target is counted from the reserve the images with Boxes are expected to give, and is at least 1, so Negative samples annotated before any image with Boxes still have a chance of being reserved.
-- **The order caveat.** If many Negative samples are annotated before the images with Boxes, most of them are decided while the reserve still needs few, and it can end up short. Building a Training set warns about that; Negative samples annotated later are reserved until the reserve has caught up.
+- **Background images** are reserved against the reserve's own `background_ratio` (default 10%). Their target is counted from the reserve the images with Boxes are expected to give, and is at least 1, so Background images annotated before any image with Boxes still have a chance of being reserved.
+- **The order caveat.** If many Background images are annotated before the images with Boxes, most of them are decided while the reserve still needs few, and it can end up short. Building a Training set warns about that; Background images annotated later are reserved until the reserve has caught up.
 
-## Two Negative ratios
+## Two Background ratios
 
-The reserve's `negative_ratio` is a setting of the Pool (later set by `init`), separate from `--negatives` for train and val:
+The reserve's `background_ratio` is a setting of the Pool (later set by `init`), separate from `--backgrounds` for train and val:
 
 - **The reserve's ratio describes the world the model will be used in.** The test Split must be the same for every run, so a run cannot trim it to its own ratio. It should hold about the share of empty pictures the model will meet in use, or the test scores misjudge its false alarms.
-- **`--negatives` is a training setting.** Two runs with different `--negatives` are still scored on the same test Split, so the comparison between them is fair.
+- **`--backgrounds` is a training setting.** Two runs with different `--backgrounds` are still scored on the same test Split, so the comparison between them is fair.
 
 ## Considered Options
 
@@ -29,7 +29,7 @@ The reserve's `negative_ratio` is a setting of the Pool (later set by `init`), s
 
 ## Consequences
 
-- `fraction` and `negative_ratio` are stored in the Metadata file instead of `structure --test` on every run. Changing them only affects images not decided yet; nothing already reserved moves out.
+- `fraction` and `background_ratio` are stored in the Metadata file instead of `structure --test` on every run. Changing them only affects images not decided yet; nothing already reserved moves out.
 - Decisions are random and not seeded; that is fine, because they are recorded.
 - Reserved images can still have their Boxes fixed (`--redo`, box tightening), become Incomplete through a new Label, or be Discarded; an Incomplete or Discarded image drops out of the test Split but stays reserved. A Discarded image no longer counts towards the reserve, so later images top it up. Forbidding edits would leave wrong Boxes in the very images every run is measured on.
 - Because the test Split can still change that way, and grows with the Pool, every score records a fingerprint of the test Split it was measured on: a short hash of its images' names, their Boxes and the Label set, cheap enough to compute on every run. The same fingerprint means two scores are directly comparable; a different one means the old model must first be scored again on the current test Split (`jdas test`, ADR 0023). Since the reserve grows as images are annotated, fingerprints usually differ between runs with annotating in between.

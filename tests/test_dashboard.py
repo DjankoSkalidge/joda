@@ -121,7 +121,7 @@ def test_the_project_summary_counts_the_pool(tmp_path):
 
     assert project_["name"] == "cats"
     assert summary["labels"] == ["cat", "dog", "bird"]
-    assert summary["images"] == {"total": 5, "annotated": 0, "negative": 1, "incomplete": 1,
+    assert summary["images"] == {"total": 5, "annotated": 0, "background": 1, "incomplete": 1,
                                  "unannotated": 2, "discarded": 1}
     # a.jpg was checked for cat and dog before bird was added; b.jpg for all three
     assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1, "checked": 2, "to_check": 0},
@@ -299,9 +299,9 @@ def with_model(folder, name, **changes):
 
 def log(folder, *events):
     with open(folder / "jdas_log.jsonl", "a") as f:
-        for ended, annotated, negative, discarded in events:
+        for ended, annotated, background, discarded in events:
             f.write(json.dumps({"event": "annotate", "started": ended, "ended": ended, "command": "jdas annotate",
-                                "annotated": annotated, "negative": negative, "discarded": discarded, "skipped": 0,
+                                "annotated": annotated, "background": background, "discarded": discarded, "skipped": 0,
                                 "added_labels": []}) + "\n")
 
 
@@ -320,7 +320,7 @@ def test_annotations_saved_after_the_newest_run_with_a_model_began_nudge(tmp_pat
         ("2026-11-21T09:00:00", 30, 2, 1), ("2026-11-21T15:00:00", 7, 0, 0))
 
     assert train_nudge(folder) == {
-        "kind": "new_data", "run": "001-yolo26m", "annotated": 37, "negative": 2, "sessions": 2,
+        "kind": "new_data", "run": "001-yolo26m", "annotated": 37, "background": 2, "sessions": 2,
         "test_reserve_changed": False, "images_per_label": None, "draw": None,
     }
 
@@ -763,12 +763,12 @@ def test_the_test_reserve_says_which_reserve_draw_it_is_and_when_it_was_drawn(tm
     assert (after["draw"], after["drawn"]) == (2, "2026-11-27T10:00:00")
 
 
-def test_the_test_reserve_says_when_its_negative_ratio_is_proportional(tmp_path):
+def test_the_test_reserve_says_when_its_background_ratio_is_proportional(tmp_path):
     folder = project(tmp_path)
     pool = Pool.open(folder / "pool")
-    pool.reshuffle(pool.plan_reshuffle(fraction=0.0, negative_ratio="proportional"), "2026-11-28T10:00:00")
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.0, background_ratio="proportional"), "2026-11-28T10:00:00")
 
-    assert client(folder).get("/api/project").json()["pool"]["test_reserve"]["negative_ratio"] == "proportional"
+    assert client(folder).get("/api/project").json()["pool"]["test_reserve"]["background_ratio"] == "proportional"
 
 
 def test_a_run_says_which_reserve_draw_it_trained_under_and_whether_that_is_an_earlier_one(tmp_path):
@@ -789,7 +789,7 @@ def test_after_a_reshuffle_the_train_nudge_says_no_model_is_trained_on_the_new_d
     reshuffled(folder)
 
     assert train_nudge(folder) == {
-        "kind": "new_draw", "run": "001-yolo26m", "annotated": 0, "negative": 0, "sessions": 0,
+        "kind": "new_draw", "run": "001-yolo26m", "annotated": 0, "background": 0, "sessions": 0,
         "test_reserve_changed": None, "images_per_label": None, "draw": 2,
     }
 

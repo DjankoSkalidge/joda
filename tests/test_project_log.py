@@ -104,7 +104,7 @@ def test_annotate_logs_what_the_session_did(tmp_path):
     def work(session):
         session.boxes = [Box("cat", .5, .5, .2, .2)]
         session.save_next()
-        session.save_next()  # no Boxes: a Negative sample
+        session.save_next()  # no Boxes: a Background image
         session.skip()
         session.discard()
 
@@ -112,7 +112,7 @@ def test_annotate_logs_what_the_session_did(tmp_path):
 
     [event] = events(folder)
     assert event["event"] == "annotate"
-    assert (event["annotated"], event["negative"], event["skipped"], event["discarded"]) == (1, 1, 1, 1)
+    assert (event["annotated"], event["background"], event["skipped"], event["discarded"]) == (1, 1, 1, 1)
     assert event["added_labels"] == []
     assert event["command"].startswith("jdas annotate")
 
@@ -127,7 +127,7 @@ def test_annotate_logs_even_when_the_window_ends_in_an_error(tmp_path):
     with pytest.raises(RuntimeError):
         annotate([str(folder)], work)
 
-    assert events(folder)[0]["negative"] == 1
+    assert events(folder)[0]["background"] == 1
 
 
 def test_a_session_that_changed_nothing_is_not_logged(tmp_path):
@@ -207,6 +207,21 @@ def test_the_dashboard_reads_lines_written_before_lost_was_renamed_discarded(tmp
     c.cookies.set("jdas_token_8359", "t")
 
     assert [e["discarded"] for e in c.get("/api/log").json()] == [3, 4]
+
+
+def test_the_dashboard_reads_lines_written_before_negative_was_renamed_background(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from jdas.dashboard.app import create_app
+
+    folder = project(tmp_path)
+    append_event(folder / "pool", {"event": "annotate", "annotated": 2, "negative": 3, "added_labels": []})
+    append_event(folder / "pool", {"event": "annotate", "annotated": 1, "background": 4, "added_labels": []})
+    c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
+    c.cookies.set("jdas_token_8359", "t")
+
+    assert [e["background"] for e in c.get("/api/log").json()] == [3, 4]
 
 
 def test_annotate_logs_the_labels_a_session_checked(tmp_path):

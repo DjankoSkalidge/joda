@@ -87,7 +87,7 @@ def test_an_image_without_a_label_file_is_only_a_warning(tmp_path):
     result = check_yolo_folder(root)
 
     assert result.warnings == [
-        "1 image(s) in the train Split have no label file; they are trained as Negative samples"
+        "1 image(s) in the train Split have no label file; they are trained as Background images"
     ]
 
 

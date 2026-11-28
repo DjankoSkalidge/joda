@@ -64,7 +64,7 @@ from jdas.dashboard.models import (
     MarkRequest,
     OptionConfig,
     LogEvent,
-    NegativeRatio,
+    BackgroundRatio,
     Nudges,
     PickedFolder,
     PickFolderRequest,
@@ -100,9 +100,9 @@ from jdas.dashboard.reading import (
 from jdas.errors import JdasError
 from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
-from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_NEGATIVE_RATIO, Pool
+from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_BACKGROUND_RATIO, Pool
 from jdas.project import POOL_DIR, project_name, set_project_name
-from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, current_test_fingerprint
+from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.training_run import FAMILIES, OPTIONS, SETTINGS, family_options
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -313,7 +313,7 @@ def create_app(
                                        options=[o.key for o in family_options(f)], sizes=dict(f.sizes),
                                        batch_share=f.batch_share, suffix=f.suffix)
                           for f in FAMILIES.values()],
-                val=DEFAULT_VAL, negatives=DEFAULT_NEGATIVE_RATIO, settings=SETTINGS,
+                val=DEFAULT_VAL, backgrounds=DEFAULT_BACKGROUND_RATIO, settings=SETTINGS,
                 options=[OptionConfig(key=o.key, label=o.label, kind=o.kind, help=o.help, low=o.low, above=o.above,
                                       high=o.high, step=o.step, choices=list(o.choices), default=o.default)
                          for o in OPTIONS],
@@ -324,7 +324,7 @@ def create_app(
                 min_confidence_highest=MAX_THRESHOLD, statuses=cast(list[StatusName], list(STATUSES)),
             ),
             test_reserve=TestReserveConfig(fraction=DEFAULT_RESERVE_FRACTION,
-                                           negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO),
+                                           background_ratio=DEFAULT_RESERVE_BACKGROUND_RATIO),
             windows=Windows(available=commands.windows_reason is None, reason=commands.windows_reason),
         )
 
@@ -503,11 +503,11 @@ def create_app(
     @app.get("/api/reshuffle", name="planReshuffle", dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def plan_reshuffle(
         fraction: float | None = Query(None, ge=0, lt=1, description="null: the Test reserve's current one"),
-        negative_ratio: NegativeRatio | None = Query(
+        background_ratio: BackgroundRatio | None = Query(
             None, description="a share, or proportional (ADR 0037); null: the Test reserve's current one"),
     ) -> ReshufflePreview:
         """What a Reshuffle of the Test reserve would do now with these settings, without drawing it (ADR 0035)."""
-        return reshuffle_preview(project, ReshuffleRequest(fraction=fraction, negative_ratio=negative_ratio))
+        return reshuffle_preview(project, ReshuffleRequest(fraction=fraction, background_ratio=background_ratio))
 
     @app.post("/api/commands/reshuffle", name="startReshuffle", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

@@ -15,9 +15,9 @@ from jdas.add_to_pool.shares import ShareType
 from jdas.media import MediaTypes
 
 RunStateName = Literal["running", "finished", "stopped", "failed", "crashed"]
-# A Test reserve's Negative ratio: a share, or "proportional", the same share of the Negative samples as of
+# A Test reserve's Background ratio: a share, or "proportional", the same share of the Background images as of
 # the images with Boxes (ADR 0037)
-NegativeRatio = Annotated[float, Field(ge=0, lt=1)] | Literal["proportional"]
+BackgroundRatio = Annotated[float, Field(ge=0, lt=1)] | Literal["proportional"]
 
 
 class ErrorDetail(BaseModel):
@@ -38,7 +38,7 @@ class ImageCounts(BaseModel):
 
     total: int
     annotated: int = Field(description="annotated, with at least one Box, for the whole Label set")
-    negative: int = Field(description="Negative samples: annotated with zero Boxes")
+    background: int = Field(description="Background images: annotated with zero Boxes")
     incomplete: int = Field(description="annotated, but not checked for every Label")
     unannotated: int
     discarded: int = Field(description="never part of a Training set")
@@ -56,11 +56,11 @@ class TestReserveSummary(BaseModel):
     __test__ = False  # not a pytest test class, despite the name
 
     fraction: float = Field(description="the share of images with Boxes reserved for Test")
-    negative_ratio: NegativeRatio = Field(description="the share of the reserve that is Negative samples, or "
+    background_ratio: BackgroundRatio = Field(description="the share of the reserve that is Background images, or "
                                           "proportional: the same share of them as of the images with Boxes")
     reserved: int = Field(description="images reserved for Test that are in the folder")
     reserved_with_boxes: int
-    reserved_negatives: int
+    reserved_backgrounds: int
     undecided: int = Field(description="annotated images not decided yet; annotate decides them")
     draw: int = Field(description="the Reserve draw: 1 until the first jdas reshuffle (ADR 0035)")
     drawn: str | None = Field(description="when the Reserve draw was drawn (ISO 8601); null for draw 1")
@@ -79,7 +79,7 @@ class SourceFolder(BaseModel):
     name: str = Field(description="how to show it: relative to `parent`, or to the folder above them all")
     parent: str | None = Field(description="the listed folder it lies in; switching that one off leaves it out too")
     images: int = Field(description="pictures in it, not Discarded, that no folder listed under it counts")
-    annotated: int = Field(description="of those, the annotated ones (with Boxes or Negative samples)")
+    annotated: int = Field(description="of those, the annotated ones (with Boxes or Background images)")
     left_out: bool = Field(description="the newest Training run from this Pool left it out")
 
 
@@ -148,7 +148,7 @@ class TrainNudge(BaseModel):
     annotated: int = Field(
         description="new_data: images saved with Boxes since, by annotate sessions in the Project log"
     )
-    negative: int = Field(description="new_data: images saved as Negative samples since")
+    background: int = Field(description="new_data: images saved as Background images since")
     sessions: int = Field(description="new_data: the annotate sessions they were saved in")
     test_reserve_changed: bool | None = Field(
         description="new_data: the test Split is no longer what the run was scored on, so a new run's scores "
@@ -297,7 +297,7 @@ class LogEvent(BaseModel):
     ended: str | None = Field(description="ISO 8601; null for a Training run that is running or crashed")
     command: str | None
     annotated: int | None = Field(description="annotate: images saved with Boxes")
-    negative: int | None = Field(description="annotate: images saved as Negative samples")
+    background: int | None = Field(description="annotate: images saved as Background images")
     discarded: int | None = Field(description="annotate: images Discarded")
     skipped: int | None = Field(description="annotate: images Skipped")
     added_labels: list[str] = Field(description="annotate: Labels added to the Label set")
@@ -327,7 +327,7 @@ class LogEvent(BaseModel):
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
 CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test", "reshuffle"]
-StatusName = Literal["annotated", "negative", "incomplete", "unannotated", "discarded"]
+StatusName = Literal["annotated", "background", "incomplete", "unannotated", "discarded"]
 
 
 class Command(BaseModel):
@@ -385,7 +385,7 @@ class TrainRequest(BaseModel):
     name: str | None = Field(default=None, description="the run's folder name; null: the next numbered name")
     note: str | None = None
     val: float | None = Field(default=None, gt=0, lt=1)
-    negatives: float | None = Field(default=None, ge=0, lt=1)
+    backgrounds: float | None = Field(default=None, ge=0, lt=1)
     count: int | None = Field(default=None, ge=1)
     seed: int | None = None
     only_labels: list[str] | None = Field(
@@ -538,9 +538,9 @@ class ReshuffleRequest(BaseModel):
 
     fraction: float | None = Field(default=None, ge=0, lt=1,
                                    description="the share of images with Boxes to reserve (--reserve)")
-    negative_ratio: NegativeRatio | None = Field(
+    background_ratio: BackgroundRatio | None = Field(
         default=None,
-        description="the share of Negative samples the new reserve holds (--reserve-negatives), or proportional: "
+        description="the share of Background images the new reserve holds (--reserve-backgrounds), or proportional: "
         "the same share of them as of the images with Boxes, from now on (ADR 0037); a share given is refused "
         "when there are too few, while the current one, and proportional, take all there are, with a warning")
 
@@ -553,10 +553,10 @@ class ReshufflePreview(BaseModel):
 
     draw: int = Field(description="the new Reserve draw's number")
     fraction: float = Field(description="the share of images with Boxes the new Test reserve takes")
-    negative_ratio: NegativeRatio = Field(description="the share of the new Test reserve that is Negative samples, "
-                                          "or proportional (ADR 0037)")
+    background_ratio: BackgroundRatio = Field(
+        description="the share of the new Test reserve that is Background images, or proportional (ADR 0037)")
     into: int = Field(description="images that go into the new Test reserve, none of them reserved now")
-    into_with_boxes: int = Field(description="of those, the images with Boxes; the rest are Negative samples")
+    into_with_boxes: int = Field(description="of those, the images with Boxes; the rest are Background images")
     out_of: int = Field(description="annotated images of the current Test reserve, that go to train and val")
     scored_runs: list[str] = Field(description="the runs with weights trained under the current Reserve draw, "
                                    "that jdas test will no longer score")
@@ -629,7 +629,7 @@ class OptionConfig(BaseModel):
 class TrainConfig(BaseModel):
     families: list[FamilyConfig]
     val: float
-    negatives: float
+    backgrounds: float
     settings: dict[str, str | int | float | bool] = Field(
         description="the settings YOLO and RT-DETR train with under their own; a family's own settings say all of its")
     options: list[OptionConfig] = Field(description="the settings one run may change, in the order to show them")
@@ -646,7 +646,7 @@ class TestReserveConfig(BaseModel):
     __test__ = False  # not a pytest test class, despite the name
 
     fraction: float
-    negative_ratio: NegativeRatio
+    background_ratio: BackgroundRatio
 
 
 class Windows(BaseModel):

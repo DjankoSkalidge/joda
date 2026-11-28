@@ -244,10 +244,10 @@ function EventLine({ event }: { event: LogEvent }) {
       </>
     );
   }
-  const saved = (event.annotated ?? 0) + (event.negative ?? 0);
+  const saved = (event.annotated ?? 0) + (event.background ?? 0);
   const parts = [
     saved > 0 && plural(saved, "picture"),
-    (event.negative ?? 0) > 0 && `${event.negative} of them Negative`,
+    (event.background ?? 0) > 0 && `${event.background} of them Background`,
     (event.discarded ?? 0) > 0 && `${event.discarded} Discarded`,
   ].filter(Boolean);
   return (

@@ -55,13 +55,13 @@ def found(dataset):
 # --- reading ----------------------------------------------------------------------------------
 
 
-def test_a_roboflow_coco_dataset_is_read_with_its_splits_boxes_and_negative_samples(tmp_path):
+def test_a_roboflow_coco_dataset_is_read_with_its_splits_boxes_and_background_images(tmp_path):
     dataset = read_dataset(roboflow_dataset(tmp_path / "data"))
 
     assert (dataset.format, dataset.labels) == ("coco", ["cat", "dog"])  # Roboflow's own "pets" left out
     images = found(dataset)
     assert images["a.jpg"] == ([Box("cat", 0.35, 0.3, 0.2, 0.2)], "train")
-    assert images["empty.jpg"] == ([], "train")  # listed, with no annotations: a Negative sample
+    assert images["empty.jpg"] == ([], "train")  # listed, with no annotations: a Background image
     assert images["b.jpg"][1] == "val" and images["t.jpg"][1] == "test"
     assert any("1 crowd annotation was left out (iscrowd)" in warning for warning in dataset.warnings)
 
@@ -220,7 +220,7 @@ def test_init_from_a_coco_dataset_makes_its_test_split_the_test_reserve(tmp_path
 
     pool = Pool.open(tmp_path / "cats" / "pool")
     names = {s.rsplit("/", 1)[1]: n for n, s in read_manifest(tmp_path / "cats" / "pool").items()}
-    assert (report.format, report.images, report.annotated, report.negative) == ("coco", 4, 3, 1)
+    assert (report.format, report.images, report.annotated, report.background) == ("coco", 4, 3, 1)
     assert pool.labels == ["cat", "dog"]
     assert pool.reserved() == {names["t.jpg"]}
     assert pool.annotation(names["a.jpg"]) == [Box("cat", 0.35, 0.3, 0.2, 0.2)]

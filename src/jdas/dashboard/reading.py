@@ -116,7 +116,7 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
     images_with: dict[str, int] = {label: 0 for label in pool.labels}
     checked: dict[str, int] = {label: 0 for label in pool.labels}
     with_annotation = 0  # images with an Annotation, whatever it was checked for
-    reserved_with_boxes = reserved_negatives = 0
+    reserved_with_boxes = reserved_backgrounds = 0
     names = pool.images()
     reserved = pool.reserved()
     for name in names:
@@ -133,15 +133,15 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
         if name in reserved:
             if image_boxes:
                 reserved_with_boxes += 1
-            elif status is GroundTruthStatus.NEGATIVE:
-                reserved_negatives += 1
+            elif status is GroundTruthStatus.BACKGROUND:
+                reserved_backgrounds += 1
     return PoolSummary(
         labels=pool.labels,
         open_in=pool_holder(pool_dir),
         images=ImageCounts(
             total=len(names),
             annotated=counts[GroundTruthStatus.ANNOTATED],
-            negative=counts[GroundTruthStatus.NEGATIVE],
+            background=counts[GroundTruthStatus.BACKGROUND],
             incomplete=counts[GroundTruthStatus.INCOMPLETE],
             unannotated=counts[GroundTruthStatus.UNANNOTATED],
             discarded=counts[GroundTruthStatus.DISCARDED],
@@ -154,10 +154,10 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
         ],
         test_reserve=TestReserveSummary(
             fraction=pool.reserve_fraction,
-            negative_ratio=pool.reserve_negative_ratio,
+            background_ratio=pool.reserve_background_ratio,
             reserved=len(reserved & set(names)),
             reserved_with_boxes=reserved_with_boxes,
-            reserved_negatives=reserved_negatives,
+            reserved_backgrounds=reserved_backgrounds,
             undecided=len(pool.undecided()),
             draw=pool.reserve_draw,
             drawn=pool.reserve_drawn,
@@ -420,7 +420,7 @@ def log_events(project: Path) -> list[LogEvent]:
             ended=_str(raw.get("ended")),
             command=_str(raw.get("command")),
             annotated=_int(raw.get("annotated")),
-            negative=_int(raw.get("negative")),
+            background=_int(raw.get("background", raw.get("negative"))),  # "negative" in lines written before ADR 0042
             discarded=_int(raw.get("discarded", raw.get("lost"))),  # "lost" in lines written before the rename
             skipped=_int(raw.get("skipped")),
             added_labels=[x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [],
@@ -502,7 +502,7 @@ def train_nudge(
         if best_weights(run, record.get("family")).is_file():
             draw = pool().test_reserve.draw
             if reserve_draw_of(record) < draw:  # reshuffled since: no model scores on this draw (ADR 0035)
-                return TrainNudge(kind="new_draw", run=run.name, annotated=0, negative=0, sessions=0,
+                return TrainNudge(kind="new_draw", run=run.name, annotated=0, background=0, sessions=0,
                                   test_reserve_changed=None, images_per_label=None, draw=draw)
             return _new_data(project, run, record, test_fingerprint)
     return _first_model(pool())
@@ -514,15 +514,15 @@ def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> Train
         return None
     since = [e for e in log_events(project) if e.event == "annotate" and e.ended is not None and e.ended > began]
     annotated = sum(e.annotated or 0 for e in since)
-    negative = sum(e.negative or 0 for e in since)
-    if not annotated + negative:
+    background = sum(e.background or 0 for e in since)
+    if not annotated + background:
         return None  # only Discarded or Skipped images, or Labels added: no new data
     try:
         changed = test_fingerprint(_labels(record.get("labels"))) != _str(record.get("test_fingerprint"))
     except (JdasError, OSError):
         changed = None
-    return TrainNudge(kind="new_data", run=run.name, annotated=annotated, negative=negative,
-                 sessions=sum(1 for e in since if e.annotated or e.negative), test_reserve_changed=changed,
+    return TrainNudge(kind="new_data", run=run.name, annotated=annotated, background=background,
+                 sessions=sum(1 for e in since if e.annotated or e.background), test_reserve_changed=changed,
                  images_per_label=None)
 
 
@@ -531,7 +531,7 @@ def _first_model(pool: PoolSummary) -> TrainNudge | None:
     reached = [step for step in FIRST_MODEL_STEPS if fewest >= step]
     if not reached:
         return None
-    return TrainNudge(kind="first_model", run=None, annotated=0, negative=0, sessions=0, test_reserve_changed=None,
+    return TrainNudge(kind="first_model", run=None, annotated=0, background=0, sessions=0, test_reserve_changed=None,
                  images_per_label=reached[-1])
 
 

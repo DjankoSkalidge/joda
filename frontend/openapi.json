@@ -782,6 +782,11 @@
             "title": "Annotated",
             "type": "integer"
           },
+          "background": {
+            "description": "Background images: annotated with zero Boxes",
+            "title": "Background",
+            "type": "integer"
+          },
           "discarded": {
             "description": "never part of a Training set",
             "title": "Discarded",
@@ -790,11 +795,6 @@
           "incomplete": {
             "description": "annotated, but not checked for every Label",
             "title": "Incomplete",
-            "type": "integer"
-          },
-          "negative": {
-            "description": "Negative samples: annotated with zero Boxes",
-            "title": "Negative",
             "type": "integer"
           },
           "total": {
@@ -809,7 +809,7 @@
         "required": [
           "total",
           "annotated",
-          "negative",
+          "background",
           "incomplete",
           "unannotated",
           "discarded"
@@ -835,7 +835,7 @@
             "items": {
               "enum": [
                 "annotated",
-                "negative",
+                "background",
                 "incomplete",
                 "unannotated",
                 "discarded"
@@ -910,7 +910,7 @@
             "items": {
               "enum": [
                 "annotated",
-                "negative",
+                "background",
                 "incomplete",
                 "unannotated",
                 "discarded"
@@ -1338,6 +1338,18 @@
             "description": "annotate: images saved with Boxes",
             "title": "Annotated"
           },
+          "background": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: images saved as Background images",
+            "title": "Background"
+          },
           "checked_labels": {
             "anyOf": [
               {
@@ -1470,18 +1482,6 @@
             ],
             "description": "train, delete-run: the model it started from, as asked for",
             "title": "Model"
-          },
-          "negative": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "annotate: images saved as Negative samples",
-            "title": "Negative"
           },
           "note": {
             "anyOf": [
@@ -1657,7 +1657,7 @@
           "ended",
           "command",
           "annotated",
-          "negative",
+          "background",
           "discarded",
           "skipped",
           "added_labels",
@@ -2110,6 +2110,21 @@
       "ReshufflePreview": {
         "description": "What a Reshuffle would do now (ADR 0035). The counts are fixed; which images are drawn is decided when\nit runs.",
         "properties": {
+          "background_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "const": "proportional",
+                "type": "string"
+              }
+            ],
+            "description": "the share of the new Test reserve that is Background images, or proportional (ADR 0037)",
+            "title": "Background Ratio"
+          },
           "draw": {
             "description": "the new Reserve draw's number",
             "title": "Draw",
@@ -2126,24 +2141,9 @@
             "type": "integer"
           },
           "into_with_boxes": {
-            "description": "of those, the images with Boxes; the rest are Negative samples",
+            "description": "of those, the images with Boxes; the rest are Background images",
             "title": "Into With Boxes",
             "type": "integer"
-          },
-          "negative_ratio": {
-            "anyOf": [
-              {
-                "exclusiveMaximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "const": "proportional",
-                "type": "string"
-              }
-            ],
-            "description": "the share of the new Test reserve that is Negative samples, or proportional (ADR 0037)",
-            "title": "Negative Ratio"
           },
           "out_of": {
             "description": "annotated images of the current Test reserve, that go to train and val",
@@ -2169,7 +2169,7 @@
         "required": [
           "draw",
           "fraction",
-          "negative_ratio",
+          "background_ratio",
           "into",
           "into_with_boxes",
           "out_of",
@@ -2183,21 +2183,7 @@
         "additionalProperties": false,
         "description": "`jdas reshuffle PROJECT -y` (ADR 0035); a null setting keeps the Test reserve's current one.",
         "properties": {
-          "fraction": {
-            "anyOf": [
-              {
-                "exclusiveMaximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the share of images with Boxes to reserve (--reserve)",
-            "title": "Fraction"
-          },
-          "negative_ratio": {
+          "background_ratio": {
             "anyOf": [
               {
                 "exclusiveMaximum": 1.0,
@@ -2212,8 +2198,22 @@
                 "type": "null"
               }
             ],
-            "description": "the share of Negative samples the new reserve holds (--reserve-negatives), or proportional: the same share of them as of the images with Boxes, from now on (ADR 0037); a share given is refused when there are too few, while the current one, and proportional, take all there are, with a warning",
-            "title": "Negative Ratio"
+            "description": "the share of Background images the new reserve holds (--reserve-backgrounds), or proportional: the same share of them as of the images with Boxes, from now on (ADR 0037); a share given is refused when there are too few, while the current one, and proportional, take all there are, with a warning",
+            "title": "Background Ratio"
+          },
+          "fraction": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the share of images with Boxes to reserve (--reserve)",
+            "title": "Fraction"
           }
         },
         "title": "ReshuffleRequest",
@@ -3049,7 +3049,7 @@
       "SourceFolder": {
         "properties": {
           "annotated": {
-            "description": "of those, the annotated ones (with Boxes or Negative samples)",
+            "description": "of those, the annotated ones (with Boxes or Background images)",
             "title": "Annotated",
             "type": "integer"
           },
@@ -3149,11 +3149,7 @@
       },
       "TestReserveConfig": {
         "properties": {
-          "fraction": {
-            "title": "Fraction",
-            "type": "number"
-          },
-          "negative_ratio": {
+          "background_ratio": {
             "anyOf": [
               {
                 "exclusiveMaximum": 1.0,
@@ -3165,18 +3161,37 @@
                 "type": "string"
               }
             ],
-            "title": "Negative Ratio"
+            "title": "Background Ratio"
+          },
+          "fraction": {
+            "title": "Fraction",
+            "type": "number"
           }
         },
         "required": [
           "fraction",
-          "negative_ratio"
+          "background_ratio"
         ],
         "title": "TestReserveConfig",
         "type": "object"
       },
       "TestReserveSummary": {
         "properties": {
+          "background_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "const": "proportional",
+                "type": "string"
+              }
+            ],
+            "description": "the share of the reserve that is Background images, or proportional: the same share of them as of the images with Boxes",
+            "title": "Background Ratio"
+          },
           "draw": {
             "description": "the Reserve draw: 1 until the first jdas reshuffle (ADR 0035)",
             "title": "Draw",
@@ -3199,28 +3214,13 @@
             "title": "Fraction",
             "type": "number"
           },
-          "negative_ratio": {
-            "anyOf": [
-              {
-                "exclusiveMaximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "const": "proportional",
-                "type": "string"
-              }
-            ],
-            "description": "the share of the reserve that is Negative samples, or proportional: the same share of them as of the images with Boxes",
-            "title": "Negative Ratio"
-          },
           "reserved": {
             "description": "images reserved for Test that are in the folder",
             "title": "Reserved",
             "type": "integer"
           },
-          "reserved_negatives": {
-            "title": "Reserved Negatives",
+          "reserved_backgrounds": {
+            "title": "Reserved Backgrounds",
             "type": "integer"
           },
           "reserved_with_boxes": {
@@ -3235,10 +3235,10 @@
         },
         "required": [
           "fraction",
-          "negative_ratio",
+          "background_ratio",
           "reserved",
           "reserved_with_boxes",
-          "reserved_negatives",
+          "reserved_backgrounds",
           "undecided",
           "draw",
           "drawn"
@@ -3262,16 +3262,16 @@
       },
       "TrainConfig": {
         "properties": {
+          "backgrounds": {
+            "title": "Backgrounds",
+            "type": "number"
+          },
           "families": {
             "items": {
               "$ref": "#/components/schemas/FamilyConfig"
             },
             "title": "Families",
             "type": "array"
-          },
-          "negatives": {
-            "title": "Negatives",
-            "type": "number"
           },
           "options": {
             "description": "the settings one run may change, in the order to show them",
@@ -3310,7 +3310,7 @@
         "required": [
           "families",
           "val",
-          "negatives",
+          "backgrounds",
           "settings",
           "options"
         ],
@@ -3323,6 +3323,11 @@
           "annotated": {
             "description": "new_data: images saved with Boxes since, by annotate sessions in the Project log",
             "title": "Annotated",
+            "type": "integer"
+          },
+          "background": {
+            "description": "new_data: images saved as Background images since",
+            "title": "Background",
             "type": "integer"
           },
           "draw": {
@@ -3358,11 +3363,6 @@
             "title": "Kind",
             "type": "string"
           },
-          "negative": {
-            "description": "new_data: images saved as Negative samples since",
-            "title": "Negative",
-            "type": "integer"
-          },
           "run": {
             "anyOf": [
               {
@@ -3397,7 +3397,7 @@
           "kind",
           "run",
           "annotated",
-          "negative",
+          "background",
           "sessions",
           "test_reserve_changed",
           "images_per_label"
@@ -3409,6 +3409,19 @@
         "additionalProperties": false,
         "description": "`jdas train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config).",
         "properties": {
+          "backgrounds": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backgrounds"
+          },
           "count": {
             "anyOf": [
               {
@@ -3448,19 +3461,6 @@
             ],
             "description": "the run's folder name; null: the next numbered name",
             "title": "Name"
-          },
-          "negatives": {
-            "anyOf": [
-              {
-                "exclusiveMaximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Negatives"
           },
           "note": {
             "anyOf": [
@@ -5982,7 +5982,7 @@
           {
             "description": "a share, or proportional (ADR 0037); null: the Test reserve's current one",
             "in": "query",
-            "name": "negative_ratio",
+            "name": "background_ratio",
             "required": false,
             "schema": {
               "anyOf": [
@@ -6000,7 +6000,7 @@
                 }
               ],
               "description": "a share, or proportional (ADR 0037); null: the Test reserve's current one",
-              "title": "Negative Ratio"
+              "title": "Background Ratio"
             }
           }
         ],

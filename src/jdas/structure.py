@@ -20,7 +20,7 @@ from jdas.yolo_folder import DATA_YAML
 
 SPLITS = ("train", "val", "test")
 STRUCTURE_RECORD = "jdas_structure.json"
-DEFAULT_NEGATIVE_RATIO = 0.1
+DEFAULT_BACKGROUND_RATIO = 0.1
 DEFAULT_VAL = 0.2  # the share of the images not reserved for Test that go to val
 
 
@@ -31,7 +31,7 @@ class Plan:
     pool: Pool
     splits: dict[str, list[str]]
     seed: int
-    options: Mapping[str, object]  # val, the Negative ratio actually used, the Test reserve's settings, the Labels
+    options: Mapping[str, object]  # val, the Background ratio actually used, the Test reserve's settings, the Labels
     warnings: list[str] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)  # what it trains on, in Label set order; empty: all
 
@@ -57,7 +57,7 @@ class Plan:
 def plan_training_set(
     pool: Pool,
     val: float = DEFAULT_VAL,
-    negatives: float | None = None,
+    backgrounds: float | None = None,
     seed: int | None = None,
     count: int | None = None,
     only_labels: list[str] | None = None,
@@ -76,10 +76,10 @@ def plan_training_set(
         raise JdasError(f"--count must be at least 1, got {count}")
     if not 0.0 <= val < 1.0:
         raise JdasError(f"--val must be at least 0 and below 1, got {val}")
-    explicit_negatives = negatives is not None
-    ratio = DEFAULT_NEGATIVE_RATIO if negatives is None else negatives
+    explicit_backgrounds = backgrounds is not None
+    ratio = DEFAULT_BACKGROUND_RATIO if backgrounds is None else backgrounds
     if not 0.0 <= ratio < 1.0:
-        raise JdasError(f"--negatives must be at least 0 and below 1, got {ratio}")
+        raise JdasError(f"--backgrounds must be at least 0 and below 1, got {ratio}")
     if seed is None:
         seed = random.randrange(2**31)
     rng = random.Random(seed)
@@ -98,15 +98,15 @@ def plan_training_set(
             f"{len(undecided)} annotated images are not decided for the Test reserve yet; "
             f"run 'jdas annotate {pool.folder}' once to decide them"
         )
-    # Negative for these Labels: an image whose only Boxes are of other Labels is one too (ADR 0017).
-    negative = {n for n in names if not any(box.label in labels for box in pool.annotation(n) or [])}
+    # Background for these Labels: an image whose only Boxes are of other Labels is one too (ADR 0017).
+    background = {n for n in names if not any(box.label in labels for box in pool.annotation(n) or [])}
     reserved = {n for n in names if pool.is_reserved(n)}
-    _check_reserve_negatives(pool, reserved, negative, warnings)
+    _check_reserve_backgrounds(pool, reserved, background, warnings)
 
     rest = [n for n in names if n not in reserved]
     rng.shuffle(rest)
-    with_boxes = [n for n in rest if n not in negative]
-    negatives_only = [n for n in rest if n in negative]
+    with_boxes = [n for n in rest if n not in background]
+    backgrounds_only = [n for n in rest if n in background]
     if count is not None:
         if count > len(rest):
             warnings.append(
@@ -114,23 +114,23 @@ def plan_training_set(
                 "using them all"
             )
         else:
-            # The Negative ratio's share of `count` are Negative samples (as far
+            # The Background ratio's share of `count` are Background images (as far
             # as they go), the rest are images with Boxes.
-            wanted_negatives = min(round(ratio * count), len(negatives_only))
-            with_boxes = with_boxes[: count - wanted_negatives]
-            negatives_only = negatives_only[:wanted_negatives]
+            wanted_backgrounds = min(round(ratio * count), len(backgrounds_only))
+            with_boxes = with_boxes[: count - wanted_backgrounds]
+            backgrounds_only = backgrounds_only[:wanted_backgrounds]
 
-    # Share out images with Boxes and Negative samples separately, so that
-    # leaving out surplus Negative samples later shrinks both Splits alike.
+    # Share out images with Boxes and Background images separately, so that
+    # leaving out surplus Background images later shrinks both Splits alike.
     splits: dict[str, list[str]] = {"train": [], "val": [], "test": sorted(reserved)}
-    for kind in (with_boxes, negatives_only):
+    for kind in (with_boxes, backgrounds_only):
         n_val = round(val * len(kind))
         splits["val"].extend(kind[:n_val])
         splits["train"].extend(kind[n_val:])
 
     # The test Split is the whole Test reserve, never trimmed, so it stays the
-    # same between Training sets; its Negative ratio was kept when reserving.
-    _apply_negative_ratio(splits, ("train", "val"), negative, ratio, explicit_negatives, rng, warnings)
+    # same between Training sets; its Background ratio was kept when reserving.
+    _apply_background_ratio(splits, ("train", "val"), background, ratio, explicit_backgrounds, rng, warnings)
 
     for split, asked in (("train", True), ("val", val > 0)):
         if asked and not splits[split]:
@@ -141,8 +141,8 @@ def plan_training_set(
     if not splits["test"]:
         warnings.append("no images are reserved for Test yet, so there is no test Split; annotate more images")
     options: dict[str, object] = {
-        "val": val, "negatives": ratio, "count": count,
-        "reserve_fraction": pool.reserve_fraction, "reserve_negative_ratio": pool.reserve_negative_ratio,
+        "val": val, "backgrounds": ratio, "count": count,
+        "reserve_fraction": pool.reserve_fraction, "reserve_background_ratio": pool.reserve_background_ratio,
     }
     if labels != pool.labels:
         options["only_labels"] = labels
@@ -163,22 +163,22 @@ def _chosen_labels(pool: Pool, only_labels: list[str] | None) -> list[str]:
     return [label for label in pool.labels if label in only_labels]
 
 
-def _check_reserve_negatives(pool: Pool, reserved: set[str], negative: set[str], warnings: list[str]) -> None:
-    """Warn when the Test reserve holds 2 or more Negative samples fewer than its enforced ratio asks.
+def _check_reserve_backgrounds(pool: Pool, reserved: set[str], background: set[str], warnings: list[str]) -> None:
+    """Warn when the Test reserve holds 2 or more Background images fewer than its enforced ratio asks.
 
-    That happens when many Negative samples were annotated before the images
+    That happens when many Background images were annotated before the images
     with Boxes: they were decided while the reserve still needed few of them.
     By default the reserve has no ratio of its own to fall short of (ADR 0037).
     """
-    ratio = pool.reserve_negative_ratio
+    ratio = pool.reserve_background_ratio
     if ratio == PROPORTIONAL:  # the default: nothing to check
         return
-    negatives = len(reserved & negative)
-    wanted = ratio / (1 - ratio) * (len(reserved) - negatives)
-    if wanted - negatives >= 2:
+    backgrounds = len(reserved & background)
+    wanted = ratio / (1 - ratio) * (len(reserved) - backgrounds)
+    if wanted - backgrounds >= 2:
         warnings.append(
-            f"the Test reserve has {negatives / len(reserved):.0%} Negative samples, "
-            f"below its {ratio:.0%}; Negative samples annotated from now on fill it up"
+            f"the Test reserve has {backgrounds / len(reserved):.0%} Background images, "
+            f"below its {ratio:.0%}; Background images annotated from now on fill it up"
         )
 
 
@@ -212,16 +212,16 @@ def _usable_images(pool: Pool, labels: list[str], warnings: list[str]) -> list[s
     return list(kept.values())
 
 
-def _apply_negative_ratio(
+def _apply_background_ratio(
     splits: dict[str, list[str]],
     trimmed: tuple[str, ...],
-    negative: set[str],
+    background: set[str],
     ratio: float,
     explicit: bool,
     rng: random.Random,
     warnings: list[str],
 ) -> None:
-    """Leave out surplus Negative samples so each of the `trimmed` Splits has `ratio` of them.
+    """Leave out surplus Background images so each of the `trimmed` Splits has `ratio` of them.
 
     Images with Boxes are never left out. A shortfall is refused when the ratio
     was asked for explicitly, and only warned about for the default.
@@ -230,27 +230,27 @@ def _apply_negative_ratio(
     best = 1.0  # the highest ratio every Split can reach
     for split in trimmed:
         names = splits[split]
-        negatives = sorted(n for n in names if n in negative)
-        positives = len(names) - len(negatives)
+        backgrounds = sorted(n for n in names if n in background)
+        positives = len(names) - len(backgrounds)
         if names:
-            best = min(best, len(negatives) / len(names))
+            best = min(best, len(backgrounds) / len(names))
         wanted = round(ratio * positives / (1 - ratio))
-        if len(negatives) < wanted:
+        if len(backgrounds) < wanted:
             short = True
             continue
-        dropped = set(rng.sample(negatives, len(negatives) - wanted))
+        dropped = set(rng.sample(backgrounds, len(backgrounds) - wanted))
         splits[split] = [n for n in names if n not in dropped]
 
     if short:
-        available = len(negative)
+        available = len(background)
         best = int(best * 100) / 100  # round down: that ratio is reachable
         if explicit:
             raise JdasError(
-                f"only {available} Negative samples, too few for --negatives {ratio} "
+                f"only {available} Background images, too few for --backgrounds {ratio} "
                 f"in every Split; at most {best:.2f}"
             )
         warnings.append(
-            f"only {available} Negative samples, below the default {ratio}; using as many as possible"
+            f"only {available} Background images, below the default {ratio}; using as many as possible"
         )
 
 

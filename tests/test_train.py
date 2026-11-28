@@ -328,22 +328,22 @@ def test_a_run_records_the_reserve_draw_of_its_training_set(tmp_path):
 def test_the_pool_options_shape_train_and_val_and_are_recorded(tmp_path):
     pool = a_pool(tmp_path)
 
-    run(["yolo", str(pool), "--val", "0.1", "--negatives", "0", "--count", "50", "-y"])
+    run(["yolo", str(pool), "--val", "0.1", "--backgrounds", "0", "--count", "50", "-y"])
 
     structured = json.loads((tmp_path / "runs" / "001-yolo26m" / "training_set" / "jdas_structure.json").read_text())
     assert structured["options"] == {
-        "val": 0.1, "negatives": 0.0, "count": 50, "reserve_fraction": 0.1, "reserve_negative_ratio": "proportional",
-        "format": "yolo",
+        "val": 0.1, "backgrounds": 0.0, "count": 50, "reserve_fraction": 0.1,
+        "reserve_background_ratio": "proportional", "format": "yolo",
     }
     assert structured["counts"] == {"train": 45, "val": 5, "test": 10}
 
 
 def test_the_split_summary_and_label_gaps_are_shown_before_training(tmp_path, capsys):
-    run(["yolo", str(a_pool(tmp_path)), "--negatives", "0", "--seed", "1", "-y"])
+    run(["yolo", str(a_pool(tmp_path)), "--backgrounds", "0", "--seed", "1", "-y"])
 
     err = capsys.readouterr().err
     rows = {line.split()[0]: line.split() for line in err.splitlines() if line.split()}
-    assert rows["Split"][:3] == ["Split", "Images", "Negatives"]
+    assert rows["Split"][:3] == ["Split", "Images", "Backgrounds"]
     assert rows["train"][1:4] == ["65", "0", "(0%)"]
     assert rows["val"][1:4] == ["16", "0", "(0%)"]
     assert rows["test"][1:4] == ["10", "1", "(10%)"]  # the reserve is never trimmed
@@ -361,7 +361,7 @@ def test_runs_are_numbered_on_from_the_highest_numbered_run(tmp_path):
     assert trainer.calls[0][3].name == "013-yolo26m"
 
 
-@pytest.mark.parametrize("option", [["--val", "0.3"], ["--negatives", "0.2"], ["--count", "5"], ["--seed", "3"],
+@pytest.mark.parametrize("option", [["--val", "0.3"], ["--backgrounds", "0.2"], ["--count", "5"], ["--seed", "3"],
                                     ["--only-labels", "cat"], ["--without-folders", "by-hand"]])
 def test_pool_options_are_refused_for_a_training_set(tmp_path, capsys, option):
     folder = training_set(tmp_path / "set")
@@ -386,7 +386,7 @@ def test_a_folder_that_is_both_a_pool_and_a_training_set_is_refused(tmp_path, ca
 
 @pytest.mark.parametrize(
     "argv, message",
-    [(["--negatives", "0.5"], "Negative samples"), (["--val", "1.5"], "--val")],
+    [(["--backgrounds", "0.5"], "Background images"), (["--val", "1.5"], "--val")],
 )
 def test_a_pool_that_cannot_be_divided_is_refused_before_a_run_folder_is_made(tmp_path, capsys, argv, message):
     code, trainer, _ = run(["yolo", str(a_pool(tmp_path)), *argv, "-y"])

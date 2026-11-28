@@ -24,7 +24,7 @@ pass `--extra inspect` again on every later run, or `uv sync` removes it (ADR 00
 
 ```bash
 jdas init ~/projects/cats --labels cat,dog                      # a new Project
-jdas init ~/projects/cats --labels cat,dog --reserve-negatives 0.3   # most pictures it will meet are empty
+jdas init ~/projects/cats --labels cat,dog --reserve-backgrounds 0.3   # most pictures it will meet are empty
 jdas init ~/yolo-training                                       # adopt the pool/ already in this folder
 ```
 
@@ -45,7 +45,7 @@ folder (except `inspect`), so `jdas annotate ~/projects/cats` annotates `~/proje
 |---|---|
 | `--labels a,b` | The Label set; its order fixes the class IDs. Required for a new Pool; more can be added later with `annotate --labels` |
 | `--reserve F` | The share of images with Boxes reserved for Test (default 0.1) |
-| `--reserve-negatives R` | By default (`proportional`) the Test reserve takes the same share of the Negative samples as `--reserve` does of the images with Boxes, so it holds the Pool's own mix (ADR 0037). A share R instead makes the reserve itself hold R Negative samples, and is enforced: set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
+| `--reserve-backgrounds R` | By default (`proportional`) the Test reserve takes the same share of the Background images as `--reserve` does of the images with Boxes, so it holds the Pool's own mix (ADR 0037). A share R instead makes the reserve itself hold R Background images, and is enforced: set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
 
 The reserve settings only affect images not yet decided, so they can only be chosen before the
 first image is annotated, or later with `jdas reshuffle`, which draws a new reserve. **Adopting:** on a folder that already holds a `pool/`, init keeps that
@@ -67,12 +67,12 @@ never changed (ADR 0040).
   so the usual layouts all work: `images/<split>/` and `labels/<split>/`, `<split>/images/` and
   `<split>/labels/` (Roboflow), and labels beside their images. Labels come from `data.yaml`,
   `classes.txt` or `obj.names`; without any of those, `--labels` names the class IDs 0, 1, ... in
-  order. An image with a label file is annotated (an empty file: a Negative sample); **one without is
+  order. An image with a label file is annotated (an empty file: a Background image); **one without is
   Unannotated**, for `jdas annotate`.
 - **COCO**: every `.json` with `images` and `categories` is read, one Split each (from its name, such
   as `instances_val2017.json`, or its folder). Its images are found beside it, in an `images/` folder,
   in a folder named after it (`train2017/`), or by name. A listed image with no annotations is a
-  Negative sample; crowd annotations are left out. Boxes measured on the stored pixels of an image
+  Background image; crowd annotations are left out. Boxes measured on the stored pixels of an image
   with an EXIF rotation are turned with it.
 - **Labels**: `--labels` picks some of the dataset's, in the order that fixes jdas's class IDs.
 - **A polygon** (segmentation) becomes the Box around it. A Box reaching past its image is cut to it.
@@ -209,7 +209,7 @@ good), `←` Previous (back to the image before in this session, to change it an
 in the Pool.
 
 **The Test reserve:** the first time an image is saved, it is also reserved for Test or not, for
-good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Negative samples so that about
+good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Background images so that about
 1 in 10 of the reserve is one (both shares are chosen with `jdas init`). Reserved images only ever
 go into the test Split, so every Training run is tested on the same images, until you reshuffle
 it (see Reshuffle the Test reserve). A Pool from before the
@@ -271,7 +271,7 @@ need port 8360 opened. It needs the `dashboard` extras, and the page built (`npm
 
 ```bash
 jdas train yolo ~/projects/cats -y                  # runs go to ~/projects/cats/runs/001-yolo26m, 002-...
-jdas train yolo ~/projects/cats --note "more night photos" --negatives 0.2
+jdas train yolo ~/projects/cats --note "more night photos" --backgrounds 0.2
 jdas train yolo ~/projects/cats --count 300 -y      # 300 train and val images, e.g. for a quick test run
 jdas train rt-detr ~/elsewhere/training_set --name detr-first-try   # a Training set made elsewhere
 jdas train rf-detr ~/projects/cats --model rf-detr-small --epochs 50
@@ -293,10 +293,10 @@ Each runs through `uvx` in an environment of its own, so PyTorch is never part o
 | `--note TEXT` | Why this run is made, e.g. `"fixed loose Boxes"`; kept in `jdas_train.json` |
 | `-y`, `--yes` | Answer yes to every question |
 | `--val F` | Pool only: the share of images not reserved for Test that go to val (default 0.2) |
-| `--negatives R` | Pool only: the share of Negative samples in train and val (default 0.1); surplus ones are left out |
-| `--count N` | Pool only: use N images for train and val instead of all of them, with the Negative ratio inside the N |
+| `--backgrounds R` | Pool only: the share of Background images in train and val (default 0.1); surplus ones are left out |
+| `--count N` | Pool only: use N images for train and val instead of all of them, with the Background ratio inside the N |
 | `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
-| `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Negative sample, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
+| `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Background image, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
 | `--without-folders FOLDERS` | Pool only: leave out the pictures picked from these Source folders (as add-to-pool recorded them in the Manifest), comma-separated, with everything under them; `by-hand` names the pictures added by hand or dropped on the Dashboard. Only train and val lose them: the test Split is still the whole Test reserve, so the scores compare with every run (ADR 0028) |
 
 **From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its
@@ -358,7 +358,7 @@ The checkpoints rfdetr keeps to resume from are deleted when training ends.
 **Checked before training:** `data.yaml` exists, has `names` numbered from 0, lists `train:` and
 `val:` folders with images, lists `test:` if `images/test` exists, and has no `path:` pointing
 elsewhere; every label line reads `label x y width height` with a known label number. Images
-without a label file are trained as Negative samples, with a warning.
+without a label file are trained as Background images, with a warning.
 
 **After training**, the best weights are scored on the test Split, or on val if there is none (which
 flatters it: val picked the best epoch), and a table shows P, R, F1, mAP50 and mAP50-95 per Label.
@@ -417,15 +417,15 @@ is refused, and `--all` skips it and says so (see below).
 ```bash
 jdas reshuffle ~/projects/cats                     # shows what it will draw, then asks
 jdas reshuffle ~/projects/cats --reserve 0.15 -y   # a bigger reserve, without asking
-jdas reshuffle ~/projects/cats --reserve-negatives proportional   # the Pool's own share of Negative samples
+jdas reshuffle ~/projects/cats --reserve-backgrounds proportional   # the Pool's own share of Background images
 ```
 
 Draws a new Test reserve from the annotated images that are not reserved now, for when you have
 looked at the old one too closely (inspecting its Mistakes, fixing its Boxes) to trust its scores
-(ADR 0035). It takes exactly `--reserve` of the images with Boxes and the Negative samples
-`--reserve-negatives` asks for, at random; both default to the Pool's current settings, which a
-reshuffle is the one chance to change. With `--reserve-negatives proportional` it takes `--reserve`
-of the Negative samples too, and images annotated later are reserved at that same share, however
+(ADR 0035). It takes exactly `--reserve` of the images with Boxes and the Background images
+`--reserve-backgrounds` asks for, at random; both default to the Pool's current settings, which a
+reshuffle is the one chance to change. With `--reserve-backgrounds proportional` it takes `--reserve`
+of the Background images too, and images annotated later are reserved at that same share, however
 few images with Boxes there are (ADR 0037). The old reserve goes to train and val. Images annotated
 later are decided one by one, as always.
 
@@ -440,7 +440,7 @@ settings, any Label without a Box in the new reserve, and the runs `jdas test` w
 score, and asks (Enter is no). It refuses a setting it cannot draw, naming the highest it can;
 while a run trains or is tested; and while annotate or add-to-pool has the Pool open. The Metadata
 file keeps every earlier draw, and the Project log records the reshuffle. A Pool's Metadata file
-becomes version 3 at its first reshuffle, which an older jdas will not open.
+is written in version 5, which a jdas from before ADR 0042 will not open.
 
 ## Inspect
 
@@ -449,7 +449,7 @@ jdas inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any
 jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test   # as trained
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --test-reserve            # as it is now
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated negative incomplete
+jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated background incomplete
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --mistakes   # only where the model is wrong
 jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --tiled      # also tiles, for small objects
 ```
@@ -461,7 +461,7 @@ rectangle with the Label and confidence. `MODEL` is the ONNX export a Training r
 exports are the same files another tool uses. Nothing in the folder is changed.
 
 `--status` shows only the Pool images with the given statuses, one or more of: `annotated`,
-`negative` (Negative samples), `incomplete`, `unannotated` and `discarded`. It needs a Pool (a folder
+`background` (Background images), `incomplete`, `unannotated` and `discarded`. It needs a Pool (a folder
 with `jdas_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
 or argparse takes them for statuses.
 
@@ -480,13 +480,13 @@ Ground Truth, `W` only Mistakes on/off, `M` mark/unmark the image, `Esc` close.
 **Ground Truth**, the Boxes you drew, is offered (button and `B`) when the folder has a
 `jdas_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
 looks for them (`…/images/test/a.jpg` → `…/labels/test/a.txt`, named from the `data.yaml`
-next to them). They are dashed, with the Label in italics below. The status line says whether
-the image is annotated, a Negative sample, Unannotated, Incomplete or Discarded. Inspect the test
+next to them). Its Boxes are dashed, with the Label in italics below. The status line says whether
+the image is annotated, a Background image, Unannotated, Incomplete or Discarded. Inspect the test
 Split rather than the Pool for an honest picture: the model has learned from the train images.
 In a Pool, images in the Test reserve carry a TEST RESERVE badge in the top-left corner.
 
-**Mistakes** (`--mistakes`, or `W` in the window) shows only the annotated images and Negative
-samples where the Predictions at the Confidence threshold disagree with the Ground Truth: a Ground Truth
+**Mistakes** (`--mistakes`, or `W` in the window) shows only the annotated images and Background
+images where the Predictions at the Confidence threshold disagree with the Ground Truth: a Ground Truth
 Box no Prediction matches (missed), or a Prediction that matches no Ground Truth Box (extra). Only
 the model's Labels count: in a Pool, an image is judged once it is checked for those, and Boxes of
 other Labels (a run with `--only-labels`) are shown but never counted as missed. A

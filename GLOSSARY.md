@@ -22,9 +22,9 @@ _Avoid_: Class, category, tag
 The ordered list of Labels belonging to a Pool. The order determines the class IDs at export.
 _Avoid_: Classes, label map
 
-**Negative sample**:
+**Background image**:
 An image whose Annotation contains zero Boxes — deliberately confirmed to contain no objects of interest.
-_Avoid_: Background image, empty image, unannotated image
+_Avoid_: Negative sample, empty image, unannotated image
 
 **Checked Labels**:
 The Labels an Annotation was checked for. A Label outside them means nobody has looked for it in that image yet, not that it is absent. Save & Next checks every Label, or only the session's with `annotate --only-labels` (ADR 0034).
@@ -34,7 +34,7 @@ _Avoid_: Done labels, reviewed labels
 
 **Unannotated image**:
 An image in the Pool that has neither an Annotation nor been Discarded.
-_Avoid_: Skipped image, negative sample
+_Avoid_: Skipped image, background image
 
 **Incomplete image**:
 An annotated image whose Checked Labels do not cover the whole Label set, because a Label was added after it was annotated, or it was saved in a session for some Labels only.
@@ -126,9 +126,9 @@ _Avoid_: Architecture, backend, framework
 The folder (`~/.cache/jdas/weights/` by default) where pretrained weights named by a bare model name, such as `yolo26m`, are downloaded once and shared by every Project on the machine. Not part of any Project; deleting it only costs downloading again. See ADR 0018.
 _Avoid_: Model cache, model store, weights folder
 
-**Negative ratio**:
-The fraction of images in each Split that are Negative samples.
-_Avoid_: Negative percentage, background ratio
+**Background ratio**:
+The fraction of images in each Split that are Background images.
+_Avoid_: Negative ratio, background percentage
 
 ### Inspecting
 
@@ -153,7 +153,7 @@ An Inspection where the model also runs on overlapping tiles of each image, the 
 _Avoid_: Rolling window, sliced inference, SAHI
 
 **Mistake**:
-An annotated image or Negative sample whose Predictions at the Confidence threshold disagree with its Ground Truth: a Ground Truth Box no Prediction matches (missed), or a Prediction that matches no Ground Truth Box (extra). Incomplete, Unannotated and Discarded images are never Mistakes. See ADR 0025.
+An annotated image or Background image whose Predictions at the Confidence threshold disagree with its Ground Truth: a Ground Truth Box no Prediction matches (missed), or a Prediction that matches no Ground Truth Box (extra). Incomplete, Unannotated and Discarded images are never Mistakes. See ADR 0025.
 _Avoid_: Error, failure, wrong image
 
 **Marked image**:

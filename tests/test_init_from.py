@@ -34,7 +34,7 @@ def ultralytics_dataset(root):
     (root / "data.yaml").write_text(DATA_YAML)
     image_with_labels(root, "images/train/a.jpg", ["0 0.5 0.5 0.2 0.2"])
     image_with_labels(root, "images/train/b.jpg", ["1 0.3 0.3 0.1 0.1", "0 0.7 0.7 0.2 0.2"])
-    image_with_labels(root, "images/train/empty.jpg", [])  # a Negative sample
+    image_with_labels(root, "images/train/empty.jpg", [])  # a Background image
     image_with_labels(root, "images/train/new.jpg")  # no label file: Unannotated
     image_with_labels(root, "images/val/c.jpg", ["0 0.5 0.5 0.4 0.4"])
     image_with_labels(root, "images/test/t1.jpg", ["1 0.5 0.5 0.2 0.2"])
@@ -54,7 +54,7 @@ def by_source(project):
 # --- reading ----------------------------------------------------------------------------------
 
 
-def test_an_ultralytics_dataset_is_read_with_its_splits_boxes_negatives_and_unannotated_images(tmp_path):
+def test_an_ultralytics_dataset_is_read_with_its_splits_boxes_backgrounds_and_unannotated_images(tmp_path):
     dataset = read_dataset(ultralytics_dataset(tmp_path / "data"))
 
     assert (dataset.format, dataset.labels) == ("yolo", ["cat", "dog"])
@@ -160,7 +160,7 @@ def test_init_from_copies_the_images_into_a_new_pool_with_their_annotations(tmp_
     assert pool.annotation(names["b.jpg"]) == [Box("dog", 0.3, 0.3, 0.1, 0.1), Box("cat", 0.7, 0.7, 0.2, 0.2)]
     assert pool.annotation(names["empty.jpg"]) == []
     assert pool.annotation(names["new.jpg"]) is None
-    assert (report.annotated, report.negative, report.unannotated, report.linked) == (4, 2, 1, 0)
+    assert (report.annotated, report.background, report.unannotated, report.linked) == (4, 2, 1, 0)
     assert (tmp_path / "cats" / "jdas_project.json").is_file() and (tmp_path / "cats" / "runs").is_dir()
     assert sorted((p.relative_to(source), p.read_bytes()) for p in source.rglob("*") if p.is_file()) == before
 
@@ -192,7 +192,7 @@ def test_labels_picks_some_of_the_datasets_labels_and_leaves_the_other_boxes_out
     pool, names = pool_of(tmp_path / "cats"), by_source(tmp_path / "cats")
     assert pool.labels == ["dog"]
     assert pool.annotation(names["b.jpg"]) == [Box("dog", 0.3, 0.3, 0.1, 0.1)]
-    assert pool.annotation(names["a.jpg"]) == []  # only a cat: a Negative sample for dog
+    assert pool.annotation(names["a.jpg"]) == []  # only a cat: a Background image for dog
 
 
 def test_a_label_the_dataset_does_not_have_is_refused_before_anything_is_written(tmp_path):
@@ -267,7 +267,7 @@ def test_the_command_says_what_it_imported(tmp_path, capsys):
 
     out = capsys.readouterr().out
     assert "from a YOLO dataset: 7 images, copied" in out
-    assert "4 with Boxes, 2 Negative samples, 1 Unannotated" in out
+    assert "4 with Boxes, 2 Background images, 1 Unannotated" in out
     assert "2 images, the dataset's test Split" in out
     assert f"Next: jdas annotate {tmp_path / 'cats'}" in out
 

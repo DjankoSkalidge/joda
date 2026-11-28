@@ -143,7 +143,7 @@ def test_init_starts_a_project_and_says_what_to_do_next(tmp_path, capsys):
     assert Pool.open(tmp_path / "cats" / "pool").labels == ["cat", "dog"]
     out = capsys.readouterr().out
     assert f"Started a Project in {tmp_path / 'cats'}" in out
-    assert "Test reserve: 15% of the images with Boxes, the same share of the Negative samples" in out
+    assert "Test reserve: 15% of the images with Boxes, the same share of the Background images" in out
     assert "jdas add-to-pool SOURCE" in out
 
 

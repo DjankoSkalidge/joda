@@ -205,7 +205,7 @@ def test_a_metadata_file_gives_ground_truth_and_the_status_of_each_image(tmp_pat
 
     assert isinstance(ground_truth, PoolBoxes)
     assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.ANNOTATED, [cat])
-    assert ground_truth.lookup("empty.jpg") == (GroundTruthStatus.NEGATIVE, [])
+    assert ground_truth.lookup("empty.jpg") == (GroundTruthStatus.BACKGROUND, [])
     assert ground_truth.lookup("old.jpg") == (GroundTruthStatus.INCOMPLETE, [cat])
     assert ground_truth.lookup("discarded.jpg") == (GroundTruthStatus.DISCARDED, [])
     assert ground_truth.lookup("new.jpg") == (GroundTruthStatus.UNANNOTATED, [])
@@ -281,7 +281,7 @@ def test_a_training_set_split_gives_ground_truth_named_from_its_data_yaml(tmp_pa
 
     assert isinstance(ground_truth, YoloLabelBoxes)
     assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.ANNOTATED, [Box("dog", 0.5, 0.4, 0.2, 0.1)])
-    assert ground_truth.lookup("empty.jpg") == (GroundTruthStatus.NEGATIVE, [])
+    assert ground_truth.lookup("empty.jpg") == (GroundTruthStatus.BACKGROUND, [])
     assert ground_truth.lookup("bare.jpg") == (GroundTruthStatus.NO_LABEL_FILE, [])
 
 
@@ -365,7 +365,7 @@ def test_a_ground_truth_box_without_a_prediction_is_missed_and_a_prediction_with
 
     assert compare([], [CAT]) == Disagreement(missed=1, extra=0)
     assert compare([at(CAT), at(dog)], [CAT]) == Disagreement(missed=0, extra=1)
-    assert compare([at(dog)], []).is_mistake  # any Prediction on a Negative sample
+    assert compare([at(dog)], []).is_mistake  # any Prediction on a Background image
 
 
 def test_a_prediction_with_the_wrong_label_is_one_missed_and_one_extra():
@@ -436,7 +436,7 @@ def test_the_current_image_says_how_its_predictions_disagree_at_the_threshold(tm
     assert session.disagreement == Disagreement(missed=1, extra=0)
 
 
-def test_only_annotated_images_and_negative_samples_are_judged(tmp_path):
+def test_only_annotated_images_and_background_images_are_judged(tmp_path):
     model = mistakes_pool(tmp_path, {}, {41: [CAT], 42: []}, discarded=[43])
     make_image(tmp_path, "44.jpg")  # Unannotated
     session = mistakes_session(tmp_path, model)

@@ -14,14 +14,14 @@ CAT = Box("cat", 0.5, 0.5, 0.1, 0.1)
 def test_a_new_project_holds_a_pool_a_runs_folder_and_its_record(tmp_path):
     project = tmp_path / "cats"
 
-    report = init_project(project, ["cat", "dog"], fraction=0.15, negative_ratio=0.2)
+    report = init_project(project, ["cat", "dog"], fraction=0.15, background_ratio=0.2)
 
     assert not report.adopted
     assert sorted(p.name for p in project.iterdir()) == ["jdas_project.json", "pool", "runs"]
     assert list((project / "runs").iterdir()) == []
     pool = Pool.open(project / "pool")
     assert pool.labels == ["cat", "dog"]
-    assert (pool.reserve_fraction, pool.reserve_negative_ratio) == (0.15, 0.2)
+    assert (pool.reserve_fraction, pool.reserve_background_ratio) == (0.15, 0.2)
     record = json.loads((project / "jdas_project.json").read_text())
     assert record.keys() == {"version", "created"}
     assert record["version"] == 1
@@ -43,7 +43,7 @@ def test_a_new_project_needs_labels(tmp_path):
 @pytest.mark.parametrize("fraction, ratio", [(1.0, 0.1), (0.1, -0.1)])
 def test_reserve_settings_out_of_range_are_refused(tmp_path, fraction, ratio):
     with pytest.raises(JdasError, match="at least 0 and below 1"):
-        init_project(tmp_path / "cats", ["cat"], fraction=fraction, negative_ratio=ratio)
+        init_project(tmp_path / "cats", ["cat"], fraction=fraction, background_ratio=ratio)
     assert not (tmp_path / "cats").exists()
 
 
@@ -101,10 +101,10 @@ def test_an_adopted_pool_keeps_its_labels_and_refuses_others(tmp_path):
 def test_an_adopted_pool_takes_reserve_settings_while_nothing_is_decided(tmp_path):
     folder = old_layout(tmp_path)
 
-    init_project(folder, None, fraction=0.2, negative_ratio=0.3)
+    init_project(folder, None, fraction=0.2, background_ratio=0.3)
 
     pool = Pool.open(folder / "pool")
-    assert (pool.reserve_fraction, pool.reserve_negative_ratio) == (0.2, 0.3)
+    assert (pool.reserve_fraction, pool.reserve_background_ratio) == (0.2, 0.3)
 
 
 def test_an_adopted_pool_refuses_reserve_settings_once_an_image_is_decided(tmp_path):

@@ -27,7 +27,7 @@ def training_set(root, data_yaml=DATA_YAML, splits=("train", "val", "test")):
 
 
 def a_pool(tmp_path):
-    """90 images with one cat Box each and 10 Negative samples; 9 and 1 of them reserved for Test."""
+    """90 images with one cat Box each and 10 Background images; 9 and 1 of them reserved for Test."""
     folder = tmp_path / "pool"
     folder.mkdir()
     annotations = {f"p{i:03d}.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)] for i in range(90)}

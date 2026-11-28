@@ -27,7 +27,7 @@ A browser does not tell a page the real path of a folder someone picks: `showDir
 
 ## Form defaults
 
-`GET /api/config` answers with every default, choice and limit the Dashboard's forms need: add-to-pool's, train's (the Model families with their default models, val, Negative ratio, the fixed settings), inspect's (Confidence threshold and its range, the statuses), the Test reserve defaults, and whether windows can open. They come from the same constants the CLI's options use, so the terminal and the Dashboard cannot drift apart, and through the OpenAPI schema the page's types follow them.
+`GET /api/config` answers with every default, choice and limit the Dashboard's forms need: add-to-pool's, train's (the Model families with their default models, val, Background ratio, the fixed settings), inspect's (Confidence threshold and its range, the statuses), the Test reserve defaults, and whether windows can open. They come from the same constants the CLI's options use, so the terminal and the Dashboard cannot drift apart, and through the OpenAPI schema the page's types follow them.
 
 ## Requests that change something
 

@@ -6,7 +6,7 @@ The Dashboard's log should say "annotated 37 pictures" and "added 100 pictures t
 
 Each line is one JSON object, an **event**: what ran, when it started and ended, its command line, and what it did.
 
-- `annotate`: how many images were saved with Boxes, saved as Negative samples, Discarded and Skipped, and the Labels it added (`--labels`). A session that only Skipped, and added no Labels, changed nothing and writes no line.
+- `annotate`: how many images were saved with Boxes, saved as Background images, Discarded and Skipped, and the Labels it added (`--labels`). A session that only Skipped, and added no Labels, changed nothing and writes no line.
 - `add-to-pool`: the source folder, how many pictures were wanted and written, and the seed; with `error` when it stopped with an error after it started picking, since the pictures written by then stay in the Pool.
 
 The line is written when the command ends, however it ends (Ctrl+C, an error, closing the window), so it holds the counts at that moment. Writing it never makes a command fail: a log that cannot be written is a warning.

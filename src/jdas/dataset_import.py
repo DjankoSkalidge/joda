@@ -31,7 +31,7 @@ SPLIT_NAMES = {"train": "train", "val": "val", "valid": "val", "validation": "va
 @dataclass
 class ImportedImage:
     source: Path
-    boxes: list[Box] | None  # None: Unannotated; [] a Negative sample
+    boxes: list[Box] | None  # None: Unannotated; [] a Background image
     split: str | None  # train, val or test, from its folders; None when they do not say
     on_stored_pixels: bool = False  # Boxes measured on the image as stored, before its EXIF rotation
 
@@ -257,7 +257,7 @@ def read_coco(folder: Path) -> Dataset:
     """Every image the COCO files under `folder` list, with its Boxes (ADR 0040).
 
     One file is one Split, named in the file's name (instances_train2017.json) or folder
-    (train/_annotations.coco.json). An image with no annotations is a Negative sample; every
+    (train/_annotations.coco.json). An image with no annotations is a Background image; every
     image of a file with no `annotations` at all (COCO's image_info files) is Unannotated.
     """
     loaded = [(path, data) for path in _json_files(folder) if (data := _coco_file(path)) is not None]
@@ -432,7 +432,7 @@ def _coco_image_path(entry: dict, json_path: Path, folder: Path, by_name: dict[s
 class Imported:
     """What `import_into_pool` wrote: image names in the Pool, by what they are."""
 
-    annotations: dict[str, list[Box]]  # the annotated images, Negative samples included
+    annotations: dict[str, list[Box]]  # the annotated images, Background images included
     test: set[str]  # the annotated images of the dataset's test Split
     unannotated: int
     linked: int  # hard links; the rest are copies

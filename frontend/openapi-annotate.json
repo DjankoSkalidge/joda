@@ -261,12 +261,12 @@
             "title": "Annotated",
             "type": "integer"
           },
-          "discarded": {
-            "title": "Discarded",
+          "background": {
+            "title": "Background",
             "type": "integer"
           },
-          "negative": {
-            "title": "Negative",
+          "discarded": {
+            "title": "Discarded",
             "type": "integer"
           },
           "skipped": {
@@ -276,7 +276,7 @@
         },
         "required": [
           "annotated",
-          "negative",
+          "background",
           "skipped",
           "discarded"
         ],
@@ -746,7 +746,7 @@
     },
     "/api/save": {
       "post": {
-        "description": "Save the image with these Boxes (none: a Negative sample), and show the next one.",
+        "description": "Save the image with these Boxes (none: a Background image), and show the next one.",
         "operationId": "saveNext",
         "requestBody": {
           "content": {

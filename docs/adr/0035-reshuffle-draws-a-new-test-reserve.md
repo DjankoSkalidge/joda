@@ -4,11 +4,11 @@ ADR 0008 decides each image for the Test reserve once, for good, so that every T
 
 ## The draw
 
-- **From the images not reserved now.** The new reserve takes exactly `fraction` × the annotated images with Boxes, at random from those not currently reserved, and then the Negative samples its Negative ratio asks for (`negative_ratio / (1 − negative_ratio)` × the images with Boxes it took, rounded), at random from the Negative samples not currently reserved. Discarded and unannotated images are not drawn. The old reserve becomes "not reserved" and goes to train and val, where its carefully drawn Boxes help the model learn. Images reserved in an earlier draw can be drawn again: only the current reserve is left out.
+- **From the images not reserved now.** The new reserve takes exactly `fraction` × the annotated images with Boxes, at random from those not currently reserved, and then the Background images its Background ratio asks for (`background_ratio / (1 − background_ratio)` × the images with Boxes it took, rounded), at random from the Background images not currently reserved. Discarded and unannotated images are not drawn. The old reserve becomes "not reserved" and goes to train and val, where its carefully drawn Boxes help the model learn. Images reserved in an earlier draw can be drawn again: only the current reserve is left out.
 - **All at once, with exact counts.** Annotate decides one image at a time and has to steer towards the target (ADR 0008); a reshuffle sees every image at once and needs no steering, so the order caveat does not apply to it. It does not stratify by Label: an image holding several Labels makes that a puzzle without a clean answer. A Label with no Box in the new reserve is named, as Label gaps are when a Training set is built.
 - **Later images are decided as before**, one by one by annotate, counted against the new reserve.
-- **New settings may come with it**: `--reserve F` and `--reserve-negatives R` set a new fraction and Negative ratio, which ADR 0008 otherwise fixes once an image is decided. Without them, the current ones are kept.
-- **Refused when it cannot be drawn**: when fewer images with Boxes, or Negative samples, are not reserved than the draw needs, it refuses and names the highest `--reserve`, or `--reserve-negatives`, that it could draw.
+- **New settings may come with it**: `--reserve F` and `--reserve-backgrounds R` set a new fraction and Background ratio, which ADR 0008 otherwise fixes once an image is decided. Without them, the current ones are kept.
+- **Refused when it cannot be drawn**: when fewer images with Boxes, or Background images, are not reserved than the draw needs, it refuses and names the highest `--reserve`, or `--reserve-backgrounds`, that it could draw.
 - **No re-check.** The new reserve's Boxes are as they were drawn, older habits and all; they are brought up to date as the annotator comes across them, not in a session of their own.
 
 ## Reserve draws
@@ -36,7 +36,7 @@ A reshuffle cannot be undone, so it says what it will do before it does it: how 
 
 ## The Metadata file
 
-A Pool that was never reshuffled keeps writing version 2, exactly as before, so an older jdas can still read it. The first reshuffle writes version 3, which adds `draw`, `drawn` and `earlier_draws` to `test_reserve`; an older jdas refuses a version 3 file instead of rewriting it without them, which would quietly put every run back on draw 1.
+A Pool that was never reshuffled keeps writing version 2, exactly as before, so an older jdas can still read it. The first reshuffle writes version 3, which adds `draw`, `drawn` and `earlier_draws` to `test_reserve`; an older jdas refuses a version 3 file instead of rewriting it without them, which would quietly put every run back on draw 1. (Since ADR 0042 every Pool is written in version 5.)
 
 ## Considered Options
 

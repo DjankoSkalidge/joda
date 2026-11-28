@@ -33,7 +33,7 @@ class Summary:
     """What happened to images during one session."""
 
     annotated: int = 0  # saved with at least one Box
-    negative: int = 0  # saved with no Boxes
+    background: int = 0  # saved with no Boxes
     skipped: int = 0
     discarded: int = 0
 
@@ -164,7 +164,7 @@ class AnnotationSession:
         if self.boxes:
             self.summary.annotated += 1
         else:
-            self.summary.negative += 1
+            self.summary.background += 1
         self._advance()
 
     def skip(self) -> None:

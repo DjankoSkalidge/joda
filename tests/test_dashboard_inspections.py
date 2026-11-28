@@ -254,7 +254,7 @@ def test_opened_with_only_mistakes_it_scans_to_the_first_mistake(project):
 
     assert state["image"] == "b.jpg"
     assert state["only_mistakes"]
-    assert "2 of 3 images can be judged for Mistakes (annotated or negative)" in state["messages"]
+    assert "2 of 3 images can be judged for Mistakes (annotated or background)" in state["messages"]
 
 
 def test_switching_only_mistakes_on_away_from_one_scans_and_finding_none_says_so(project):

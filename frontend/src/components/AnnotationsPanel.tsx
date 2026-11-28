@@ -87,8 +87,8 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
       </table>
       <dl className="stat-list">
         <div>
-          <dt>Negative samples</dt>
-          <dd>{images.negative.toLocaleString()}</dd>
+          <dt>Background images</dt>
+          <dd>{images.background.toLocaleString()}</dd>
         </div>
         <div>
           <dt>Incomplete</dt>
@@ -161,7 +161,7 @@ function AddLabel(props: { pool: PoolSummary; config: Config; onStarted: () => v
 
 const STATUS_WORDS: Record<StatusName, string> = {
   annotated: "annotated",
-  negative: "Negative samples",
+  background: "Background images",
   incomplete: "Incomplete",
   unannotated: "unannotated",
   discarded: "Discarded",
@@ -248,7 +248,7 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onInspect: (in
 export function MistakesCheck(props: { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <div className="field">
-      <label className="check" title="Annotated images and Negative samples where the Predictions miss a Ground Truth Box or add one, at the Confidence threshold">
+      <label className="check" title="Annotated images and Background images where the Predictions miss a Ground Truth Box or add one, at the Confidence threshold">
         <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} /> Only Mistakes (W while inspecting)
       </label>
     </div>

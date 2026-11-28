@@ -40,7 +40,7 @@ def test_saved_annotation_survives_reopen_and_leaves_queue(tmp_path):
     assert reopened.queue() == ["b.jpg"]
 
 
-def test_empty_annotation_is_a_negative_sample_not_unannotated(tmp_path):
+def test_empty_annotation_is_a_background_image_not_unannotated(tmp_path):
     make_image(tmp_path, "a.jpg")
 
     Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
@@ -160,8 +160,8 @@ R = '"fraction": 0.1, "negative_ratio": 0.1'
     ],
     ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
          "unknown-label", "annotated-and-discarded", "old-layout", "unknown-checked-label",
-         "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "negative-ratio-below-zero",
-         "no-negative-ratio", "reserve-in-version-1"],
+         "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "background-ratio-below-zero",
+         "no-background-ratio", "reserve-in-version-1"],
 )
 def test_damaged_metadata_is_refused_and_left_untouched(tmp_path, content):
     path = tmp_path / "jdas_metadata.json"
@@ -219,7 +219,7 @@ def test_metadata_file_layout(tmp_path):
     assert sorted(reserve["reserved"] + reserve["not_reserved"]) == ["a.jpg", "b.jpg"]
 
     assert json.loads((tmp_path / "jdas_metadata.json").read_text()) == {
-        "version": 4,  # a new Pool's Negative samples are proportional, which needs 4 (ADR 0037)
+        "version": 5,
         "labels": ["cat", "dog"],
         "annotations": {
             "a.jpg": {"checked": ["cat", "dog"], "boxes": []},
@@ -229,7 +229,7 @@ def test_metadata_file_layout(tmp_path):
             },
         },
         "discarded": ["c.jpg"],
-        "test_reserve": {"fraction": 0.1, "negative_ratio": "proportional", "draw": 1, "drawn": None,
+        "test_reserve": {"fraction": 0.1, "background_ratio": "proportional", "draw": 1, "drawn": None,
                          "earlier_draws": [], **{k: reserve[k] for k in ("reserved", "not_reserved")}},
     }
 
@@ -269,7 +269,7 @@ def test_adding_a_label_makes_annotated_images_incomplete_and_queues_them_in_fil
         make_image(tmp_path, name)
     pool = Pool.open(tmp_path, labels=["cat"])
     pool.save_annotation("a.jpg", [Box("cat", 0.5, 0.5, 0.1, 0.1)])
-    pool.save_annotation("c.jpg", [])  # a Negative sample was only checked for cat
+    pool.save_annotation("c.jpg", [])  # a Background image was only checked for cat
     pool.discard("d.jpg")
 
     widened = Pool.open(tmp_path, labels=["cat", "dog"])
@@ -298,18 +298,18 @@ def test_metadata_of_version_1_has_no_test_reserve_decisions_and_takes_the_defau
 
     pool = Pool.open(tmp_path)
     assert pool.undecided() == ["a.jpg"]
-    assert (pool.reserve_fraction, pool.reserve_negative_ratio) == (0.1, PROPORTIONAL)
+    assert (pool.reserve_fraction, pool.reserve_background_ratio) == (0.1, PROPORTIONAL)
     assert pool.decide_undecided()[0] == 1
 
     data = json.loads((tmp_path / "jdas_metadata.json").read_text())
-    assert data["version"] == 4
+    assert data["version"] == 5
     assert Pool.open(tmp_path).undecided() == []
 
 
-def annotated_pool(tmp_path, positives, negatives, seed=1, **reserve):
+def annotated_pool(tmp_path, positives, backgrounds, seed=1, **reserve):
     """A Pool whose annotated images are all still undecided, with a seeded decider."""
     annotations = {f"p{i:03d}.jpg": [CAT] for i in range(positives)}
-    annotations |= {f"n{i:03d}.jpg": [] for i in range(negatives)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(backgrounds)}
     return Pool.create(tmp_path, ["cat"], annotations, reserve=TestReserve(**reserve), rng=random.Random(seed))
 
 
@@ -341,17 +341,17 @@ def test_an_image_discarded_without_being_annotated_is_never_decided(tmp_path):
 
 
 @pytest.mark.parametrize("seed", range(5))
-def test_about_a_tenth_of_the_images_with_boxes_is_reserved_with_a_tenth_negative_samples(tmp_path, seed):
-    pool = annotated_pool(tmp_path, positives=300, negatives=50, seed=seed, negative_ratio=0.1)
+def test_about_a_tenth_of_the_images_with_boxes_is_reserved_with_a_tenth_background_images(tmp_path, seed):
+    pool = annotated_pool(tmp_path, positives=300, backgrounds=50, seed=seed, background_ratio=0.1)
 
     decided, reserved = pool.decide_undecided()
 
     assert decided == 350
     with_boxes = len([n for n in pool.reserved() if n.startswith("p")])
-    negatives = len([n for n in pool.reserved() if n.startswith("n")])
+    backgrounds = len([n for n in pool.reserved() if n.startswith("n")])
     assert 28 < with_boxes <= 31  # within 2 behind and 1 ahead of 30
-    assert 1 < negatives <= 5  # about a ninth of the images with Boxes: 1 in 10 of the reserve
-    assert reserved == with_boxes + negatives
+    assert 1 < backgrounds <= 5  # about a ninth of the images with Boxes: 1 in 10 of the reserve
+    assert reserved == with_boxes + backgrounds
 
 
 def test_the_reserve_follows_its_target_one_save_at_a_time(tmp_path):
@@ -362,16 +362,16 @@ def test_the_reserve_follows_its_target_one_save_at_a_time(tmp_path):
         assert -2 < len(pool.reserved()) - 0.1 * (i + 1) <= 1
 
 
-def test_negative_samples_annotated_before_any_image_with_boxes_can_still_be_reserved(tmp_path):
+def test_background_images_annotated_before_any_image_with_boxes_can_still_be_reserved(tmp_path):
     for seed in range(5):
         (tmp_path / str(seed)).mkdir()
-        pool = annotated_pool(tmp_path / str(seed), positives=0, negatives=50, seed=seed, negative_ratio=0.1)
+        pool = annotated_pool(tmp_path / str(seed), positives=0, backgrounds=50, seed=seed, background_ratio=0.1)
         pool.decide_undecided()
         assert len(pool.reserved()) in (1, 2), seed  # the target is at least 1
 
 
-def test_no_negative_samples_are_reserved_at_a_zero_negative_ratio(tmp_path):
-    pool = annotated_pool(tmp_path, positives=100, negatives=100, negative_ratio=0.0)
+def test_no_background_images_are_reserved_at_a_zero_background_ratio(tmp_path):
+    pool = annotated_pool(tmp_path, positives=100, backgrounds=100, background_ratio=0.0)
 
     pool.decide_undecided()
 
@@ -466,18 +466,18 @@ def test_a_redo_queue_for_some_labels_is_still_exactly_the_named_images(tmp_path
 # --- reshuffling the Test reserve (ADR 0035) ----------------------------------------------
 
 
-def decided_pool(tmp_path, positives=100, negatives=20, reserved=None, seed=1, labels=("cat",), negative_ratio=0.1,
+def decided_pool(tmp_path, positives=100, backgrounds=20, reserved=None, seed=1, labels=("cat",), background_ratio=0.1,
                  **reserve):
     """Every image decided: p000-p009 and n000 reserved unless `reserved` says otherwise.
 
-    The reserve has an enforced Negative ratio of 0.1, so the Reshuffle tests can count against it.
+    The reserve has an enforced Background ratio of 0.1, so the Reshuffle tests can count against it.
     """
     annotations = {f"p{i:03d}.jpg": [CAT] for i in range(positives)}
-    annotations |= {f"n{i:03d}.jpg": [] for i in range(negatives)}
+    annotations |= {f"n{i:03d}.jpg": [] for i in range(backgrounds)}
     reserved = {f"p{i:03d}.jpg" for i in range(10)} | {"n000.jpg"} if reserved is None else set(reserved)
     reserved &= set(annotations)
     return Pool.create(tmp_path, list(labels), annotations, rng=random.Random(seed),
-                       reserve=TestReserve(negative_ratio=negative_ratio, reserved=reserved,
+                       reserve=TestReserve(background_ratio=background_ratio, reserved=reserved,
                                            not_reserved=set(annotations) - reserved, **reserve))
 
 
@@ -498,33 +498,32 @@ def test_a_reshuffle_draws_exact_counts_from_the_images_not_reserved_now(tmp_pat
     assert (plan.draw, plan.moved_in, plan.moved_out) == (2, 11, 11)
 
 
-def test_a_pool_never_reshuffled_is_on_draw_1_and_keeps_writing_version_2(tmp_path):
+def test_a_pool_never_reshuffled_is_on_draw_1(tmp_path):
     pool = decided_pool(tmp_path)
 
     assert pool.reserve_draw == 1
-    assert json.loads(pool.metadata_path.read_text())["version"] == 2
+    assert json.loads(pool.metadata_path.read_text())["test_reserve"]["draw"] == 1
 
 
-def test_a_reshuffle_keeps_the_earlier_draws_in_a_version_3_metadata_file(tmp_path):
+def test_a_reshuffle_keeps_the_earlier_draws_in_the_metadata_file(tmp_path):
     pool = decided_pool(tmp_path)
     first = pool.reserved()
     pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
     second = pool.reserved()
     pool.reshuffle(pool.plan_reshuffle(fraction=0.2), "2026-11-28T10:00:00")
 
-    data = json.loads(pool.metadata_path.read_text())
-    assert data["version"] == 3
-    reserve = data["test_reserve"]
+    reserve = json.loads(pool.metadata_path.read_text())["test_reserve"]
     assert (reserve["draw"], reserve["drawn"], reserve["fraction"]) == (3, "2026-11-28T10:00:00", 0.2)
     assert reserve["earlier_draws"] == [
-        {"draw": 1, "drawn": None, "fraction": 0.1, "negative_ratio": 0.1, "reserved": sorted(first)},
-        {"draw": 2, "drawn": "2026-11-27T10:00:00", "fraction": 0.1, "negative_ratio": 0.1, "reserved": sorted(second)},
+        {"draw": 1, "drawn": None, "fraction": 0.1, "background_ratio": 0.1, "reserved": sorted(first)},
+        {"draw": 2, "drawn": "2026-11-27T10:00:00", "fraction": 0.1, "background_ratio": 0.1,
+         "reserved": sorted(second)},
     ]
     assert Pool.open(tmp_path).reserve_draw == 3
 
 
 def test_images_reserved_in_an_earlier_draw_can_be_drawn_again(tmp_path):
-    pool = decided_pool(tmp_path, positives=20, negatives=0)  # half of them reserved
+    pool = decided_pool(tmp_path, positives=20, backgrounds=0)  # half of them reserved
     first = pool.reserved()
     pool.reshuffle(pool.plan_reshuffle(fraction=0.5), "2026-11-27T10:00:00")  # the other half
 
@@ -533,21 +532,21 @@ def test_images_reserved_in_an_earlier_draw_can_be_drawn_again(tmp_path):
     assert plan.reserved == first  # nothing else is left to draw from
 
 
-def test_a_reshuffle_takes_a_new_fraction_and_negative_ratio(tmp_path):
+def test_a_reshuffle_takes_a_new_fraction_and_background_ratio(tmp_path):
     pool = decided_pool(tmp_path)
 
-    pool.reshuffle(pool.plan_reshuffle(fraction=0.2, negative_ratio=0.2), "2026-11-27T10:00:00")
+    pool.reshuffle(pool.plan_reshuffle(fraction=0.2, background_ratio=0.2), "2026-11-27T10:00:00")
 
     reopened = Pool.open(tmp_path)
-    assert (reopened.reserve_fraction, reopened.reserve_negative_ratio) == (0.2, 0.2)
+    assert (reopened.reserve_fraction, reopened.reserve_background_ratio) == (0.2, 0.2)
     assert len([n for n in reopened.reserved() if n.startswith("p")]) == 20
     assert len([n for n in reopened.reserved() if n.startswith("n")]) == 5  # 20 × 0.2 / 0.8
 
 
 @pytest.mark.parametrize(("settings", "message"), [
     ({"fraction": 0.95}, r"--reserve 0\.95 needs 95 images with Boxes .* 90 are not reserved now; at most 0\.9\b"),
-    ({"negative_ratio": 0.7},
-     r"--reserve-negatives 0\.7 needs 23 Negative samples .* 19 are not reserved now; at most 0\.66\b"),
+    ({"background_ratio": 0.7},
+     r"--reserve-backgrounds 0\.7 needs 23 Background images .* 19 are not reserved now; at most 0\.66\b"),
     ({"fraction": 1.0}, "--reserve must be at least 0 and below 1"),
 ])
 def test_a_reshuffle_it_cannot_draw_is_refused_with_the_highest_setting_it_could(tmp_path, settings, message):
@@ -560,36 +559,36 @@ def test_a_reshuffle_it_cannot_draw_is_refused_with_the_highest_setting_it_could
     assert pool.metadata_path.read_text() == before
 
 
-def test_the_highest_negative_ratio_named_is_one_it_can_draw(tmp_path):
-    pool = decided_pool(tmp_path, negatives=4)  # 3 not reserved
+def test_the_highest_background_ratio_named_is_one_it_can_draw(tmp_path):
+    pool = decided_pool(tmp_path, backgrounds=4)  # 3 not reserved
 
     with pytest.raises(JdasError, match=r"at most 0\.25\b"):
-        pool.plan_reshuffle(negative_ratio=0.5)
+        pool.plan_reshuffle(background_ratio=0.5)
 
-    assert len([n for n in pool.plan_reshuffle(negative_ratio=0.25).reserved if n.startswith("n")]) == 3
+    assert len([n for n in pool.plan_reshuffle(background_ratio=0.25).reserved if n.startswith("n")]) == 3
     with pytest.raises(JdasError):
-        pool.plan_reshuffle(negative_ratio=0.26)
+        pool.plan_reshuffle(background_ratio=0.26)
 
 
-def test_too_few_negative_samples_for_the_pools_own_ratio_are_all_taken_with_a_warning(tmp_path):
-    pool = decided_pool(tmp_path, negatives=1)  # n000, the only one, is reserved now
+def test_too_few_background_images_for_the_pools_own_ratio_are_all_taken_with_a_warning(tmp_path):
+    pool = decided_pool(tmp_path, backgrounds=1)  # n000, the only one, is reserved now
 
     plan = pool.plan_reshuffle()
 
     assert not any(n.startswith("n") for n in plan.reserved)
-    assert plan.warnings == ["the Test reserve's Negative ratio of 0.1 asks for 1 Negative samples, "
+    assert plan.warnings == ["the Test reserve's Background ratio of 0.1 asks for 1 Background images, "
                              "but only 0 are not reserved now; it takes those"]
 
 
 def test_a_pool_without_images_with_boxes_has_nothing_to_reshuffle(tmp_path):
-    pool = decided_pool(tmp_path, positives=0, negatives=5, reserved=["n000.jpg"])
+    pool = decided_pool(tmp_path, positives=0, backgrounds=5, reserved=["n000.jpg"])
 
     with pytest.raises(JdasError, match="no annotated images with Boxes"):
         pool.plan_reshuffle()
 
 
 def test_discarded_images_are_not_drawn_and_one_of_the_old_reserve_leaves_it(tmp_path):
-    pool = decided_pool(tmp_path, positives=20, negatives=0)  # half reserved
+    pool = decided_pool(tmp_path, positives=20, backgrounds=0)  # half reserved
     pool.discard("p000.jpg")  # reserved
     pool.discard("p015.jpg")  # not reserved
 
@@ -601,7 +600,7 @@ def test_discarded_images_are_not_drawn_and_one_of_the_old_reserve_leaves_it(tmp
 
 
 def test_annotated_images_not_decided_yet_are_decided_by_the_reshuffle(tmp_path):
-    pool = annotated_pool(tmp_path, positives=50, negatives=0)  # nothing decided
+    pool = annotated_pool(tmp_path, positives=50, backgrounds=0)  # nothing decided
 
     pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
 
@@ -610,7 +609,7 @@ def test_annotated_images_not_decided_yet_are_decided_by_the_reshuffle(tmp_path)
 
 
 def test_images_annotated_after_a_reshuffle_are_decided_against_the_new_reserve(tmp_path):
-    pool = decided_pool(tmp_path, negatives=0)
+    pool = decided_pool(tmp_path, backgrounds=0)
     pool.reshuffle(pool.plan_reshuffle(), "2026-11-27T10:00:00")
 
     for i in range(100, 200):
@@ -654,50 +653,49 @@ def test_a_damaged_reserve_draw_is_refused(tmp_path, reserve):
         Pool.open(tmp_path)
 
 
-# --- a proportional Negative ratio (ADR 0037) ---------------------------------------------
+# --- a proportional Background ratio (ADR 0037) ---------------------------------------------
 
 
-def test_a_proportional_reshuffle_takes_the_same_share_of_the_negative_samples(tmp_path):
-    pool = decided_pool(tmp_path, positives=100, negatives=40)
+def test_a_proportional_reshuffle_takes_the_same_share_of_the_background_images(tmp_path):
+    pool = decided_pool(tmp_path, positives=100, backgrounds=40)
 
-    plan = pool.plan_reshuffle(negative_ratio=PROPORTIONAL)
+    plan = pool.plan_reshuffle(background_ratio=PROPORTIONAL)
     pool.reshuffle(plan, "2026-11-28T10:00:00")
 
     reopened = Pool.open(tmp_path)
-    assert reopened.reserve_negative_ratio == PROPORTIONAL
+    assert reopened.reserve_background_ratio == PROPORTIONAL
     assert len([n for n in reopened.reserved() if n.startswith("p")]) == 10  # 10% of the 100
     assert len([n for n in reopened.reserved() if n.startswith("n")]) == 4  # and 10% of the 40, not 1
     assert plan.warnings == []
 
 
 def test_a_proportional_ratio_is_kept_by_the_next_reshuffle_until_a_share_replaces_it(tmp_path):
-    pool = decided_pool(tmp_path, positives=100, negatives=40)
-    pool.reshuffle(pool.plan_reshuffle(negative_ratio=PROPORTIONAL), "2026-11-27T10:00:00")
+    pool = decided_pool(tmp_path, positives=100, backgrounds=40)
+    pool.reshuffle(pool.plan_reshuffle(background_ratio=PROPORTIONAL), "2026-11-27T10:00:00")
 
-    assert pool.plan_reshuffle().negative_ratio == PROPORTIONAL
-    pool.reshuffle(pool.plan_reshuffle(negative_ratio=0.1), "2026-11-28T10:00:00")
+    assert pool.plan_reshuffle().background_ratio == PROPORTIONAL
+    pool.reshuffle(pool.plan_reshuffle(background_ratio=0.1), "2026-11-28T10:00:00")
 
     data = json.loads(pool.metadata_path.read_text())
-    assert data["version"] == 4  # an earlier draw is still proportional
-    assert data["test_reserve"]["negative_ratio"] == 0.1
-    assert [e["negative_ratio"] for e in data["test_reserve"]["earlier_draws"]] == [0.1, PROPORTIONAL]
-    assert Pool.open(tmp_path).reserve_negative_ratio == 0.1
+    assert data["test_reserve"]["background_ratio"] == 0.1
+    assert [e["background_ratio"] for e in data["test_reserve"]["earlier_draws"]] == [0.1, PROPORTIONAL]
+    assert Pool.open(tmp_path).reserve_background_ratio == 0.1
 
 
-def test_too_few_negative_samples_for_a_proportional_reshuffle_are_all_taken_with_a_warning(tmp_path):
+def test_too_few_background_images_for_a_proportional_reshuffle_are_all_taken_with_a_warning(tmp_path):
     reserved = {f"p{i:03d}.jpg" for i in range(10)} | {f"n{i:03d}.jpg" for i in range(18)}
-    pool = decided_pool(tmp_path, positives=100, negatives=20, reserved=reserved)  # 2 not reserved
+    pool = decided_pool(tmp_path, positives=100, backgrounds=20, reserved=reserved)  # 2 not reserved
 
-    plan = pool.plan_reshuffle(fraction=0.5, negative_ratio=PROPORTIONAL)  # asks for 10
+    plan = pool.plan_reshuffle(fraction=0.5, background_ratio=PROPORTIONAL)  # asks for 10
 
     assert len([n for n in plan.reserved if n.startswith("n")]) == 2
-    assert plan.warnings == ["the Pool's own share of Negative samples asks for 10 of them, but only 2 "
+    assert plan.warnings == ["the Pool's own share of Background images asks for 10 of them, but only 2 "
                              "are not reserved now; it takes those"]
 
 
-def test_with_a_proportional_ratio_annotate_reserves_negative_samples_like_images_with_boxes(tmp_path):
-    pool = decided_pool(tmp_path, negatives=0)
-    pool.reshuffle(pool.plan_reshuffle(negative_ratio=PROPORTIONAL), "2026-11-28T10:00:00")
+def test_with_a_proportional_ratio_annotate_reserves_background_images_like_images_with_boxes(tmp_path):
+    pool = decided_pool(tmp_path, backgrounds=0)
+    pool.reshuffle(pool.plan_reshuffle(background_ratio=PROPORTIONAL), "2026-11-28T10:00:00")
 
     for i in range(100):
         pool.save_annotation(f"n{i:03d}.jpg", [])
@@ -705,26 +703,25 @@ def test_with_a_proportional_ratio_annotate_reserves_negative_samples_like_image
         assert -2 < reserved - 0.1 * (i + 1) <= 1  # a tenth of them, however few images with Boxes there are
 
 
-def test_undecided_negative_samples_are_decided_proportionally(tmp_path):
-    pool = annotated_pool(tmp_path, positives=10, negatives=200, negative_ratio=PROPORTIONAL)
+def test_undecided_background_images_are_decided_proportionally(tmp_path):
+    pool = annotated_pool(tmp_path, positives=10, backgrounds=200, background_ratio=PROPORTIONAL)
 
     pool.decide_undecided()
 
     assert 18 < len([n for n in pool.reserved() if n.startswith("n")]) <= 21  # a tenth of 200, not of 10
 
 
-def test_a_pool_started_proportional_writes_version_4_with_its_reserve_draw(tmp_path):
-    pool = annotated_pool(tmp_path, positives=10, negatives=10, negative_ratio=PROPORTIONAL)
+def test_a_pool_started_proportional_writes_its_reserve_draw(tmp_path):
+    pool = annotated_pool(tmp_path, positives=10, backgrounds=10, background_ratio=PROPORTIONAL)
 
     data = json.loads(pool.metadata_path.read_text())
 
-    assert data["version"] == 4
-    assert (data["test_reserve"]["negative_ratio"], data["test_reserve"]["draw"]) == (PROPORTIONAL, 1)
-    assert Pool.open(tmp_path).reserve_negative_ratio == PROPORTIONAL
+    assert (data["test_reserve"]["background_ratio"], data["test_reserve"]["draw"]) == (PROPORTIONAL, 1)
+    assert Pool.open(tmp_path).reserve_background_ratio == PROPORTIONAL
 
 
 @pytest.mark.parametrize(("version", "ratio"), [(3, '"proportional"'), (4, '"half"'), (4, "1.0")])
-def test_a_negative_ratio_its_version_cannot_hold_is_refused(tmp_path, version, ratio):
+def test_a_background_ratio_its_version_cannot_hold_is_refused(tmp_path, version, ratio):
     reserve = ('{"fraction": 0.1, "negative_ratio": %s, "reserved": [], "not_reserved": [], '
                '"draw": 1, "drawn": null, "earlier_draws": []}' % ratio)
     (tmp_path / "jdas_metadata.json").write_text(V3.replace('"version": 3', f'"version": {version}') % reserve)
@@ -733,6 +730,35 @@ def test_a_negative_ratio_its_version_cannot_hold_is_refused(tmp_path, version, 
         Pool.open(tmp_path)
 
 
-def test_a_reshuffle_refuses_a_negative_ratio_that_is_neither_a_share_nor_proportional(tmp_path):
-    with pytest.raises(JdasError, match="--reserve-negatives must be at least 0 and below 1, or proportional"):
-        decided_pool(tmp_path).plan_reshuffle(negative_ratio="half")
+def test_a_reshuffle_refuses_a_background_ratio_that_is_neither_a_share_nor_proportional(tmp_path):
+    with pytest.raises(JdasError, match="--reserve-backgrounds must be at least 0 and below 1, or proportional"):
+        decided_pool(tmp_path).plan_reshuffle(background_ratio="half")
+
+
+# --- the Background ratio's key (ADR 0042) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(("version", "ratio"), [(2, "0.2"), (3, "0.2"), (4, '"proportional"')])
+def test_a_metadata_file_from_before_version_5_is_read_and_rewritten_with_background_ratio(tmp_path, version, ratio):
+    make_image(tmp_path, "a.jpg")
+    draws = ', "draw": 1, "drawn": null, "earlier_draws": []' if version >= 3 else ""
+    reserve = '{"fraction": 0.1, "negative_ratio": %s, "reserved": [], "not_reserved": []%s}' % (ratio, draws)
+    (tmp_path / "jdas_metadata.json").write_text(V2.replace('"version": 2', f'"version": {version}') % reserve)
+
+    pool = Pool.open(tmp_path)
+    assert pool.reserve_background_ratio == json.loads(ratio)
+    pool.save_annotation("a.jpg", [])
+
+    data = json.loads(pool.metadata_path.read_text())
+    assert data["version"] == 5
+    assert data["test_reserve"]["background_ratio"] == json.loads(ratio)
+    assert "negative_ratio" not in data["test_reserve"]
+
+
+def test_version_5_needs_background_ratio_not_negative_ratio(tmp_path):
+    reserve = ('{"fraction": 0.1, "negative_ratio": 0.1, "reserved": [], "not_reserved": [], '
+               '"draw": 1, "drawn": null, "earlier_draws": []}')
+    (tmp_path / "jdas_metadata.json").write_text(V2.replace('"version": 2', '"version": 5') % reserve)
+
+    with pytest.raises(JdasError, match="background_ratio"):
+        Pool.open(tmp_path)

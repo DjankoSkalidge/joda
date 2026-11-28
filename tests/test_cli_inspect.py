@@ -201,11 +201,11 @@ def _pool_with_every_type(folder):
     "types, expected",
     [
         (["annotated"], ["a.jpg"]),
-        (["negative"], ["n.jpg"]),
+        (["background"], ["n.jpg"]),
         (["incomplete"], ["i.jpg"]),
         (["unannotated"], ["u.jpg"]),
         (["discarded"], ["l.jpg"]),
-        (["annotated", "negative", "incomplete"], ["a.jpg", "i.jpg", "n.jpg"]),
+        (["annotated", "background", "incomplete"], ["a.jpg", "i.jpg", "n.jpg"]),
     ],
 )
 def test_status_shows_only_the_pool_images_of_those_types(tmp_path, types, expected):
@@ -317,11 +317,11 @@ def test_start_from_an_image_left_out_by_status_says_so(tmp_path, capsys):
     pool.save_annotation("a.jpg", [])
 
     code, ui = run_stepping(
-        ["inspect", "best.onnx", str(tmp_path), "--status", "negative", "--start-from", "b.jpg"], steps=0
+        ["inspect", "best.onnx", str(tmp_path), "--status", "background", "--start-from", "b.jpg"], steps=0
     )
 
     assert code == 1
-    assert "b.jpg is not one of the negative images" in capsys.readouterr().err
+    assert "b.jpg is not one of the background images" in capsys.readouterr().err
 
 
 # --- Mistakes (ADR 0025) ----------------------------------------------------------------
@@ -335,7 +335,7 @@ def test_mistakes_starts_the_window_with_only_mistakes_on(tmp_path, capsys):
     assert code == 0
     assert ui.session.only_mistakes
     assert ui.session.images == ["a.jpg", "i.jpg", "l.jpg", "n.jpg", "u.jpg"]  # W can switch it off
-    assert "2 of 5 images can be judged for Mistakes (annotated or negative)" in capsys.readouterr().err
+    assert "2 of 5 images can be judged for Mistakes (annotated or background)" in capsys.readouterr().err
 
 
 def test_without_mistakes_the_window_shows_every_image(tmp_path):
@@ -365,7 +365,7 @@ def test_mistakes_with_statuses_that_are_never_judged_is_refused(tmp_path, capsy
 
     assert code == 1
     assert loaded == []
-    assert "--mistakes judges only annotated and negative images" in capsys.readouterr().err
+    assert "--mistakes judges only annotated and background images" in capsys.readouterr().err
 
 
 def test_mistakes_with_status_counts_the_judged_images_among_those_shown(tmp_path, capsys):
@@ -385,7 +385,7 @@ def test_mistakes_on_a_pool_with_no_judged_image_is_refused(tmp_path, capsys):
     code, ui, _ = run(["inspect", "best.onnx", str(tmp_path), "--mistakes"])
 
     assert code == 1
-    assert "no annotated or negative images" in capsys.readouterr().err
+    assert "no annotated or background images" in capsys.readouterr().err
 
 
 class TogglingUI:

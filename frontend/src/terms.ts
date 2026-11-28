@@ -1,5 +1,5 @@
 // The machine-learning words the Dashboard uses, for its Terminology panel. Project words (Pool,
-// Box, Label, Negative sample, …) are defined in GLOSSARY.md; the few here are the ones a score
+// Box, Label, Background image, …) are defined in GLOSSARY.md; the few here are the ones a score
 // or setting needs to be understood.
 
 export type Term = { term: string; also?: string; text: string };
@@ -71,8 +71,8 @@ export const TERM_GROUPS: TermGroup[] = [
         text: "The fraction of the annotated images (outside the Test reserve) that goes to val rather than train.",
       },
       {
-        term: "Negative ratio",
-        text: "The fraction of each Split that is Negative samples: images with no Boxes, which teach the model what not to find.",
+        term: "Background ratio",
+        text: "The fraction of each Split that is Background images: images with no Boxes, which teach the model what not to find.",
       },
     ],
   },

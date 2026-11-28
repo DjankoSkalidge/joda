@@ -104,7 +104,7 @@ def score(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, S
           labels: Sequence[str], own: Mapping[str, float | None] | None = None) -> dict:
     """The scores of `predictions` (image → Predictions) against `boxes` (image → Boxes), as Ultralytics gives them.
 
-    Every image of the Split is in `boxes`, a Negative sample with no Boxes; an image missing
+    Every image of the Split is in `boxes`, a Background image with no Boxes; an image missing
     from `predictions` had none. `own` is each Label's threshold of its own (`own_thresholds`
     on val): each Label row gets its precision, recall and F1 there as `own`, or None without
     one (no `own` at all: val could not be predicted).
@@ -158,7 +158,7 @@ def _own(scored: _Scored, threshold: float | None) -> dict | None:
 
 
 def label_boxes(image: Path, names: Mapping[int, str]) -> list[Box]:
-    """The Boxes of `image`'s YOLO label file; none for a missing one (a Negative sample)."""
+    """The Boxes of `image`'s YOLO label file; none for a missing one (a Background image)."""
     path = yolo_label_path(image)
     if path is None or not path.is_file():
         return []

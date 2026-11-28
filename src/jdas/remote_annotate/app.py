@@ -123,7 +123,7 @@ def create_remote_app(
             label=session.label, still_to_check=session.still_to_check,
             locked=[_model(box) for box in session.locked], boxes=[_model(box) for box in session.boxes],
             can_go_back=session.can_go_back,
-            summary=SummaryModel(annotated=summary.annotated, negative=summary.negative,
+            summary=SummaryModel(annotated=summary.annotated, background=summary.background,
                                  skipped=summary.skipped, discarded=summary.discarded),
         )
 
@@ -153,7 +153,7 @@ def create_remote_app(
 
     @app.post("/api/save", name="saveNext", dependencies=[Depends(this_device)])
     def save(request: SaveRequest) -> State:
-        """Save the image with these Boxes (none: a Negative sample), and show the next one."""
+        """Save the image with these Boxes (none: a Background image), and show the next one."""
         with lock:
             at(request)
             if session.done:

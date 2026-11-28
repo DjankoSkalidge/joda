@@ -391,7 +391,7 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         f"--name={name}",
         *_opt("note", request.note),
         *_opt("val", request.val),
-        *_opt("negatives", request.negatives),
+        *_opt("backgrounds", request.backgrounds),
         *_opt("count", request.count),
         *_opt("seed", request.seed),
         *_opt("only-labels", ",".join(only) if only is not None else None),
@@ -424,11 +424,11 @@ def reshuffle_preview(project: Path, request: ReshuffleRequest) -> ReshufflePrev
     _check_reshuffle_allowed(project)
     pool = Pool.open(project / POOL_DIR)
     try:
-        plan = pool.plan_reshuffle(request.fraction, request.negative_ratio)
+        plan = pool.plan_reshuffle(request.fraction, request.background_ratio)
     except JdasError as e:
         raise Refused(str(e)) from None
     return ReshufflePreview(
-        draw=plan.draw, fraction=plan.fraction, negative_ratio=plan.negative_ratio, into=plan.moved_in,
+        draw=plan.draw, fraction=plan.fraction, background_ratio=plan.background_ratio, into=plan.moved_in,
         into_with_boxes=sum(1 for name in plan.reserved if pool.annotation(name)), out_of=plan.moved_out,
         scored_runs=scored_runs(project / RUNS_DIR, pool.reserve_draw), warnings=plan.warnings,
     )
@@ -437,7 +437,7 @@ def reshuffle_preview(project: Path, request: ReshuffleRequest) -> ReshufflePrev
 def reshuffle_args(project: Path, request: ReshuffleRequest) -> list[str]:
     """`jdas reshuffle -y PROJECT`: the page has asked twice already, so the command does not ask (ADR 0035)."""
     _check_reshuffle_allowed(project)
-    settings = [*_opt("reserve", request.fraction), *_opt("reserve-negatives", request.negative_ratio)]
+    settings = [*_opt("reserve", request.fraction), *_opt("reserve-backgrounds", request.background_ratio)]
     return [*settings, "-y", "--", str(project)]
 
 

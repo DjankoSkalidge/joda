@@ -6,7 +6,7 @@ import { Stage } from "./Stage";
 const folder = (path: string, name: string, images: number) => ({ path, name, parent: null, images, annotated: 0, left_out: false });
 
 const pool = {
-  images: { total: 100, unannotated: 40, discarded: 0, annotated: 50, negative: 10 },
+  images: { total: 100, unannotated: 40, discarded: 0, annotated: 50, background: 10 },
   labels: ["cow", "sheep", "goat"],
   label_counts: [
     { label: "cow", boxes: 50, images: 1, checked: 1, to_check: 0 },

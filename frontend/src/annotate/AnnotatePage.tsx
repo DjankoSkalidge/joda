@@ -199,7 +199,7 @@ export function AnnotatePage() {
       <Message title="All done" text={`Every image of this session has been dealt with.`}>
         <dl className="summary">
           <dt>Annotated</dt><dd>{s.annotated}</dd>
-          <dt>Negative samples</dt><dd>{s.negative}</dd>
+          <dt>Background images</dt><dd>{s.background}</dd>
           <dt>Discarded</dt><dd>{s.discarded}</dd>
           <dt>Skipped</dt><dd>{s.skipped}</dd>
         </dl>
@@ -276,7 +276,7 @@ export function AnnotatePage() {
         <ActionButton swipe="skip" onClick={() => void act("skip")} disabled={busy} />
         <ActionButton swipe="discard" onClick={() => void act("discard")} disabled={busy} className="danger" />
         <span className="spacer" />
-        <span className="box-count">{boxes.length === 0 ? "no Boxes: a Negative sample" : `${boxes.length} ${boxes.length === 1 ? "Box" : "Boxes"}`}</span>
+        <span className="box-count">{boxes.length === 0 ? "no Boxes: a Background image" : `${boxes.length} ${boxes.length === 1 ? "Box" : "Boxes"}`}</span>
         <ActionButton swipe="save" onClick={() => void act("save")} disabled={busy || Boolean(state.image?.error)} className="primary" />
       </footer>
 
@@ -348,7 +348,7 @@ function Help(props: { onClose: () => void }) {
             </ul>
           </section>
         </div>
-        <p className="muted">Nothing is saved until Save &amp; Next. An image saved without Boxes is a Negative sample.</p>
+        <p className="muted">Nothing is saved until Save &amp; Next. An image saved without Boxes is a Background image.</p>
         <button type="button" className="primary" onClick={props.onClose}>Start</button>
       </div>
     </div>

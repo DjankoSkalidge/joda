@@ -9,7 +9,7 @@ const PREVIEW_PATH = "/api/reshuffle";
 const START = "/api/commands/reshuffle";
 
 const preview: ReshufflePreview = {
-  draw: 2, fraction: 0.1, negative_ratio: 0.1, into: 12, into_with_boxes: 11, out_of: 9,
+  draw: 2, fraction: 0.1, background_ratio: 0.1, into: 12, into_with_boxes: 11, out_of: 9,
   scored_runs: ["001-yolo26m", "002-rf-detr-medium"], warnings: [],
 };
 
@@ -17,11 +17,11 @@ function pool(openIn: PoolSummary["open_in"] = null): PoolSummary {
   return { open_in: openIn } as PoolSummary; // the button reads only whether the Pool is open elsewhere
 }
 
-/** The preview answers for the settings asked: a share of 0.3 takes 30 images; a Negative ratio of 0.5 is refused. */
+/** The preview answers for the settings asked: a share of 0.3 takes 30 images; a Background ratio of 0.5 is refused. */
 function reshufflable() {
   answer((r) =>
-    r.method === "GET" && r.path === PREVIEW_PATH && r.query.negative_ratio === "0.5"
-      ? { status: 409, body: { detail: "--reserve-negatives 0.5 needs 30 Negative samples; at most 0.08" } }
+    r.method === "GET" && r.path === PREVIEW_PATH && r.query.background_ratio === "0.5"
+      ? { status: 409, body: { detail: "--reserve-backgrounds 0.5 needs 30 Background images; at most 0.08" } }
       : undefined,
   );
   answer((r) =>
@@ -63,14 +63,14 @@ describe("Reshuffle Test reserve", () => {
     await user.click(screen.getByRole("button", { name: "Continue…" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Reshuffle into Reserve draw 2?" });
-    expect(dialog).toHaveTextContent("12 images (11 with Boxes, 1 Negative)");
+    expect(dialog).toHaveTextContent("12 images (11 with Boxes, 1 Background)");
     expect(dialog).toHaveTextContent("9 images");
     expect(dialog).toHaveTextContent("jdas test will no longer score 001-yolo26m, 002-rf-detr-medium");
     expect(requests("POST", START)).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Reshuffle for good" }));
 
-    expect(bodyOf("POST", START)).toEqual({ fraction: null, negative_ratio: null }); // the current settings
+    expect(bodyOf("POST", START)).toEqual({ fraction: null, background_ratio: null }); // the current settings
     expect(onStarted).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -85,11 +85,11 @@ describe("Reshuffle Test reserve", () => {
     await user.type(screen.getByLabelText("Share of images with Boxes"), "0.3");
 
     const dialog = screen.getByRole("dialog");
-    await vi.waitFor(() => expect(dialog).toHaveTextContent("30 images (27 with Boxes, 3 Negative)"));
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("30 images (27 with Boxes, 3 Background)"));
     expect(requests("GET", PREVIEW_PATH).at(-1)?.query).toEqual({ fraction: "0.3" });
     await user.click(screen.getByRole("button", { name: "Reshuffle for good" }));
 
-    expect(bodyOf("POST", START)).toEqual({ fraction: 0.3, negative_ratio: null });
+    expect(bodyOf("POST", START)).toEqual({ fraction: 0.3, background_ratio: null });
   });
 
   test("a setting out of range, or one refused, cannot be reshuffled with", async () => {
@@ -107,57 +107,57 @@ describe("Reshuffle Test reserve", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(confirm).toBeEnabled(); // back to the settings shown
 
-    await user.type(screen.getByLabelText("Negative ratio"), "0.5");
-    expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("needs 30 Negative samples");
+    await user.type(screen.getByLabelText("Background ratio"), "0.5");
+    expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("needs 30 Background images");
     expect(confirm).toBeDisabled();
     expect(requests("POST", START)).toEqual([]);
   });
 
-  test("the same share of the Negative samples can be chosen instead of a Negative ratio (ADR 0037)", async () => {
+  test("the same share of the Background images can be chosen instead of a Background ratio (ADR 0037)", async () => {
     const user = userEvent.setup();
     answer((r) =>
-      r.method === "GET" && r.path === PREVIEW_PATH && r.query.negative_ratio === "proportional"
-        ? { body: { ...preview, negative_ratio: "proportional", into: 15 } }
+      r.method === "GET" && r.path === PREVIEW_PATH && r.query.background_ratio === "proportional"
+        ? { body: { ...preview, background_ratio: "proportional", into: 15 } }
         : undefined,
     );
     reshufflable();
     render(<ReshuffleReserve pool={pool()} onStarted={vi.fn()} />);
     await openDialog(user);
 
-    await user.click(screen.getByLabelText("Same share of the Negative samples, from now on"));
+    await user.click(screen.getByLabelText("Same share of the Background images, from now on"));
 
     const dialog = screen.getByRole("dialog");
-    expect(screen.getByLabelText("Negative ratio")).toBeDisabled();
-    await vi.waitFor(() => expect(dialog).toHaveTextContent("the same share of Negative samples"));
-    expect(requests("GET", PREVIEW_PATH).at(-1)?.query).toEqual({ negative_ratio: "proportional" });
+    expect(screen.getByLabelText("Background ratio")).toBeDisabled();
+    await vi.waitFor(() => expect(dialog).toHaveTextContent("the same share of Background images"));
+    expect(requests("GET", PREVIEW_PATH).at(-1)?.query).toEqual({ background_ratio: "proportional" });
     await user.click(screen.getByRole("button", { name: "Reshuffle for good" }));
 
-    expect(bodyOf("POST", START)).toEqual({ fraction: null, negative_ratio: "proportional" });
+    expect(bodyOf("POST", START)).toEqual({ fraction: null, background_ratio: "proportional" });
   });
 
-  test("a proportional reserve keeps it unless a Negative ratio is typed in", async () => {
+  test("a proportional reserve keeps it unless a Background ratio is typed in", async () => {
     const user = userEvent.setup();
     answer((r) =>
-      r.method === "GET" && r.path === PREVIEW_PATH && r.query.negative_ratio === undefined
-        ? { body: { ...preview, negative_ratio: "proportional" } }
+      r.method === "GET" && r.path === PREVIEW_PATH && r.query.background_ratio === undefined
+        ? { body: { ...preview, background_ratio: "proportional" } }
         : undefined,
     );
     reshufflable();
     render(<ReshuffleReserve pool={pool()} onStarted={vi.fn()} />);
     await openDialog(user);
-    const same = screen.getByLabelText("Same share of the Negative samples, from now on");
+    const same = screen.getByLabelText("Same share of the Background images, from now on");
     const confirm = screen.getByRole("button", { name: "Reshuffle for good" });
     expect(same).toBeChecked();
 
     await user.click(same);
-    expect(screen.getByRole("alert")).toHaveTextContent("Type a Negative ratio");
+    expect(screen.getByRole("alert")).toHaveTextContent("Type a Background ratio");
     expect(confirm).toBeDisabled();
 
-    await user.type(screen.getByLabelText("Negative ratio"), "0.2");
+    await user.type(screen.getByLabelText("Background ratio"), "0.2");
     await vi.waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
 
-    expect(bodyOf("POST", START)).toEqual({ fraction: null, negative_ratio: 0.2 });
+    expect(bodyOf("POST", START)).toEqual({ fraction: null, background_ratio: 0.2 });
   });
 
   test("Cancel in the dialog reshuffles nothing", async () => {

@@ -27,7 +27,7 @@ from jdas.inspection import DEFAULT_THRESHOLD, STATUSES  # noqa: E402
 from jdas.lock import hold, hold_pool  # noqa: E402
 from jdas.pool import DEFAULT_RESERVE_FRACTION  # noqa: E402
 from jdas.project import init_project  # noqa: E402
-from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL  # noqa: E402
+from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL  # noqa: E402
 from jdas.training_run import FAMILIES, SETTINGS, family_options  # noqa: E402
 
 TOKEN = "s3cret"
@@ -144,7 +144,7 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
     assert (rfdetr["batch_share"], rfdetr["suffix"]) == (False, ".pth")
     assert (yolo["batch_share"], yolo["suffix"]) == (True, ".pt")
     assert config["train"]["val"] == DEFAULT_VAL
-    assert config["train"]["negatives"] == DEFAULT_NEGATIVE_RATIO
+    assert config["train"]["backgrounds"] == DEFAULT_BACKGROUND_RATIO
     assert config["train"]["settings"] == SETTINGS
     assert config["inspect"]["min_confidence"] == DEFAULT_THRESHOLD
     assert config["inspect"]["statuses"] == list(STATUSES)
@@ -487,9 +487,9 @@ def test_train_takes_a_model_and_a_name(project, commands):
     c = client(project, commands)
 
     detail = finished(c, commands, post(c, "/api/commands/train", {
-        "family": "rt-detr", "model": "rtdetr-x", "name": "big", "count": 300, "seed": 1, "negatives": 0}))
+        "family": "rt-detr", "model": "rtdetr-x", "name": "big", "count": 300, "seed": 1, "backgrounds": 0}))
 
-    assert args_of(detail) == ["train", "rt-detr", "--model=rtdetr-x", "--name=big", "--negatives=0.0",
+    assert args_of(detail) == ["train", "rt-detr", "--model=rtdetr-x", "--name=big", "--backgrounds=0.0",
                                "--count=300", "--seed=1", "-y", "--", str(project)]
 
 
@@ -981,7 +981,7 @@ def test_the_reshuffle_preview_says_what_would_move_and_which_runs_stop_being_sc
     preview = c.get("/api/reshuffle")
 
     assert preview.status_code == 200, preview.text
-    assert preview.json() == {"draw": 2, "fraction": DEFAULT_RESERVE_FRACTION, "negative_ratio": "proportional",
+    assert preview.json() == {"draw": 2, "fraction": DEFAULT_RESERVE_FRACTION, "background_ratio": "proportional",
                               "into": 1,
                               "into_with_boxes": 1, "out_of": 1, "scored_runs": ["001-yolo26m"], "warnings": []}
     assert commands.list() == []  # nothing was drawn or started
@@ -1025,37 +1025,37 @@ def test_the_reshuffle_preview_and_reshuffle_take_new_settings(project, commands
     c = client(project, commands)
 
     preview = c.get("/api/reshuffle", params={"fraction": 0.3})
-    detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"fraction": 0.3, "negative_ratio": 0.05}))
+    detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"fraction": 0.3, "background_ratio": 0.05}))
 
     assert preview.status_code == 200, preview.text
     settings = preview.json()
-    assert (settings["fraction"], settings["negative_ratio"], settings["into"]) == (0.3, "proportional", 3)
-    assert args_of(detail) == ["reshuffle", "--reserve=0.3", "--reserve-negatives=0.05", "-y", "--", str(project)]
+    assert (settings["fraction"], settings["background_ratio"], settings["into"]) == (0.3, "proportional", 3)
+    assert args_of(detail) == ["reshuffle", "--reserve=0.3", "--reserve-backgrounds=0.05", "-y", "--", str(project)]
 
 
-def test_the_reshuffle_preview_and_reshuffle_take_a_proportional_negative_ratio(project, commands):
+def test_the_reshuffle_preview_and_reshuffle_take_a_proportional_background_ratio(project, commands):
     a_pool_to_reshuffle(project)
     c = client(project, commands)
 
-    preview = c.get("/api/reshuffle", params={"negative_ratio": "proportional"})
-    detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"negative_ratio": "proportional"}))
+    preview = c.get("/api/reshuffle", params={"background_ratio": "proportional"})
+    detail = finished(c, commands, post(c, "/api/commands/reshuffle", {"background_ratio": "proportional"}))
 
     assert preview.status_code == 200, preview.text
-    assert preview.json()["negative_ratio"] == "proportional"
-    assert args_of(detail) == ["reshuffle", "--reserve-negatives=proportional", "-y", "--", str(project)]
+    assert preview.json()["background_ratio"] == "proportional"
+    assert args_of(detail) == ["reshuffle", "--reserve-backgrounds=proportional", "-y", "--", str(project)]
 
 
-def test_a_negative_ratio_given_that_cannot_be_reached_is_refused_with_the_highest_one(project, commands):
-    a_pool_to_reshuffle(project)  # no Negative samples at all
+def test_a_background_ratio_given_that_cannot_be_reached_is_refused_with_the_highest_one(project, commands):
+    a_pool_to_reshuffle(project)  # no Background images at all
 
-    response = client(project, commands).get("/api/reshuffle", params={"fraction": 0.3, "negative_ratio": 0.5})
+    response = client(project, commands).get("/api/reshuffle", params={"fraction": 0.3, "background_ratio": 0.5})
 
     assert response.status_code == 409
-    assert "needs 3 Negative samples" in response.json()["detail"]
+    assert "needs 3 Background images" in response.json()["detail"]
 
 
-@pytest.mark.parametrize("settings", [{"fraction": 1}, {"negative_ratio": -0.1}, {"fraction": "half"},
-                                      {"negative_ratio": "half"}, {"fraction": "proportional"}])
+@pytest.mark.parametrize("settings", [{"fraction": 1}, {"background_ratio": -0.1}, {"fraction": "half"},
+                                      {"background_ratio": "half"}, {"fraction": "proportional"}])
 def test_reshuffle_settings_outside_0_to_below_1_are_refused(project, commands, settings):
     a_pool_to_reshuffle(project)
     c = client(project, commands)

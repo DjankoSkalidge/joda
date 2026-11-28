@@ -8,7 +8,7 @@ export function usableImages(pool: PoolSummary): number {
 /** The share of usable images annotated for the whole Label set, with or without Boxes. */
 export function annotatedShare(pool: PoolSummary): number | null {
   const usable = usableImages(pool);
-  return usable === 0 ? null : (pool.images.annotated + pool.images.negative) / usable;
+  return usable === 0 ? null : (pool.images.annotated + pool.images.background) / usable;
 }
 
 export function formatPercent(share: number): string {

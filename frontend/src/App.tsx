@@ -453,10 +453,10 @@ function trainInvitation(nudge: TrainNudge): { note: string; title: string } {
         "and see where it goes wrong. The Nudge says so again at 50, 100 and 150.",
     };
   }
-  const saved = nudge.annotated + nudge.negative;
+  const saved = nudge.annotated + nudge.background;
   const note = `${saved.toLocaleString()} ${saved === 1 ? "image" : "images"} annotated since ${nudge.run}`;
   const parts = [
-    `${nudge.annotated.toLocaleString()} saved with Boxes and ${nudge.negative.toLocaleString()} as Negative samples, ` +
+    `${nudge.annotated.toLocaleString()} saved with Boxes and ${nudge.background.toLocaleString()} as Background images, ` +
       `in ${nudge.sessions} annotate ${nudge.sessions === 1 ? "session" : "sessions"} since ${nudge.run} began ` +
       "(an image saved again counts again).",
   ];

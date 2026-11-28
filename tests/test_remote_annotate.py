@@ -154,7 +154,7 @@ def test_once_done_the_state_says_so_and_back_still_works(tmp_path):
     client = device(a_session(tmp_path, names=["a.jpg"]))
     state = post(client, "/api/save", {"position": 1, "boxes": []}).json()
 
-    assert state["done"] is True and state["image"] is None and state["summary"]["negative"] == 1
+    assert state["done"] is True and state["image"] is None and state["summary"]["background"] == 1
     assert post(client, "/api/skip", {"position": 2}).status_code == 409
     assert post(client, "/api/previous", {"position": 2}).json()["image"]["name"] == "a.jpg"
 
@@ -285,7 +285,7 @@ def test_annotate_remote_runs_the_session_in_the_remote_ui(tmp_path, capsys):
     assert code == 0
     assert seen == {"host": "192.168.1.20", "port": 9000, "project": "cats", "image": "a.jpg"}
     log = [json.loads(line) for line in (folder / "jdas_log.jsonl").read_text().splitlines()]
-    assert log[-1]["event"] == "annotate" and log[-1]["negative"] == 1
+    assert log[-1]["event"] == "annotate" and log[-1]["background"] == 1
 
 
 def test_annotate_remote_refuses_a_public_address_before_opening_the_pool(tmp_path, capsys):

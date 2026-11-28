@@ -6,7 +6,7 @@ The Pool's Metadata file is the one source of truth, so `jdas inspect` takes `--
 
 The Dashboard offers both, as `on: test` (the run's test Split, as trained) and `on: test_reserve` (the Pool with `--test-reserve`). They differ only once the Test reserve's fingerprint (ADR 0008) differs from the one the run was trained with, so only then does the run show two buttons, "Inspect the Test reserve (now)" first; otherwise it shows one. A run not trained from the Project's Pool (`from_pool` false: a Training set made elsewhere) has only its test Split.
 
-- **Mistakes judge the model's Labels only**: the Pool holds Boxes of every Label, a run with `--only-labels` (ADR 0017) knows some. An image is judged once it is checked for the model's Labels, is a Negative sample when it has no Boxes of them, and Boxes of other Labels are shown but not counted as missed. A run's own copy never had them, so this only shows on a Pool.
+- **Mistakes judge the model's Labels only**: the Pool holds Boxes of every Label, a run with `--only-labels` (ADR 0017) knows some. An image is judged once it is checked for the model's Labels, is a Background image when it has no Boxes of them, and Boxes of other Labels are shown but not counted as missed. A run's own copy never had them, so this only shows on a Pool.
 
 ## Considered Options
 

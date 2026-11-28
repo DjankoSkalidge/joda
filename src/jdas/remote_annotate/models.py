@@ -34,7 +34,7 @@ class SummaryModel(BaseModel):
     """What happened to images in this session so far."""
 
     annotated: int
-    negative: int
+    background: int
     skipped: int
     discarded: int
 

@@ -128,7 +128,7 @@ def check_yolo_folder(folder: Path) -> YoloFolder:
     missing or empty train or val Split, an `images/test` folder data.yaml does
     not list, or a label file with an unreadable line or unknown label number.
     An image without a label file is only warned about: Ultralytics treats it as
-    a Negative sample.
+    a Background image.
     """
     if not folder.is_dir():
         raise JdasError(f"{folder} is not a folder")
@@ -196,7 +196,7 @@ def check_yolo_folder(folder: Path) -> YoloFolder:
         if missing:
             result.warnings.append(
                 f"{missing} image(s) in the {split.name} Split have no label file; "
-                "they are trained as Negative samples"
+                "they are trained as Background images"
             )
     return result
 

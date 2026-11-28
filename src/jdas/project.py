@@ -20,9 +20,9 @@ from jdas.errors import JdasError
 from jdas.lock import hold_pool
 from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
-    DEFAULT_RESERVE_NEGATIVE_RATIO,
+    DEFAULT_RESERVE_BACKGROUND_RATIO,
     METADATA_FILENAME,
-    NegativeRatio,
+    BackgroundRatio,
     Pool,
     TestReserve,
     check_reserve_settings,
@@ -51,7 +51,7 @@ class ImportReport:
     format: str
     images: int
     annotated: int  # with Boxes
-    negative: int
+    background: int
     unannotated: int
     linked: int  # hard links; the rest are copies
     reserve_from_test_split: bool  # the dataset's test Split became the Test reserve
@@ -109,7 +109,7 @@ def init_project(
     folder: Path,
     labels: list[str] | None,
     fraction: float | None = None,
-    negative_ratio: NegativeRatio | None = None,
+    background_ratio: BackgroundRatio | None = None,
     command: str | None = None,
 ) -> InitReport:
     """Make `folder` a Project with a new Pool, or adopt the pool/ already in it.
@@ -129,7 +129,7 @@ def init_project(
         )
     check_reserve_settings(
         DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
-        DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio,
+        DEFAULT_RESERVE_BACKGROUND_RATIO if background_ratio is None else background_ratio,
     )
 
     has_metadata = adopting and (pool_dir / METADATA_FILENAME).is_file()
@@ -138,11 +138,11 @@ def init_project(
     pool_dir.mkdir(parents=True, exist_ok=True)
     with hold_pool(pool_dir, command):  # one command changes a Pool at a time (ADR 0014)
         if has_metadata:
-            pool = _adopt_pool(pool_dir, labels, fraction, negative_ratio)
+            pool = _adopt_pool(pool_dir, labels, fraction, background_ratio)
         else:
             reserve = TestReserve(
                 fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
-                negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio,
+                background_ratio=DEFAULT_RESERVE_BACKGROUND_RATIO if background_ratio is None else background_ratio,
             )
             assert labels, "a new Pool needs its Label set; checked above"
             pool = Pool.create(pool_dir, labels, {}, reserve=reserve)
@@ -159,7 +159,7 @@ def init_from_dataset(
     fmt: str = "auto",
     labels: list[str] | None = None,
     fraction: float | None = None,
-    negative_ratio: NegativeRatio | None = None,
+    background_ratio: BackgroundRatio | None = None,
     hardlink: bool = False,
     draw_reserve: bool = False,
     command: str | None = None,
@@ -176,7 +176,7 @@ def init_from_dataset(
         raise JdasError(f"--from needs a new or empty PROJECT folder; {folder} is not one")
     if folder.resolve().is_relative_to(source.resolve()):
         raise JdasError(f"{folder} is inside {source}; put the Project somewhere else")
-    ratio = DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio
+    ratio = DEFAULT_RESERVE_BACKGROUND_RATIO if background_ratio is None else background_ratio
     check_reserve_settings(DEFAULT_RESERVE_FRACTION if fraction is None else fraction, ratio)
     dataset = read_dataset(source, fmt, labels)
     chosen = list(labels) if labels else dataset.labels
@@ -194,13 +194,13 @@ def init_from_dataset(
         if test:  # the dataset's own test Split, and its share for the images annotated later
             with_boxes = [name for name, boxes in annotations.items() if boxes]
             share = round(sum(name in test for name in with_boxes) / len(with_boxes), 2) if with_boxes else 0.0
-            reserve = TestReserve(fraction=share if fraction is None else fraction, negative_ratio=ratio,
+            reserve = TestReserve(fraction=share if fraction is None else fraction, background_ratio=ratio,
                                   reserved=test, not_reserved=set(annotations) - test)
             check_reserve_settings(reserve.fraction, ratio)
             pool = Pool.create(pool_dir, chosen, annotations, reserve=reserve)
         else:
             reserve = TestReserve(fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
-                                  negative_ratio=ratio)
+                                  background_ratio=ratio)
             pool = Pool.create(pool_dir, chosen, annotations, reserve=reserve)
             pool.decide_undecided()
     (folder / RUNS_DIR).mkdir()
@@ -208,28 +208,28 @@ def init_from_dataset(
     record = {"version": PROJECT_VERSION, "created": started}
     (folder / PROJECT_FILENAME).write_text(json.dumps(record, indent=2) + "\n")
 
-    negative = sum(1 for boxes in annotations.values() if not boxes)
-    report = ImportReport(folder, pool, dataset.format, len(dataset.images), len(annotations) - negative, negative,
+    background = sum(1 for boxes in annotations.values() if not boxes)
+    report = ImportReport(folder, pool, dataset.format, len(dataset.images), len(annotations) - background, background,
                           imported.unannotated, imported.linked, bool(test), dataset.warnings)
     append_event(pool_dir, {
         "event": "init", "started": started, "ended": datetime.now().isoformat(timespec="seconds"),
         "command": command, "source": str(source.resolve()), "format": dataset.format, "images": report.images,
-        "annotated": report.annotated, "negative": negative, "unannotated": report.unannotated,
+        "annotated": report.annotated, "background": background, "unannotated": report.unannotated,
         "labels": chosen, "reserve_from_test_split": report.reserve_from_test_split,
     })
     return report
 
 
-def _adopt_pool(pool_dir: Path, labels: list[str] | None, fraction, negative_ratio) -> Pool:
+def _adopt_pool(pool_dir: Path, labels: list[str] | None, fraction, background_ratio) -> Pool:
     pool = Pool.open(pool_dir)
     if labels and list(labels) != pool.labels:
         raise JdasError(
             f"{pool_dir} already has the Label set {', '.join(pool.labels)}; leave out --labels "
             "to keep it, or add Labels later with 'jdas annotate --labels'"
         )
-    if fraction is not None or negative_ratio is not None:
+    if fraction is not None or background_ratio is not None:
         pool.set_reserve_settings(
             pool.reserve_fraction if fraction is None else fraction,
-            pool.reserve_negative_ratio if negative_ratio is None else negative_ratio,
+            pool.reserve_background_ratio if background_ratio is None else background_ratio,
         )
     return pool

@@ -15,7 +15,7 @@ from jdas.training_run import LOCK_FILENAME, TEST_LOCK_FILENAME
 
 
 def a_project(tmp_path):
-    """A Project around a_pool: 90 images with a cat Box, 10 Negative samples; p009, p019, ... and n000 reserved."""
+    """A Project around a_pool: 90 images with a cat Box, 10 Background images; p009, p019, ... and n000 reserved."""
     a_pool(tmp_path)
     (tmp_path / PROJECT_FILENAME).write_text("{}\n")
     (tmp_path / "runs").mkdir()
@@ -43,10 +43,10 @@ def test_yes_draws_a_new_test_reserve_from_the_images_not_reserved_now(tmp_path,
     assert code == 0 and questions == []
     pool = Pool.open(project / "pool")
     assert pool.reserve_draw == 2
-    assert len(pool.reserved()) == 10 and not pool.reserved() & old  # 9 with Boxes and 1 Negative sample
+    assert len(pool.reserved()) == 10 and not pool.reserved() & old  # 9 with Boxes and 1 Background image
     out = capsys.readouterr().out
     assert "Reshuffle the Test reserve of" in out and "into Reserve draw 2" in out
-    assert "Into the Test reserve: 10 images (9 with Boxes, 1 Negative sample), none of them reserved now" in out
+    assert "Into the Test reserve: 10 images (9 with Boxes, 1 Background image), none of them reserved now" in out
     assert "Out of it, to train and val: 10 images" in out
     assert "Reshuffled: the Test reserve is Reserve draw 2" in out
 
@@ -77,29 +77,29 @@ def test_without_a_terminal_it_changes_nothing_and_says_to_pass_yes(tmp_path, ca
 def test_new_settings_are_shown_and_taken(tmp_path, capsys):
     project = a_project(tmp_path)
 
-    reshuffle(project, "--reserve", "0.2", "--reserve-negatives", "0.2", "-y")
+    reshuffle(project, "--reserve", "0.2", "--reserve-backgrounds", "0.2", "-y")
 
     pool = Pool.open(project / "pool")
-    assert (pool.reserve_fraction, pool.reserve_negative_ratio) == (0.2, 0.2)
-    assert "Settings: 20% of the images with Boxes, 20% of it Negative samples" in capsys.readouterr().out
+    assert (pool.reserve_fraction, pool.reserve_background_ratio) == (0.2, 0.2)
+    assert "Settings: 20% of the images with Boxes, 20% of it Background images" in capsys.readouterr().out
 
 
-def test_a_proportional_negative_ratio_is_shown_and_taken(tmp_path, capsys):
+def test_a_proportional_background_ratio_is_shown_and_taken(tmp_path, capsys):
     project = a_project(tmp_path)
 
-    reshuffle(project, "--reserve-negatives", "proportional", "-y")
+    reshuffle(project, "--reserve-backgrounds", "proportional", "-y")
 
-    assert Pool.open(project / "pool").reserve_negative_ratio == "proportional"
+    assert Pool.open(project / "pool").reserve_background_ratio == "proportional"
     out = capsys.readouterr().out
-    assert "Settings: 10% of the images with Boxes, the same share of the Negative samples" in out
-    assert "(9 with Boxes, 1 Negative sample)" in out  # 10% of the 10 Negative samples
+    assert "Settings: 10% of the images with Boxes, the same share of the Background images" in out
+    assert "(9 with Boxes, 1 Background image)" in out  # 10% of the 10 Background images
 
 
-def test_a_negative_ratio_neither_a_number_nor_proportional_is_refused(tmp_path, capsys):
+def test_a_background_ratio_neither_a_number_nor_proportional_is_refused(tmp_path, capsys):
     project = a_project(tmp_path)
 
     with pytest.raises(SystemExit):
-        reshuffle(project, "--reserve-negatives", "half", "-y")
+        reshuffle(project, "--reserve-backgrounds", "half", "-y")
 
     assert "must be a number or 'proportional', got 'half'" in capsys.readouterr().err
     assert Pool.open(project / "pool").reserve_draw == 1
@@ -140,7 +140,8 @@ def test_the_project_log_records_the_reshuffle(tmp_path):
 
     [event] = read_events(project)
     assert event["event"] == "reshuffle" and event["draw"] == 2
-    assert (event["into"], event["out_of"], event["fraction"], event["negative_ratio"]) == (10, 10, 0.1, "proportional")
+    assert (event["into"], event["out_of"], event["fraction"]) == (10, 10, 0.1)
+    assert event["background_ratio"] == "proportional"
     assert event["command"].startswith("jdas reshuffle") and event["started"] and event["ended"]
 
 

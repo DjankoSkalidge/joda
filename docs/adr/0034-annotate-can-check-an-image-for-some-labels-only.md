@@ -18,5 +18,5 @@ Each annotated image records the Labels it was checked for, and an image not che
 
 ## Consequences
 
-- An image saved in a dog session without a dog Box is decided for the Test reserve as a Negative sample, though it may hold cats annotated later. So the share of Negative samples in the reserve can drift a little from its target; it is never redecided.
+- An image saved in a dog session without a dog Box is decided for the Test reserve as a Background image, though it may hold cats annotated later. So the share of Background images in the reserve can drift a little from its target; it is never redecided.
 - A Pool can be annotated a Label at a time, and trained on each Label as soon as it is checked, with `train --only-labels`.

@@ -47,7 +47,7 @@ class GroundTruthStatus(enum.Enum):
     """What is known about an image's Ground Truth; the value is shown to the user."""
 
     ANNOTATED = "annotated"
-    NEGATIVE = "Negative sample"
+    BACKGROUND = "Background image"
     INCOMPLETE = "Incomplete"
     UNANNOTATED = "Unannotated"
     DISCARDED = "Discarded"
@@ -58,7 +58,7 @@ class GroundTruthStatus(enum.Enum):
 # The Pool statuses `jdas inspect --status` filters on, by the name given on the command line.
 STATUSES = {
     "annotated": GroundTruthStatus.ANNOTATED,
-    "negative": GroundTruthStatus.NEGATIVE,
+    "background": GroundTruthStatus.BACKGROUND,
     "incomplete": GroundTruthStatus.INCOMPLETE,
     "unannotated": GroundTruthStatus.UNANNOTATED,
     "discarded": GroundTruthStatus.DISCARDED,
@@ -66,7 +66,7 @@ STATUSES = {
 
 
 # The statuses whose Ground Truth is complete enough to judge Predictions by (ADR 0025).
-JUDGED = {GroundTruthStatus.ANNOTATED, GroundTruthStatus.NEGATIVE}
+JUDGED = {GroundTruthStatus.ANNOTATED, GroundTruthStatus.BACKGROUND}
 
 
 class GroundTruth(Protocol):
@@ -83,7 +83,7 @@ class PoolBoxes:
     """Ground Truth from the Metadata file in the folder's root.
 
     `labels` are the Labels an image is judged by, e.g. the model's: an image checked
-    for those is complete, and one with no Boxes of them is a Negative sample, as in a
+    for those is complete, and one with no Boxes of them is a Background image, as in a
     Training set with only those Labels (ADR 0017). Every Box is still returned, to show.
     """
 
@@ -100,7 +100,7 @@ class PoolBoxes:
         if not set(self.labels) <= set(self.pool.checked_labels(name) or []):
             return GroundTruthStatus.INCOMPLETE, boxes
         judged = any(box.label in self.labels for box in boxes)
-        return (GroundTruthStatus.ANNOTATED if judged else GroundTruthStatus.NEGATIVE), boxes
+        return (GroundTruthStatus.ANNOTATED if judged else GroundTruthStatus.BACKGROUND), boxes
 
     def in_test_reserve(self, name: str) -> bool:
         return self.pool.is_reserved(name)
@@ -142,7 +142,7 @@ class YoloLabelBoxes:
                 boxes.append(Box(label, float(cx), float(cy), float(w), float(h)))
         except (OSError, UnicodeDecodeError, ValueError):
             return GroundTruthStatus.UNREADABLE, []
-        return (GroundTruthStatus.ANNOTATED if boxes else GroundTruthStatus.NEGATIVE), boxes
+        return (GroundTruthStatus.ANNOTATED if boxes else GroundTruthStatus.BACKGROUND), boxes
 
     def in_test_reserve(self, name: str) -> bool:
         return False
