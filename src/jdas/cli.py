@@ -11,18 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from jdas.errors import JdasError
-from jdas.inspection import (
-    DEFAULT_THRESHOLD,
-    MAX_THRESHOLD,
-    MIN_THRESHOLD,
-    InspectionSession,
-    ManualBoxes,
-    JUDGED,
-    STATUSES,
-    PoolBoxes,
-    find_images,
-    manual_boxes_for,
-)
+from jdas.inspect_setup import InspectOptions, InvalidOption, open_inspection
+from jdas.inspection import STATUSES, InspectionSession
 from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
     METADATA_FILENAME,
@@ -36,7 +26,7 @@ from jdas.project_log import now as log_now
 from jdas.annotation import AnnotationSession, Summary
 from jdas.structure import DEFAULT_NEGATIVE_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.source_folders import BY_HAND
-from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP, predict_tiles
+from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP
 from jdas.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
@@ -681,56 +671,17 @@ def _inspect(
     load_model: Callable[[Path, float], Detector],
     command_line: str,
 ) -> int:
-    if args.min_confidence is not None and not MIN_THRESHOLD <= args.min_confidence <= MAX_THRESHOLD:
-        args.inspect_parser.error(f"--min-confidence must be from {MIN_THRESHOLD} to {MAX_THRESHOLD}")
-    if not MIN_OVERLAP <= args.tile_overlap <= MAX_OVERLAP:
-        args.inspect_parser.error(f"--tile-overlap must be from {MIN_OVERLAP} to {MAX_OVERLAP}")
-    if not args.folder.is_dir():
-        raise JdasError(f"{args.folder} is not a folder")
-    if args.mistakes and args.status and not {STATUSES[s] for s in args.status} & JUDGED:
-        raise JdasError(
-            f"--mistakes judges only annotated and negative images; --status {' '.join(args.status)} has none"
-        )
-    images = find_images(args.folder)
-    if not images:
-        raise JdasError(f"no images in {args.folder} or its subfolders")
-    if (args.test_reserve or args.status) and not (args.folder / METADATA_FILENAME).exists():
-        flag = "--test-reserve" if args.test_reserve else "--status"
-        raise JdasError(f"{flag} needs a Pool, a folder with a {METADATA_FILENAME}; {args.folder} has none")
-    if args.mistakes and manual_boxes_for(args.folder, images, []) is None:  # refused before the model loads
-        _count_judged(args.folder, images, None)
-
-    model = load_model(args.model, MIN_THRESHOLD)
-    print(
-        f"Model {args.model.name} on the {model.device}, Labels: {', '.join(model.labels)}",
-        file=sys.stderr,
+    options = InspectOptions(
+        model=args.model, folder=args.folder, min_confidence=args.min_confidence, status=args.status or [],
+        test_reserve=args.test_reserve, start_from=args.start_from, mistakes=args.mistakes, tiled=args.tiled,
+        tile_overlap=args.tile_overlap,
     )
-    if args.test_reserve:
-        images = _images_in_test_reserve(args.folder, images, model.labels)
-    if args.status:
-        images = _images_with_status(args.folder, images, args.status, model.labels)
-    manual = manual_boxes_for(args.folder, images, model.labels)
-    if args.mistakes:
-        _count_judged(args.folder, images, manual)
-    start = _start_index(args, images)
-    labels = list(model.labels)
-    if isinstance(manual, PoolBoxes):
-        labels += [label for label in manual.pool.labels if label not in labels]
-        print(f"Manual Boxes from {METADATA_FILENAME}", file=sys.stderr)
-    elif manual is not None:
-        print("Manual Boxes from YOLO label files", file=sys.stderr)
-
-    threshold = args.min_confidence
-    if threshold is None:
-        threshold = starting_threshold(args.model)
-    tile, overlap = model.input_size, args.tile_overlap
-    session = InspectionSession(
-        args.folder, images, model.predict, threshold, manual, start, args.mistakes, labels=list(model.labels),
-        predict_tiles=lambda image: predict_tiles(model.predict, image, tile, overlap), tiled=args.tiled,
-    )
-    print(f"Tiles of {tile[0]}x{tile[1]} with overlap {overlap}: {'on' if args.tiled else 'off'}, T toggles",
-          file=sys.stderr)
-    ui(session, labels)
+    try:
+        opened = open_inspection(options, load_model, lambda message: print(message, file=sys.stderr))
+    except InvalidOption as e:
+        args.inspect_parser.error(str(e))
+    session = opened.session
+    ui(session, opened.labels)
 
     marked = session.marked
     if marked:
@@ -746,28 +697,6 @@ def _inspect(
         file=sys.stderr,
     )
     return 0
-
-
-def starting_threshold(model: Path) -> float:
-    """Where the window starts: the run's best-F1 threshold, within the slider's range, or the default."""
-    from jdas.training_run import best_confidence
-
-    best = best_confidence(model)
-    if best is None:
-        return DEFAULT_THRESHOLD
-    threshold = round(min(max(best, MIN_THRESHOLD), MAX_THRESHOLD), 2)
-    print(f"Confidence threshold {threshold:.2f}: where F1 was best when this run was tested", file=sys.stderr)
-    return threshold
-
-
-def _start_index(args: argparse.Namespace, images: list[str]) -> int:
-    if args.start_from is None:
-        return 0
-    if args.start_from in images:
-        return images.index(args.start_from)
-    if args.status and (args.folder / args.start_from).is_file():
-        raise JdasError(f"--start-from {args.start_from} is not one of the {' or '.join(args.status)} images")
-    raise JdasError(f"--start-from {args.start_from} is not an image in {args.folder}")
 
 
 def _continue_command(command_line: str, image: str, mistakes: bool, tiled: bool = False) -> str:
@@ -787,45 +716,6 @@ def _continue_command(command_line: str, image: str, mistakes: bool, tiled: bool
         at = kept.index("--")
         return shlex.join([*kept[:at], *options, *kept[at:]])
     return shlex.join([*kept, *options])
-
-
-def _count_judged(folder: Path, images: list[str], manual: ManualBoxes | None) -> None:
-    """Say how many of the images can be judged for Mistakes; refuse when none can (ADR 0025)."""
-    if manual is None:
-        raise JdasError(
-            f"--mistakes needs Manual Boxes: a Pool, or a Training set with YOLO label files; {folder} has neither"
-        )
-    judged = sum(1 for name in images if manual.lookup(name)[0] in JUDGED)
-    if not judged:
-        raise JdasError(f"no annotated or negative images in {folder} to judge for Mistakes")
-    print(f"{judged} of {len(images)} images can be judged for Mistakes (annotated or negative)", file=sys.stderr)
-
-
-def _images_in_test_reserve(folder: Path, images: list[str], model_labels: list[str]) -> list[str]:
-    """The images a run on the model's Labels is tested on now: the Pool's Test reserve (ADR 0027)."""
-    from jdas.structure import test_split
-
-    pool = Pool.open(folder)
-    labels = [label for label in pool.labels if label in model_labels]
-    if not labels:
-        raise JdasError(f"none of the model's Labels ({', '.join(model_labels)}) is in the Pool's Label set "
-                        f"({', '.join(pool.labels)})")
-    reserved = set(test_split(pool, labels))
-    kept = [name for name in images if name in reserved]
-    if not kept:
-        raise JdasError(f"the Test reserve of {folder} has no usable images for {', '.join(labels)}")
-    print(f"{len(kept)} images in the Test reserve, as they are now", file=sys.stderr)
-    return kept
-
-
-def _images_with_status(folder: Path, images: list[str], statuses: list[str], model_labels: list[str]) -> list[str]:
-    pool = PoolBoxes(Pool.open(folder), model_labels or None)
-    wanted = {STATUSES[s] for s in statuses}
-    kept = [name for name in images if pool.lookup(name)[0] in wanted]
-    if not kept:
-        raise JdasError(f"no {' or '.join(statuses)} images in {folder}")
-    print(f"{len(kept)} of {len(images)} images are {' or '.join(statuses)}", file=sys.stderr)
-    return kept
 
 
 def _train(

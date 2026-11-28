@@ -36,6 +36,7 @@ from jdas.dashboard.commands import (
     check_pool_free,
     delete_run,
     inspect_args,
+    inspect_options,
     reshuffle_args,
     reshuffle_preview,
     test_args,
@@ -44,6 +45,7 @@ from jdas.dashboard.commands import (
     upload_args,
     upload_name,
 )
+from jdas.dashboard.inspections import WAIT_LONGEST, Inspections, NoSuchInspection
 from jdas.dashboard.models import (
     POOL_RUNNING_LOW,
     AddToPoolConfig,
@@ -55,7 +57,11 @@ from jdas.dashboard.models import (
     ErrorDetail,
     FamilyConfig,
     InspectConfig,
+    InspectionResult,
+    InspectionState,
+    InspectionSummary,
     InspectRequest,
+    MarkRequest,
     OptionConfig,
     LogEvent,
     NegativeRatio,
@@ -72,9 +78,11 @@ from jdas.dashboard.models import (
     StatusName,
     Session,
     StopRequest,
+    SwitchRequest,
     TestReserveConfig,
     TrainConfig,
     TestRequest,
+    ThresholdRequest,
     TrainRequest,
     Windows,
 )
@@ -120,15 +128,17 @@ def built_page() -> Path:
 
 def create_app(
     project: Path, token: str, port: int, page: Path | None = None, commands: Commands | None = None,
-    api_docs: bool = False, dev_page: str | None = None,
+    api_docs: bool = False, dev_page: str | None = None, inspections: Inspections | None = None,
 ) -> FastAPI:
     """The app for one Project. `page` is the built front end's folder (default: the bundled one).
 
-    `commands` starts and follows the commands its buttons start; `api_docs` serves /docs, which
+    `commands` starts and follows the commands its buttons start; `inspections` holds the Inspections
+    open in the page (ADR 0041); `api_docs` serves /docs, which
     loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite dev server whose requests are accepted.
     """
     page = built_page() if page is None else page
     commands = Commands() if commands is None else commands
+    inspections = Inspections() if inspections is None else inspections
     origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", *([dev_page] if dev_page else [])}
     # Cookies are shared between ports, so each server's has its own name.
     cookie = f"jdas_token_{port}"
@@ -180,6 +190,10 @@ def create_app(
     @app.exception_handler(BadRequest)
     async def bad_request(request: Request, error: BadRequest) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=400)
+
+    @app.exception_handler(NoSuchInspection)
+    async def no_such_inspection(request: Request, error: NoSuchInspection) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=404)
 
     @app.exception_handler(JdasError)
     async def jdas_error(request: Request, error: JdasError) -> JSONResponse:
@@ -403,6 +417,88 @@ def create_app(
         if commands.windows_reason:
             raise Refused(commands.windows_reason)
         return commands.start("inspect", inspect_args(project, find_run(request.run), request), window=True)
+
+    # --- Inspections in the page (ADR 0041) ---------------------------------------------------
+
+    @app.post("/api/inspections", name="openInspection", status_code=201,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def open_inspection(request: InspectRequest) -> InspectionState:
+        """Open an Inspection with a Training run's ONNX model, on its test Split, the Pool, or a folder.
+
+        It runs in this server and needs no display. The model loads before this answers; the first
+        image's Predictions may not be ready yet (`busy`).
+        """
+        run = find_run(request.run)
+        return inspections.open(run.name, inspect_options(project, run, request))
+
+    @app.get("/api/inspections", name="listInspections", dependencies=[Depends(signed_in)])
+    def list_inspections() -> list[InspectionSummary]:
+        """The Inspections open in this server; forgotten when it stops, with their Marked images."""
+        return inspections.list()
+
+    @app.get("/api/inspections/{id}", name="getInspection", dependencies=[Depends(signed_in)])
+    def get_inspection(
+        id: str,
+        wait: float = Query(0, ge=0, le=WAIT_LONGEST,
+                            description="while busy, wait up to this many seconds for it to be done"),
+    ) -> InspectionState:
+        """The Inspection now: where it is, and what its current image shows."""
+        return inspections.get(id).state(wait)
+
+    @app.get("/api/inspections/{id}/images/{position}", name="getInspectionImage",
+             dependencies=[Depends(signed_in)], responses={200: {"content": {"image/jpeg": {}}}})
+    def get_inspection_image(id: str, position: int) -> Response:
+        """The image at `position` (from 1), upright, as a JPEG at most 2560 pixels on its longest side."""
+        data = inspections.get(id).image(position)
+        # Another Inspection can have this id later, after a restart, with another image at this position.
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/inspections/{id}/next", name="inspectNext", dependencies=[Depends(signed_in)],
+              responses=_REFUSALS)
+    def inspect_next(id: str) -> InspectionState:
+        """The next image; with Only Mistakes on, a scan for the next Mistake."""
+        return inspections.get(id).browse(+1)
+
+    @app.post("/api/inspections/{id}/previous", name="inspectPrevious", dependencies=[Depends(signed_in)],
+              responses=_REFUSALS)
+    def inspect_previous(id: str) -> InspectionState:
+        """The image before; with Only Mistakes on, a scan for the Mistake before."""
+        return inspections.get(id).browse(-1)
+
+    @app.put("/api/inspections/{id}/threshold", name="setInspectionThreshold",
+             dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def set_inspection_threshold(id: str, request: ThresholdRequest) -> InspectionState:
+        """Set the Confidence threshold; it never moves to another image (ADR 0025)."""
+        return inspections.get(id).set_threshold(request.value)
+
+    @app.put("/api/inspections/{id}/mark", name="markInspectionImage",
+             dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def mark_inspection_image(id: str, request: MarkRequest) -> InspectionState:
+        """Mark or unmark the image the page shows."""
+        return inspections.get(id).set_marked(request.position, request.marked)
+
+    @app.put("/api/inspections/{id}/only-mistakes", name="setInspectionOnlyMistakes",
+             dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def set_inspection_only_mistakes(id: str, request: SwitchRequest) -> InspectionState:
+        """Only Mistakes on or off; on, away from a Mistake, it scans for the next one (ADR 0025)."""
+        return inspections.get(id).set_only_mistakes(request.on)
+
+    @app.put("/api/inspections/{id}/tiles", name="setInspectionTiles",
+             dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def set_inspection_tiles(id: str, request: SwitchRequest) -> InspectionState:
+        """Add the Predictions from tiles, or not (ADR 0029)."""
+        return inspections.get(id).set_tiled(request.on)
+
+    @app.post("/api/inspections/{id}/stop-scan", name="stopInspectionScan",
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def stop_inspection_scan(id: str) -> InspectionState:
+        """Stop a scan for Mistakes on the last image it checked, as Esc does in the window."""
+        return inspections.get(id).stop_scan()
+
+    @app.delete("/api/inspections/{id}", name="closeInspection", dependencies=[Depends(signed_in)])
+    def close_inspection(id: str) -> InspectionResult:
+        """Close the Inspection and free its model; its Marked images are in the answer, and nowhere else."""
+        return inspections.close(id)
 
     @app.get("/api/reshuffle", name="planReshuffle", dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def plan_reshuffle(

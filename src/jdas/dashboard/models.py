@@ -419,6 +419,113 @@ class InspectRequest(BaseModel):
     mistakes: bool = Field(default=False, description="start with only the Mistakes shown (ADR 0025)")
 
 
+# --- Inspections in the Dashboard (ADR 0041) ------------------------------------------------
+
+
+class InspectionLabel(BaseModel):
+    name: str
+    color: str = Field(description="the colour its boxes are drawn in, as in the inspect window")
+
+
+class ManualBox(BaseModel):
+    """A Manual Box, YOLO-style: centre, width and height, normalised to the upright image (0-1)."""
+
+    label: str
+    cx: float
+    cy: float
+    w: float
+    h: float
+
+
+class PredictionBox(ManualBox):
+    confidence: float
+    from_tiles: bool = Field(description="found on a tile, not on the whole image (ADR 0029); tagged ▪")
+
+
+class MistakeCount(BaseModel):
+    """How the Predictions at the threshold differ from the Manual Boxes (ADR 0025)."""
+
+    missed: int = Field(description="Manual Boxes no Prediction matches")
+    extra: int = Field(description="Predictions that match no Manual Box")
+
+
+class InspectionView(BaseModel):
+    """What the current image shows."""
+
+    predictions: list[PredictionBox] = Field(description="at or above the threshold, most confident first")
+    manual_boxes: list[ManualBox] = Field(description="every Manual Box, whether the page shows them or not")
+    manual_status: str | None = Field(description="what is known of its Manual Boxes, e.g. 'annotated'; "
+                                      "null without Manual Boxes")
+    mistakes: MistakeCount | None = Field(description="null when the image is not judged: it has no complete "
+                                          "Manual Boxes, or the model failed on it")
+    in_test_reserve: bool
+    error: str | None = Field(description="why the image or its Predictions could not be shown")
+    notice: str | None = Field(description="what the last scan for Mistakes has to say, until the image changes")
+
+
+class Busy(BaseModel):
+    """What the Inspection is doing that takes a while; other changes wait until it is done."""
+
+    kind: Literal["model", "tiles", "scan"] = Field(
+        description="model: running the model on the image; tiles: also on its tiles; scan: looking for the "
+        "nearest Mistake, which POST .../stop-scan stops")
+    checking: int | None = Field(description="scan: the image it checks now, from 1")
+
+
+class InspectionState(BaseModel):
+    """An Inspection open in the Dashboard: where it is, and what the current image shows."""
+
+    id: str
+    run: str = Field(description="the Training run whose model it inspects with")
+    folder: str
+    labels: list[InspectionLabel] = Field(description="the model's Labels, then the Pool's others")
+    messages: list[str] = Field(description="what opening it had to say, as inspect prints it")
+    has_manual: bool = Field(description="the folder has Manual Boxes: they can be shown, and Mistakes found")
+    can_tile: bool
+    position: int = Field(description="the current image's place, from 1")
+    total: int
+    image: str = Field(description="the current image, relative to the folder")
+    threshold: float
+    tiled: bool
+    only_mistakes: bool
+    is_marked: bool
+    marked: int = Field(description="how many images are Marked")
+    busy: Busy | None = Field(description="null when the Inspection waits for the page")
+    view: InspectionView | None = Field(description="null while busy: the page keeps showing what it had")
+    problem: str | None = Field(description="why the last thing done in the background failed, if it did")
+
+
+class InspectionSummary(BaseModel):
+    id: str
+    run: str
+    folder: str
+    position: int
+    total: int
+    marked: int
+
+
+class InspectionResult(BaseModel):
+    """What a closed Inspection leaves: its Marked images, e.g. to re-annotate, and where it stopped."""
+
+    marked: list[str] = Field(description="the Marked images, in folder order")
+    stopped_at: str
+    position: int
+    total: int
+
+
+class ThresholdRequest(BaseModel):
+    value: float = Field(description="kept within the slider's range, to two decimals")
+
+
+class MarkRequest(BaseModel):
+    position: int = Field(description="the image the page shows; another one is refused (409)")
+    marked: bool
+
+
+class SwitchRequest(BaseModel):
+    on: bool
+
+
 class TestRequest(BaseModel):
     """`jdas test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023)."""
 

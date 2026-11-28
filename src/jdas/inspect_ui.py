@@ -124,24 +124,20 @@ class InspectionWindow:
 
     def go(self, direction: int):
         def move():
-            if self.session.only_mistakes:
-                self.start_scan(direction)
-            elif direction > 0:
-                self.session.next()
-            else:
-                self.session.previous()
+            self._run(self.session.browse(direction))
 
         return move
 
     def toggle_mistakes(self) -> None:
-        s = self.session
-        s.toggle_only_mistakes()
-        if s.only_mistakes and not (s.disagreement and s.disagreement.is_mistake):
-            self.start_scan(+1, from_current=True)
+        self._run(self.session.set_only_mistakes(not self.session.only_mistakes))
 
     def start_scan(self, direction: int, from_current: bool = False) -> None:
-        self.scan = self.session.scan(direction, from_current)
-        self._scan_step()
+        self._run(self.session.scan(direction, from_current))
+
+    def _run(self, scan: Scan | None) -> None:
+        if scan is not None:
+            self.scan = scan
+            self._scan_step()
 
     def _scan_step(self) -> None:
         scan = self.scan

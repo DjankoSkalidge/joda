@@ -17,7 +17,8 @@ from jdas.cli import main  # noqa: E402
 from jdas.pool import Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
 from jdas.remote_annotate import LINK_PREFIX  # noqa: E402
-from jdas.remote_annotate.app import MAX_SIDE, create_remote_app  # noqa: E402
+from jdas.remote_annotate.app import create_remote_app  # noqa: E402
+from jdas.web_images import MAX_SIDE  # noqa: E402
 from jdas.remote_annotate.serve import AddressRefused, choose_host, print_link  # noqa: E402
 
 HOST, PORT, TOKEN = "192.168.1.20", 8360, "t0ken"

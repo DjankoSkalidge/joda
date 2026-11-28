@@ -35,6 +35,7 @@ from jdas.dashboard.models import (
 )
 from jdas.dashboard.reading import run_tests, trained_from_pool
 from jdas.errors import JdasError
+from jdas.inspect_setup import InspectOptions
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import Pool
@@ -448,7 +449,8 @@ def _check_reshuffle_allowed(project: Path) -> None:
                       "a Reshuffle replaces; reshuffle when it has finished")
 
 
-def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[str]:
+def inspect_options(project: Path, run_dir: Path, request: InspectRequest) -> InspectOptions:
+    """What to inspect with a Training run's model, as `jdas inspect` would be given it."""
     record = read_record(run_dir) or {}
     onnx = record.get("onnx")
     if not isinstance(onnx, str) or not Path(onnx).is_file():
@@ -469,14 +471,21 @@ def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[
         if not request.folder:
             raise BadRequest("inspecting a folder needs the folder")
         folder = _folder(request.folder, "the folder")
-    args = [*_opt("min-confidence", request.min_confidence)]
-    if request.on == "test_reserve":
+    return InspectOptions(model=Path(onnx), folder=folder, min_confidence=request.min_confidence, status=status,
+                          test_reserve=request.on == "test_reserve", mistakes=request.mistakes)
+
+
+def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[str]:
+    """`jdas inspect`'s arguments for the window."""
+    options = inspect_options(project, run_dir, request)
+    args = [*_opt("min-confidence", options.min_confidence)]
+    if options.test_reserve:
         args.append("--test-reserve")
-    if status:
-        args += ["--status", *status]
-    if request.mistakes:
+    if options.status:
+        args += ["--status", *options.status]
+    if options.mistakes:
         args.append("--mistakes")
-    return [*args, "--", onnx, str(folder)]
+    return [*args, "--", str(options.model), str(options.folder)]
 
 
 def _test_images(run: str, record: dict) -> Path:

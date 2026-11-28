@@ -320,6 +320,16 @@ class InspectionSession:
     def position(self) -> tuple[int, int]:
         return self._index + 1, len(self.images)
 
+    def browse(self, direction: int) -> Scan | None:
+        """Next (+1) or Previous (-1): moved at once, or with Only Mistakes on, a Scan to the nearest Mistake to run."""
+        if self.only_mistakes:
+            return self.scan(direction)
+        if direction > 0:
+            self.next()
+        else:
+            self.previous()
+        return None
+
     def next(self) -> None:
         self._move(min(self._index + 1, len(self.images) - 1))
 
@@ -409,6 +419,11 @@ class InspectionSession:
         return self._merged[2]
 
     @property
+    def predictions_pending(self) -> bool:
+        """Whether showing the current image will first read it and run the model on it."""
+        return self.image_name not in self._predictions
+
+    @property
     def tiles_pending(self) -> bool:
         """Whether showing the current image will first run the model on its tiles."""
         name = self.image_name
@@ -460,6 +475,14 @@ class InspectionSession:
     def toggle_only_mistakes(self) -> None:
         if self.has_manual:
             self.only_mistakes = not self.only_mistakes
+
+    def set_only_mistakes(self, on: bool) -> Scan | None:
+        """Only Mistakes on or off; switched on away from a Mistake, a Scan from this image to run."""
+        if on != self.only_mistakes:
+            self.toggle_only_mistakes()
+            if self.only_mistakes and not (self.disagreement and self.disagreement.is_mistake):
+                return self.scan(+1, from_current=True)
+        return None
 
     @property
     def disagreement(self) -> Disagreement | None:

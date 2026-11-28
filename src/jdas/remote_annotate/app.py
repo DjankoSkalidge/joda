@@ -14,7 +14,6 @@ Dashboard does (ADR 0012), and can do less:
 
 from __future__ import annotations
 
-import io
 import logging
 import secrets
 import threading
@@ -24,13 +23,13 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from PIL import Image
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from jdas.annotation import AnnotationSession, read_upright
+from jdas.annotation import AnnotationSession
 from jdas.box import Box
 from jdas.dashboard.app import sends_nothing, built_page
 from jdas.palette import label_color
+from jdas.web_images import Images, Unreadable
 from jdas.remote_annotate.models import (
     At,
     BoxModel,
@@ -45,9 +44,6 @@ from jdas.remote_annotate.models import (
 log = logging.getLogger(__name__)
 
 PAGE = "annotate.html"
-MAX_SIDE = 2560  # the longest side an image is sent with: sharp when zoomed in, small enough for Wi-Fi
-JPEG_QUALITY = 85
-_KEPT_IMAGES = 4  # encoded images kept, so going back and forth or a prefetch costs no second encoding
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorDetail} for code in (400, 401, 409, 423, 500)}
 _PLACEHOLDER = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -70,7 +66,7 @@ def create_remote_app(
     token_cookie, device_cookie = f"jdas_annotate_{port}", f"jdas_device_{port}"
     lock = threading.Lock()  # one request at a time changes or reads the session
     device = {"id": ""}  # the device that has the session now; none until someone signs in
-    images = _Images()
+    images = Images()
     app = FastAPI(
         title="jdas annotate --remote", version="see jdas", responses=_ERRORS, docs_url=None, redoc_url=None,
         openapi_url=None, generate_unique_id_function=lambda route: route.name,
@@ -148,7 +144,10 @@ def create_remote_app(
         path = session.path_at(position)  # the queue never changes, so this needs no lock
         if path is None:
             raise HTTPException(404, f"the queue has no image {position}")
-        data = images.get(path)
+        try:
+            data = images.get(path)
+        except Unreadable as e:
+            raise HTTPException(404, str(e)) from None
         # Another session can be on this port later, with another image at this position.
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
@@ -237,33 +236,3 @@ def create_remote_app(
 
 def _model(box: Box) -> BoxModel:
     return BoxModel(label=box.label, cx=box.cx, cy=box.cy, w=box.w, h=box.h)
-
-
-class _Images:
-    """Encoded images by path, the last few only."""
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._kept: dict[Path, bytes] = {}
-
-    def get(self, path: Path) -> bytes:
-        with self._lock:
-            if path in self._kept:
-                return self._kept[path]
-        data = encode(path)
-        with self._lock:
-            self._kept[path] = data
-            while len(self._kept) > _KEPT_IMAGES:
-                del self._kept[next(iter(self._kept))]
-        return data
-
-
-def encode(path: Path) -> bytes:
-    """`path` upright, as a JPEG at most MAX_SIDE on its longest side; Boxes are relative, so any size fits them."""
-    image, error = read_upright(path)
-    if image is None:
-        raise HTTPException(404, error or f"cannot read {path.name}")
-    image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
-    out = io.BytesIO()
-    image.save(out, "JPEG", quality=JPEG_QUALITY)
-    return out.getvalue()
