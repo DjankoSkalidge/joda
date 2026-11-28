@@ -1,0 +1,5 @@
+# Commits that `git blame` skips, so a line shows the commit that last changed what it does.
+# Used by GitHub on its own; locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Add ruff and mypy, and fix what they report (wrapped lines, type annotations)
+64048249bdcf6d7c47f8a686a35a2f63258c003e
