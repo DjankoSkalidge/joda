@@ -7,6 +7,7 @@ which holds all behaviour and is what the tests cover.
 from __future__ import annotations
 
 import tkinter as tk
+from functools import partial
 from tkinter import messagebox
 
 from PIL import Image, ImageTk
@@ -52,7 +53,7 @@ class AnnotationWindow:
                 text=text,
                 bg=self.colors[label],
                 activebackground=self.colors[label],
-                command=lambda lab=label: self.select_label(lab),
+                command=partial(self.select_label, label),
             )
             button.pack(side="left", padx=2)
             self.label_buttons[label] = button
@@ -83,7 +84,7 @@ class AnnotationWindow:
         root.bind("<Control-z>", lambda _e: self.undo())
         root.bind("<Left>", lambda _e: self.previous())
         for n in range(1, 10):
-            root.bind(f"<KeyPress-{n}>", lambda _e, n=n: self.select_label_number(n))
+            root.bind(f"<KeyPress-{n}>", partial(self._on_number, n))
 
         self.load_image()
 
@@ -126,7 +127,7 @@ class AnnotationWindow:
             return
         self.view = Viewport.fit(self.image.size, (cw, ch))
         left, top, width, height = self.view.image_rect
-        shown = self.image.resize((max(1, round(width)), max(1, round(height))), Image.LANCZOS)
+        shown = self.image.resize((max(1, round(width)), max(1, round(height))), Image.Resampling.LANCZOS)
         self.photo = ImageTk.PhotoImage(shown)
         self.canvas.delete("all")
         self.canvas.create_image(left, top, image=self.photo, anchor="nw")
@@ -135,8 +136,12 @@ class AnnotationWindow:
         for box in self.session.boxes:
             self.draw_box(box, top, locked=False)
 
+    def _on_number(self, n: int, _event: tk.Event) -> None:
+        self.select_label_number(n)
+
     def draw_box(self, box, top: float, locked: bool) -> None:
         """A Box with its Label above it; a locked one (a Label not being checked) dashed, its tag unfilled."""
+        assert self.view is not None, "Boxes are drawn once an image is shown"
         color = self.colors.get(box.label, "white")
         x0, y0, x1, y1 = self.view.box_on_canvas(box)
         self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=2, dash=(6, 4) if locked else ())
@@ -163,7 +168,8 @@ class AnnotationWindow:
         ]:
             tk.Label(frame, text=f"{name}: {count}", font=("TkDefaultFont", 12)).pack(anchor="center")
         tk.Button(frame, text="Close", command=self.root.destroy, width=12).pack(pady=(20, 0))
-        for key in ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-d>", "<Control-z>", "<Left>"] + [f"<KeyPress-{n}>" for n in range(1, 10)]:
+        keys = ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-d>", "<Control-z>", "<Left>"]
+        for key in keys + [f"<KeyPress-{n}>" for n in range(1, 10)]:
             self.root.unbind(key)
         self.root.bind("<Return>", lambda _e: self.root.destroy())
 
@@ -206,9 +212,9 @@ class AnnotationWindow:
         if self.view is None:
             return
         left, top, width, height = self.view.image_rect
-        if left <= event.x <= left + width and top <= event.y <= top + height:
-            if self.session.delete_at(*self.view.to_normalized(event.x, event.y)):
-                self.render()
+        inside = left <= event.x <= left + width and top <= event.y <= top + height
+        if inside and self.session.delete_at(*self.view.to_normalized(event.x, event.y)):
+            self.render()
 
     def undo(self) -> None:
         self.session.undo()

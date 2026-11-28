@@ -162,7 +162,9 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
             draw=pool.reserve_draw,
             drawn=pool.reserve_drawn,
         ),
-        source_folders=[SourceFolder(**vars(entry)) for entry in folder_list(pool, choice.left_out if choice else None)],
+        source_folders=[
+            SourceFolder(**vars(entry)) for entry in folder_list(pool, choice.left_out if choice else None)
+        ],
         source_folders_from=choice.run if choice else None,
     )
 
@@ -318,7 +320,8 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
     record = record or {}
     metrics = _dict(record.get("metrics"))
     stopped_during = record.get("stopped_during")
-    newest = (run_tests(record) or [None])[-1]
+    tests = run_tests(record)
+    newest = tests[-1] if tests else None
     return {
         "name": run_dir.name,
         "state": state.value,
@@ -444,8 +447,9 @@ def log_events(project: Path) -> list[LogEvent]:
 
 
 def _score(value: object) -> float | None:
-    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    return float(value) if is_number and math.isfinite(value) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
 
 
 def nudges(

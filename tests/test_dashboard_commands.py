@@ -141,7 +141,8 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
     assert rtdetr["settings"] == {**SETTINGS, "optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0}
     assert rfdetr["settings"]["batch"] == "auto" and "cache" not in rfdetr["settings"]  # its own only
     assert "optimizer" not in rfdetr["options"] and rfdetr["sizes"]["rf-detr-nano"] == 384
-    assert (rfdetr["batch_share"], rfdetr["suffix"], yolo["batch_share"], yolo["suffix"]) == (False, ".pth", True, ".pt")
+    assert (rfdetr["batch_share"], rfdetr["suffix"]) == (False, ".pth")
+    assert (yolo["batch_share"], yolo["suffix"]) == (True, ".pt")
     assert config["train"]["val"] == DEFAULT_VAL
     assert config["train"]["negatives"] == DEFAULT_NEGATIVE_RATIO
     assert config["train"]["settings"] == SETTINGS
@@ -213,7 +214,8 @@ def test_add_to_pool_passes_every_option_so_no_value_is_read_as_another(project,
 
     assert args_of(detail) == [
         "add-to-pool", "--count=40", "--types=images", "--share-type=square", "--seed=7", "--min-size=200",
-        "--filter-blur=60.0", "--frame-gap=30.0", "--max-frames-per-video=4", "--ignore=IMG_*", "--ignore=--evil", "--ignore-folder=screens*",
+        "--filter-blur=60.0", "--frame-gap=30.0", "--max-frames-per-video=4", "--ignore=IMG_*", "--ignore=--evil",
+        "--ignore-folder=screens*",
         "--", str(source), str(project / "pool"),
     ]
     assert detail["exit_code"] == 0 and detail["ended"]
@@ -967,7 +969,8 @@ def a_pool_to_reshuffle(project):
 
     names = [f"{n:03d}.jpg" for n in range(3, 13)]
     boxes = {name: [Box("cat", 0.5, 0.5, 0.2, 0.2)] for name in [*names, "r.jpg"]}
-    Pool.create(project / "pool", ["cat", "dog"], boxes, reserve=TestReserve(reserved={"r.jpg"}, not_reserved=set(names)))
+    reserve = TestReserve(reserved={"r.jpg"}, not_reserved=set(names))
+    Pool.create(project / "pool", ["cat", "dog"], boxes, reserve=reserve)
 
 
 def test_the_reshuffle_preview_says_what_would_move_and_which_runs_stop_being_scored(project, commands):

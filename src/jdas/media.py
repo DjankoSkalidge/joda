@@ -96,7 +96,8 @@ def probe_video(video: Path) -> VideoInfo:
     try:
         result = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "format=duration:stream=width,height,nb_frames,avg_frame_rate", "-of", "json", str(video)],
+             "-show_entries", "format=duration:stream=width,height,nb_frames,avg_frame_rate",
+             "-of", "json", str(video)],
             capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECONDS, check=False,
         )
         data = json.loads(result.stdout or "{}")

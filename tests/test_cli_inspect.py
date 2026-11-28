@@ -360,7 +360,8 @@ def test_mistakes_is_refused_on_a_folder_without_manual_boxes(tmp_path, capsys):
 def test_mistakes_with_statuses_that_are_never_judged_is_refused(tmp_path, capsys):
     _pool_with_every_type(tmp_path)
 
-    code, ui, loaded = run(["inspect", "best.onnx", str(tmp_path), "--status", "unannotated", "incomplete", "--mistakes"])
+    code, ui, loaded = run(["inspect", "best.onnx", str(tmp_path), "--status", "unannotated", "incomplete",
+                            "--mistakes"])
 
     assert code == 1
     assert loaded == []
@@ -400,7 +401,9 @@ class TogglingUI:
 
 def test_the_command_to_continue_follows_whether_only_mistakes_was_on_at_the_end(tmp_path, capsys):
     _pool_with_every_type(tmp_path)
-    load = lambda model, min_score: FakeDetector()
+
+    def load(model, min_score):
+        return FakeDetector()
 
     main(["inspect", "best.onnx", str(tmp_path)], inspect_ui=TogglingUI(), load_model=load)
     assert f"to continue: jdas inspect best.onnx {tmp_path} --mistakes --start-from a.jpg" in capsys.readouterr().err
@@ -528,7 +531,9 @@ class TileTogglingUI:
 
 def test_the_command_to_continue_follows_whether_tiles_were_on_at_the_end(tmp_path, capsys):
     make_image(tmp_path, "a.jpg")
-    load = lambda model, min_score: FakeDetector()
+
+    def load(model, min_score):
+        return FakeDetector()
 
     main(["inspect", "best.onnx", str(tmp_path)], inspect_ui=TileTogglingUI(), load_model=load)
     assert f"to continue: jdas inspect best.onnx {tmp_path} --tiled --start-from a.jpg" in capsys.readouterr().err

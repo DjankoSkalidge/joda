@@ -132,7 +132,10 @@ class Trainer(Protocol):
 
     def train(self, model: str, data: Path, run_dir: Path, device: str, family: Family, settings: dict,
               attach: Attach = Attach()) -> int:
-        """Train with `settings` (a family's settings); returns the exit code. Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM."""
+        """Train with `settings` (a family's settings); returns the exit code.
+
+        Raises KeyboardInterrupt on Ctrl+C, StopWithoutTesting on SIGTERM.
+        """
         ...
 
     def predict(self, weights: Path, images: list[Path], labels: list[str], family: Family, imgsz: int,
@@ -153,12 +156,11 @@ def weights_cache() -> Path:
 
     `$JDAS_CACHE/weights`, else `$XDG_CACHE_HOME/jdas/weights`, else `~/.cache/jdas/weights`.
     """
-    root = os.environ.get("JDAS_CACHE")
-    if not root:
-        xdg = os.environ.get("XDG_CACHE_HOME")
-        base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache"
-        root = base / "jdas"
-    return Path(root).expanduser() / "weights"
+    if root := os.environ.get("JDAS_CACHE"):
+        return Path(root).expanduser() / "weights"
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache"
+    return base / "jdas" / "weights"
 
 
 def pretrained_weights(model: str, trainer: Trainer, say: Callable[[str], None], attach: Attach = Attach()) -> Path:
@@ -229,7 +231,7 @@ def run_process(command: list[str], cwd: Path, attach: Attach = Attach()) -> int
     with _sigterm_stops(process):
         try:
             return process.wait()
-        except KeyboardInterrupt as stop:
+        except KeyboardInterrupt as stop:  # noqa: F841  raised below; ruff loses it past the nested except
             # Ctrl+C reached Ultralytics too; let it save its weights and finish.
             while True:
                 try:
@@ -413,6 +415,7 @@ def _train_test_export(
     if plan:
         write_yolo(plan, run_dir / TRAINING_SET_NAME)
         training_set = check_yolo_folder(run_dir / TRAINING_SET_NAME)
+    assert training_set is not None, "run_training passes a Training set or a plan to make one"
     for warning in training_set.warnings:
         say(f"jdas: warning: {warning}")
 
@@ -671,7 +674,8 @@ def format_evaluation(evaluation: Evaluation, weights: Path) -> str:
         ])
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = [
-        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths)))
+        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w)
+                  for i, (cell, w) in enumerate(zip(row, widths, strict=True)))
         for row in rows
     ]
     notes = []

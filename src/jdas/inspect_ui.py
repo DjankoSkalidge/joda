@@ -7,6 +7,8 @@ which holds all behaviour and is what the tests cover.
 from __future__ import annotations
 
 import tkinter as tk
+from collections.abc import Callable
+from functools import partial
 
 from PIL import Image, ImageTk
 
@@ -91,12 +93,15 @@ class InspectionWindow:
             ("<KeyPress-w>", self.toggle_mistakes),
             ("<KeyPress-t>", session.toggle_tiled),
         ]:
-            root.bind(key, lambda _e, action=action: self._do(action)())
+            root.bind(key, partial(self._on_key, action))
         root.bind("<KeyPress-space>", self.on_space_press)
         root.bind("<KeyRelease-space>", self.on_space_release)
         root.bind("<Escape>", lambda _e: self.on_escape())
         if session.only_mistakes:
             root.after_idle(lambda: self.start_scan(+1, from_current=True))
+
+    def _on_key(self, action: Callable[[], object], _event: tk.Event) -> None:
+        self._do(action)()
 
     def _do(self, action):
         def run():
@@ -224,7 +229,7 @@ class InspectionWindow:
         size = (max(1, round(width)), max(1, round(height)))
         key = (s.image_name, size)
         if key != self._shown_key:  # resizing a full-size photo is slow; only when needed
-            self.photo = ImageTk.PhotoImage(image.resize(size, Image.LANCZOS))
+            self.photo = ImageTk.PhotoImage(image.resize(size, Image.Resampling.LANCZOS))
             self._shown_key = key
         self.canvas.create_image(left, top, image=self.photo, anchor="nw")
 

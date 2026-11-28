@@ -10,7 +10,7 @@ import enum
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -26,7 +26,9 @@ TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folde
 _NUMBERED = re.compile(r"^(\d+)-")
 
 # Every family trains with these (see training101.md for why), plus its own (ADR 0021).
-SETTINGS = {"epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram"}
+SETTINGS: dict[str, str | int | float | bool] = {
+    "epochs": 150, "patience": 30, "imgsz": 640, "batch": 0.85, "cache": "ram",
+}
 
 IMGSZ_STEP = 32  # the largest stride of every YOLO and RT-DETR model; Ultralytics rounds other sizes
 ADAM_OPTIMIZERS = ("AdamW", "Adam")  # biases warm up from 0 with these, as optimizer=auto does
@@ -101,7 +103,9 @@ def check_option(key: str, value: object) -> int | float | str:
             return float(value)
         if value >= 1 and float(value).is_integer():
             return int(value)
-        raise ValueError(f"batch must be a whole number of images, or a share of GPU memory between 0 and 1, not {value:g}")
+        raise ValueError(
+            f"batch must be a whole number of images, or a share of GPU memory between 0 and 1, not {value:g}"
+        )
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{key} must be a number, not {value!r}")
     number: int | float
@@ -130,7 +134,7 @@ def family_options(family: Family) -> tuple[Option, ...]:
     return tuple(option for option in OPTIONS if option.key in family.options) if family.options else OPTIONS
 
 
-def run_settings(family: Family, options: dict[str, object] | None = None, model: str | None = None) -> dict:
+def run_settings(family: Family, options: Mapping[str, object] | None = None, model: str | None = None) -> dict:
     """What a run of `family` from `model` trains with: the family's settings, with the given `options` over them.
 
     Raises ValueError for a setting the family does not take, a value it cannot train with, and

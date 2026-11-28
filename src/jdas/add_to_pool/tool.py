@@ -347,11 +347,12 @@ class _Picker:
     def _video_info(self, video: Path) -> VideoInfo | None:
         """The video's info, or None when it is too short, too small or already given up."""
         if video not in self._videos:
-            info = probe_video(video)
-            if info.frames is not None and info.frames < MIN_VIDEO_FRAMES:
+            probed = probe_video(video)
+            info: VideoInfo | None = probed
+            if probed.frames is not None and probed.frames < MIN_VIDEO_FRAMES:
                 log.debug("skipped %s: fewer than %d frames", video, MIN_VIDEO_FRAMES)
                 info = None
-            elif info.width and info.height and min(info.width, info.height) < self.min_size:
+            elif probed.width and probed.height and min(probed.width, probed.height) < self.min_size:
                 log.debug("skipped %s: smaller than %d px", video, self.min_size)
                 info = None
             self._videos[video] = info

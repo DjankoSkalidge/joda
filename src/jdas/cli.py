@@ -104,8 +104,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="draw labelled boxes on a folder's images",
         description=(
             "Show each Unannotated image in FOLDER, a Pool made with 'jdas init' (or its "
-            "Project), and record its Boxes in jdas_metadata.json. The first time an image is saved, it is also reserved for "
-            "Test or not, for good (about 1 in 10); annotated images an older Pool has not "
+            "Project), and record its Boxes in jdas_metadata.json. The first time an image is saved, "
+            "it is also reserved for Test or not, for good (about 1 in 10); annotated images an older Pool has not "
             "decided yet are decided when annotate starts. Images with an EXIF rotation tag "
             "are rewritten upright when saved or discarded."
         ),
@@ -212,8 +212,9 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
     test = sub.add_parser(
         "test",
         help="score Training runs again on the current Test reserve",
-        description="Test each RUN's best weights (best.pt, or RF-DETR's checkpoint) on the Project's current Test reserve, for the Labels the run "
-        "trained on, and add the scores to its jdas_train.json (under 'tests'; the run's own test is kept). "
+        description="Test each RUN's best weights (best.pt, or RF-DETR's checkpoint) on the Project's current "
+        "Test reserve, for the Labels the run trained on, and add the scores to its jdas_train.json "
+        "(under 'tests'; the run's own test is kept). "
         "The Test reserve grows as images are annotated, so runs trained at different times are scored on "
         "different test Splits; testing them again on the current one makes their scores comparable "
         "(ADR 0023). A run already tested on this Test reserve is skipped. A run trained under an earlier "
@@ -221,7 +222,8 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
         "images reserved now (ADR 0035). Refuses while a run trains or is tested: both use the GPU.",
     )
     test.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
-    test.add_argument("runs", nargs="*", metavar="RUN", help="the Training runs to test, by folder name (e.g. 003-rtdetr-l)")
+    test.add_argument("runs", nargs="*", metavar="RUN",
+                      help="the Training runs to test, by folder name (e.g. 003-rtdetr-l)")
     test.add_argument("--all", action="store_true", help="test every run that has best weights")
 
 
@@ -263,8 +265,8 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         )
         pool.add_argument(
             "--negatives", type=float, metavar="R",
-            help=f"Negative ratio in train and val, 0 to below 1 (default {DEFAULT_NEGATIVE_RATIO:g}; an explicit ratio "
-            "that cannot be reached is an error)",
+            help=f"Negative ratio in train and val, 0 to below 1 (default {DEFAULT_NEGATIVE_RATIO:g}; "
+            "an explicit ratio that cannot be reached is an error)",
         )
         pool.add_argument(
             "--count", type=int, metavar="N",
@@ -331,7 +333,8 @@ def _option(key: str, kind: str) -> Callable[[str], int | float | str]:
             try:
                 value = int(text) if kind == "int" else float(text)
             except ValueError:
-                raise argparse.ArgumentTypeError(f"{text!r} is not a {'whole ' if kind == 'int' else ''}number") from None
+                whole = "whole " if kind == "int" else ""
+                raise argparse.ArgumentTypeError(f"{text!r} is not a {whole}number") from None
         try:
             return check_option(key, value)
         except ValueError as e:
@@ -347,14 +350,16 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         "inspect",
         help="browse a folder's images with a model's Predictions drawn on them",
         description="Show every image in FOLDER (subfolders included) with the Predictions of "
-        "MODEL, an ONNX export by Ultralytics (YOLO, RT-DETR) or rfdetr (RF-DETR). When FOLDER has a jdas_metadata.json, or is (part "
-        "of) a Training set with YOLO label files, the Manual Boxes can be shown alongside. "
+        "MODEL, an ONNX export by Ultralytics (YOLO, RT-DETR) or rfdetr (RF-DETR). When FOLDER has a "
+        "jdas_metadata.json, or is (part of) a Training set with YOLO label files, the Manual Boxes can be "
+        "shown alongside. "
         "Nothing in FOLDER is changed. When the window closes, the Marked images are printed on "
         "stdout, one per line (e.g. for annotate --redo), and where it stopped, with the command to "
         "continue from there, on stderr. "
         "Needs ONNX Runtime: ./install.sh --extra inspect",
     )
-    parser.add_argument("model", type=Path, help="the model, exported to ONNX (a run's best.onnx, or rfdetr-medium.onnx for RF-DETR)")
+    parser.add_argument("model", type=Path,
+                        help="the model, exported to ONNX (a run's best.onnx, or rfdetr-medium.onnx for RF-DETR)")
     parser.add_argument("folder", type=Path, help="the folder of images to inspect")
     parser.add_argument(
         "--min-confidence", type=float, metavar="C",
@@ -906,7 +911,8 @@ def _summary_table(plan: Plan) -> str:
         ])
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     return "\n".join(
-        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths)))
+        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w)
+                  for i, (cell, w) in enumerate(zip(row, widths, strict=True)))
         for row in rows
     )
 

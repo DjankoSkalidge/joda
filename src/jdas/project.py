@@ -128,6 +128,7 @@ def init_project(
                 fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction,
                 negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO if negative_ratio is None else negative_ratio,
             )
+            assert labels, "a new Pool needs its Label set; checked above"
             pool = Pool.create(pool_dir, labels, {}, reserve=reserve)
     (folder / RUNS_DIR).mkdir(exist_ok=True)
     # Written last: a Project record means everything above is in place.

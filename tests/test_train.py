@@ -321,7 +321,8 @@ def test_a_run_records_the_reserve_draw_of_its_training_set(tmp_path):
     run(["yolo", str(pool), "-y"])
     run(["yolo", str(training_set(tmp_path / "set")), "-y"])  # made elsewhere: it does not say
 
-    assert [record_of(tmp_path, r)["reserve_draw"] for r in ("001-yolo26m", "002-yolo26m", "003-yolo26m")] == [1, 2, None]
+    draws = [record_of(tmp_path, r)["reserve_draw"] for r in ("001-yolo26m", "002-yolo26m", "003-yolo26m")]
+    assert draws == [1, 2, None]
 
 
 def test_the_pool_options_shape_train_and_val_and_are_recorded(tmp_path):

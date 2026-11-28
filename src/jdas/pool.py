@@ -6,7 +6,7 @@ import json
 import random
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeGuard
 
 from jdas.atomic import atomic_replace
 from jdas.box import Box
@@ -276,7 +276,8 @@ class Pool:
         old = self._reserve
         if plan.draw != old.draw + 1:
             raise ValueError(f"the plan is for Reserve draw {plan.draw}, but the Pool is on draw {old.draw}")
-        earlier = [*old.earlier, EarlierDraw(old.draw, old.drawn, old.fraction, old.negative_ratio, sorted(old.reserved))]
+        draw = EarlierDraw(old.draw, old.drawn, old.fraction, old.negative_ratio, sorted(old.reserved))
+        earlier = [*old.earlier, draw]
         decided = old.reserved | old.not_reserved | self._annotations.keys()
         self._reserve = TestReserve(plan.fraction, plan.negative_ratio, set(plan.reserved), decided - plan.reserved,
                                     draw=plan.draw, drawn=drawn, earlier=earlier)
@@ -377,6 +378,18 @@ class Pool:
         reserve = self._reserve
         proportional = PROPORTIONAL in (reserve.negative_ratio, *(e.negative_ratio for e in reserve.earlier))
         with_draws = proportional or reserve.draw > 1 or bool(reserve.earlier)
+        test_reserve: dict[str, object] = {
+            "fraction": reserve.fraction,
+            "negative_ratio": reserve.negative_ratio,
+            "reserved": sorted(reserve.reserved),
+            "not_reserved": sorted(reserve.not_reserved),
+        }
+        if with_draws:
+            test_reserve |= {
+                "draw": reserve.draw,
+                "drawn": reserve.drawn,
+                "earlier_draws": [asdict(earlier) for earlier in reserve.earlier],
+            }
         data = {
             # The oldest version that holds the Pool, so an older jdas reads it for as long as it can: 4 while a
             # ratio is PROPORTIONAL, as a new Pool's is (ADR 0037); else 2 until the first Reshuffle (ADR 0035).
@@ -390,19 +403,8 @@ class Pool:
                 for name, boxes in sorted(self._annotations.items())
             },
             "discarded": sorted(self._discarded),
-            "test_reserve": {
-                "fraction": self._reserve.fraction,
-                "negative_ratio": self._reserve.negative_ratio,
-                "reserved": sorted(self._reserve.reserved),
-                "not_reserved": sorted(self._reserve.not_reserved),
-            },
+            "test_reserve": test_reserve,
         }
-        if with_draws:
-            data["test_reserve"] |= {
-                "draw": reserve.draw,
-                "drawn": reserve.drawn,
-                "earlier_draws": [asdict(earlier) for earlier in reserve.earlier],
-            }
         # A crash mid-write can never leave a truncated Metadata file behind.
         with atomic_replace(self.metadata_path) as tmp:
             tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -517,7 +519,7 @@ def _parse_metadata(
     return list(labels), annotations, set(discarded), checked, reserve
 
 
-def _is_share(value: object) -> bool:
+def _is_share(value: object) -> TypeGuard[float]:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and 0 <= value < 1
 
 

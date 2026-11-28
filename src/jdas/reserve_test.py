@@ -104,7 +104,8 @@ def _chosen(runs: Path, names: list[str], all_runs: bool) -> list[Path]:
     if all_runs:
         if names:
             raise JdasError("name runs, or pass --all, not both")
-        chosen = [r for r in sorted(runs.iterdir()) if r.is_dir() and not r.name.startswith(".")] if runs.is_dir() else []
+        folders = sorted(runs.iterdir()) if runs.is_dir() else []
+        chosen = [r for r in folders if r.is_dir() and not r.name.startswith(".")]
         chosen = [r for r in chosen if _best(r).is_file()]
         if not chosen:
             raise JdasError(f"no Training run in {runs} has best weights to test")

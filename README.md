@@ -528,7 +528,11 @@ something must also come from the Dashboard's own page (its `Origin`), as JSON w
 
 ```bash
 uv run pytest
+uv run ruff check     # lint: settings in pyproject.toml
+uv run mypy           # types, for src/jdas; the *_side.py programs run elsewhere and are left out
 ```
+
+All three pass; run them before a commit.
 
 The Dashboard's page is a React + TypeScript app in `frontend/` (needs Node.js 20.19 or newer;
 its tests, and so `./build_release.sh`, need 22.22 or newer).

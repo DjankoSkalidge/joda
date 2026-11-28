@@ -2383,7 +2383,7 @@
         "type": "object"
       },
       "RunTest": {
-        "description": "One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then (ADR 0023).",
+        "description": "One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then.\n\nSee ADR 0023.",
         "properties": {
           "by": {
             "description": "train: the run's own test; test: a later jdas test",
@@ -4259,7 +4259,7 @@
     },
     "/api/project/name": {
       "put": {
-        "description": "Set the name the Project is shown by, in its jdas_project.json; empty goes back to the folder's (ADR 0039).",
+        "description": "Set the name the Project is shown by, in its jdas_project.json.\n\nAn empty name goes back to the folder's (ADR 0039).",
         "operationId": "setProjectName",
         "requestBody": {
           "content": {

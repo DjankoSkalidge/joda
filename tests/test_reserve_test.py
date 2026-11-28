@@ -70,7 +70,9 @@ def test_the_test_set_is_kept_in_the_run_with_its_labels_in_the_runs_class_order
 
     folder = next((project / "runs" / "001-yolo26m" / "tests").iterdir())
     data = (folder / "training_set" / "data.yaml").read_text()
-    assert data.startswith("train: images/test\nval: images/test\ntest: images/test\nnc: 2\nnames:\n  0: \"cat\"\n  1: \"dog\"\n")
+    assert data.startswith(
+        "train: images/test\nval: images/test\ntest: images/test\nnc: 2\nnames:\n  0: \"cat\"\n  1: \"dog\"\n"
+    )
     assert sorted(p.name for p in (folder / "training_set" / "images" / "test").iterdir()) == sorted(
         Pool.open(project / "pool").reserved())
     assert (folder / "training_set" / "labels" / "test" / "p009.txt").read_text().startswith("0 ")

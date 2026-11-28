@@ -145,7 +145,9 @@ class TrainNudge(BaseModel):
         description="new_data: the newest Training run with a model, that the saved Annotations are newer than; "
         "new_draw: the newest Training run with a model, trained under an earlier Reserve draw"
     )
-    annotated: int = Field(description="new_data: images saved with Boxes since, by annotate sessions in the Project log")
+    annotated: int = Field(
+        description="new_data: images saved with Boxes since, by annotate sessions in the Project log"
+    )
     negative: int = Field(description="new_data: images saved as Negative samples since")
     sessions: int = Field(description="new_data: the annotate sessions they were saved in")
     test_reserve_changed: bool | None = Field(
@@ -193,7 +195,10 @@ class Scores(BaseModel):
 
 
 class RunTest(BaseModel):
-    """One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then (ADR 0023)."""
+    """One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then.
+
+    See ADR 0023.
+    """
 
     by: Literal["train", "test"] = Field(description="train: the run's own test; test: a later jdas test")
     date: str | None = Field(description="when it was tested (ISO 8601)")
@@ -478,7 +483,9 @@ class AddToPoolConfig(BaseModel):
     blur_threshold: float = Field(description="the blur filter's threshold when it is on; higher is stricter")
     frame_gap: float = Field(description="seconds at least between two frames of one video")
     max_frames_per_video: int = Field(description="frames one video gives at most, over every run")
-    running_low: int = Field(description="fewer images left to annotate than this, and the Dashboard Nudges to add more")
+    running_low: int = Field(
+        description="fewer images left to annotate than this, and the Dashboard Nudges to add more"
+    )
 
 
 class FamilyConfig(BaseModel):

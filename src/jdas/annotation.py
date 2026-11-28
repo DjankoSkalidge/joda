@@ -68,21 +68,27 @@ class AnnotationSession:
 
     @property
     def image_name(self) -> str | None:
-        return None if self.done else self._queue[self._index]
+        return None if self.done else self._current()
+
+    def _current(self) -> str:
+        """The current image; asking for one once the session is done is a mistake, said as such."""
+        if self.done:
+            raise RuntimeError("the session is done: there is no current image")
+        return self._queue[self._index]
 
     @property
     def still_to_check(self) -> list[str]:
         """Labels the current Incomplete image has not been checked for yet."""
         if self.done:
             return []
-        checked = self.pool.checked_labels(self.image_name)
+        checked = self.pool.checked_labels(self._current())
         if checked is None:
             return []
         return [label for label in self.pool.labels if label not in checked]
 
     @property
     def image_path(self) -> Path | None:
-        return None if self.done else self.pool.folder / self.image_name
+        return None if self.done else self.pool.folder / self._current()
 
     @property
     def position(self) -> tuple[int, int]:
@@ -147,12 +153,13 @@ class AnnotationSession:
         return False
 
     def save_next(self) -> None:
+        name = self._current()
         if self.error is not None:
-            raise RuntimeError(f"{self.image_name} cannot be read, so it cannot be annotated")
+            raise RuntimeError(f"{name} cannot be read, so it cannot be annotated")
         # Boxes were drawn on the EXIF-rotated view; bake the rotation into the
         # file first so pixels and Annotation always agree (ADR 0003).
-        normalize_orientation(self.image_path)
-        self.pool.save_annotation(self.image_name, [*self.locked, *self.boxes],
+        normalize_orientation(self.pool.folder / name)
+        self.pool.save_annotation(name, [*self.locked, *self.boxes],
                                   checked=self.checking if self.only else None)
         if self.boxes:
             self.summary.annotated += 1
@@ -165,10 +172,11 @@ class AnnotationSession:
         self._advance()
 
     def discard(self) -> None:
+        name = self._current()
         # An unreadable image has no pixels to make upright; it is only recorded as Discarded.
         if self.error is None:
-            normalize_orientation(self.image_path)
-        self.pool.discard(self.image_name)
+            normalize_orientation(self.pool.folder / name)
+        self.pool.discard(name)
         self.summary.discarded += 1
         self._advance()
 
@@ -191,8 +199,12 @@ class AnnotationSession:
         self._load_current()
 
     def _load_current(self) -> None:
-        self.image, self.error = (None, None) if self.done else read_upright(self.image_path)
-        existing = (None if self.done else self.pool.annotation(self.image_name)) or []
+        if self.done:
+            self.image, self.error, existing = None, None, []
+        else:
+            name = self._current()
+            self.image, self.error = read_upright(self.pool.folder / name)
+            existing = self.pool.annotation(name) or []
         # Boxes of Labels this session does not check are shown, but locked: never edited, kept on saving.
         self.locked: list[Box] = [box for box in existing if box.label not in self.checking]
         self._saved_boxes: list[Box] = [box for box in existing if box.label in self.checking]

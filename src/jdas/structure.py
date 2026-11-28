@@ -8,6 +8,7 @@ import json
 import os
 import random
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,7 +31,7 @@ class Plan:
     pool: Pool
     splits: dict[str, list[str]]
     seed: int
-    options: dict  # val, the Negative ratio actually used, the Test reserve's settings, the Labels
+    options: Mapping[str, object]  # val, the Negative ratio actually used, the Test reserve's settings, the Labels
     warnings: list[str] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)  # what it trains on, in Label set order; empty: all
 
@@ -76,7 +77,7 @@ def plan_training_set(
     if not 0.0 <= val < 1.0:
         raise JdasError(f"--val must be at least 0 and below 1, got {val}")
     explicit_negatives = negatives is not None
-    ratio = negatives if explicit_negatives else DEFAULT_NEGATIVE_RATIO
+    ratio = DEFAULT_NEGATIVE_RATIO if negatives is None else negatives
     if not 0.0 <= ratio < 1.0:
         raise JdasError(f"--negatives must be at least 0 and below 1, got {ratio}")
     if seed is None:
@@ -139,7 +140,7 @@ def plan_training_set(
             )
     if not splits["test"]:
         warnings.append("no images are reserved for Test yet, so there is no test Split; annotate more images")
-    options = {
+    options: dict[str, object] = {
         "val": val, "negatives": ratio, "count": count,
         "reserve_fraction": pool.reserve_fraction, "reserve_negative_ratio": pool.reserve_negative_ratio,
     }
@@ -318,7 +319,8 @@ def current_test_fingerprint(pool: Pool, labels: list[str] | None = None) -> str
     options are, so it needs no Plan of the other Splits.
     """
     chosen = _chosen_labels(pool, [label for label in labels if label in pool.labels] if labels else None)
-    return _test_fingerprint(Plan(pool, {"train": [], "val": [], "test": test_split(pool, chosen)}, 0, {}, labels=chosen))
+    splits = {"train": [], "val": [], "test": test_split(pool, chosen)}
+    return _test_fingerprint(Plan(pool, splits, 0, {}, labels=chosen))
 
 
 def test_split(pool: Pool, labels: list[str]) -> list[str]:

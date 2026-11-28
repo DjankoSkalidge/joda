@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 
@@ -94,7 +95,8 @@ def own_thresholds(predictions: Mapping[str, Sequence[Prediction]], boxes: Mappi
     for label in labels:
         count = _count(boxes, label)
         hits = _hits(predictions, boxes, label, MATCH_IOU)
-        chosen[label] = _best(THRESHOLDS, lambda t: _at(hits, count, t)[2]) if count else None
+        # The lambda is used up within this iteration, so it cannot see a later label's values.
+        chosen[label] = _best(THRESHOLDS, lambda t: _at(hits, count, t)[2]) if count else None  # noqa: B023
     return chosen
 
 
@@ -107,7 +109,7 @@ def score(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, S
     on val): each Label row gets its precision, recall and F1 there as `own`, or None without
     one (no `own` at all: val could not be predicted).
     """
-    scored = []
+    scored: list[_Scored] = []
     for label in labels:
         count = _count(boxes, label)
         if not count:
@@ -131,13 +133,24 @@ def score(predictions: Mapping[str, Sequence[Prediction]], boxes: Mapping[str, S
         rows.append({"label": s["label"], "images": s["images"], "instances": s["count"], "precision": precision,
                      "recall": recall, "map50": s["map50"], "map50_95": s["map50_95"], "f1": f1,
                      "own": _own(s, (own or {}).get(s["label"]))})
-    overall = {"label": "all", "images": len(boxes), "instances": sum(r["instances"] for r in rows)}
+    overall = {"label": "all", "images": len(boxes), "instances": sum(s["count"] for s in scored)}
     for key in ("precision", "recall", "map50", "map50_95", "f1"):
         overall[key] = float(np.mean([r[key] for r in rows]))
     return {"overall": overall, "labels": rows, "confidence": confidence}
 
 
-def _own(scored: dict, threshold: float | None) -> dict | None:
+class _Scored(TypedDict):
+    """A Label's matches before a Confidence threshold is chosen."""
+
+    label: str
+    count: int  # its Manual Boxes
+    hits: Hits
+    images: int
+    map50: float
+    map50_95: float
+
+
+def _own(scored: _Scored, threshold: float | None) -> dict | None:
     if threshold is None:
         return None
     precision, recall, f1 = _at(scored["hits"], scored["count"], threshold)

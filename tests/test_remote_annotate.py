@@ -94,8 +94,10 @@ def test_a_request_for_another_position_is_refused(tmp_path):
 def test_save_refuses_boxes_it_cannot_take(tmp_path):
     client = device(a_session(tmp_path))
 
-    bird = post(client, "/api/save", {"position": 1, "boxes": [{"label": "bird", "cx": .5, "cy": .5, "w": .1, "h": .1}]})
-    past = post(client, "/api/save", {"position": 1, "boxes": [{"label": "cat", "cx": .99, "cy": .5, "w": .1, "h": .1}]})
+    bird = post(client, "/api/save",
+                {"position": 1, "boxes": [{"label": "bird", "cx": .5, "cy": .5, "w": .1, "h": .1}]})
+    past = post(client, "/api/save",
+                {"position": 1, "boxes": [{"label": "cat", "cx": .99, "cy": .5, "w": .1, "h": .1}]})
 
     assert (bird.status_code, past.status_code) == (400, 400)
     assert client.get("/api/state").json()["position"] == 1
@@ -179,7 +181,8 @@ def test_without_the_token_nothing_is_answered(tmp_path):
 def test_only_its_own_page_may_change_things(tmp_path):
     client = device(a_session(tmp_path))
 
-    other_site = client.post("/api/skip", json={"position": 1}, headers={"origin": "http://evil.example", "x-jdas": "1"})
+    other_site = client.post("/api/skip", json={"position": 1},
+                             headers={"origin": "http://evil.example", "x-jdas": "1"})
     no_header = client.post("/api/skip", json={"position": 1}, headers={"origin": ORIGIN})
     a_form = client.post("/api/skip", data={"position": "1"}, headers=CHANGE)
 

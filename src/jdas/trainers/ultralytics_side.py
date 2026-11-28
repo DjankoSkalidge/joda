@@ -1,4 +1,6 @@
-"""The half of the Ultralytics Trainer that runs in Ultralytics' own environment (ADR 0031, 0032); never imported by jdas.
+"""The half of the Ultralytics Trainer that runs in Ultralytics' own environment (ADR 0031, 0032).
+
+Never imported by jdas.
 
     python -I ultralytics_side.py ARGS.json
 

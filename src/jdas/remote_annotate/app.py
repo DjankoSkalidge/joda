@@ -19,6 +19,7 @@ import logging
 import secrets
 import threading
 from collections.abc import Callable
+from typing import Any
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -48,7 +49,7 @@ MAX_SIDE = 2560  # the longest side an image is sent with: sharp when zoomed in,
 JPEG_QUALITY = 85
 _KEPT_IMAGES = 4  # encoded images kept, so going back and forth or a prefetch costs no second encoding
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-_ERRORS = {code: {"model": ErrorDetail} for code in (400, 401, 409, 423, 500)}
+_ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorDetail} for code in (400, 401, 409, 423, 500)}
 _PLACEHOLDER = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>jdas annotate</title><body style="background:#000;color:#eee;font-family:system-ui;padding:2rem">
 <h1>The annotate page is not built</h1><p>Build it on the computer that runs jdas:
@@ -95,7 +96,8 @@ def create_remote_app(
         if request.method not in _SAFE_METHODS:
             if request.headers.get("origin") != origin:
                 return JSONResponse({"detail": "only the annotate page itself may do this"}, status_code=403)
-            json_or_nothing = sends_nothing(request) or request.headers.get("content-type", "").startswith("application/json")
+            is_json = request.headers.get("content-type", "").startswith("application/json")
+            json_or_nothing = sends_nothing(request) or is_json
             if not json_or_nothing or request.headers.get("x-jdas") != "1":
                 return JSONResponse({"detail": "send JSON with the header X-Jdas: 1"}, status_code=403)
         return await call_next(request)
@@ -261,7 +263,7 @@ def encode(path: Path) -> bytes:
     image, error = read_upright(path)
     if image is None:
         raise HTTPException(404, error or f"cannot read {path.name}")
-    image.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+    image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
     out = io.BytesIO()
     image.save(out, "JPEG", quality=JPEG_QUALITY)
     return out.getvalue()

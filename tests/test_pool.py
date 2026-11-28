@@ -141,17 +141,22 @@ R = '"fraction": 0.1, "negative_ratio": 0.1'
         "[]",
         '{"version": 1, "labels": ["cat"]}',
         '{"version": 99, "labels": ["cat"], "annotations": {}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": ["a.jpg"]}',
+        '{"version": 1, "labels": ["cat"], '
+        '"annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], '
+        '"boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], '
+        '"annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": ["a.jpg"]}',
         '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "discarded": []}',
+        '{"version": 1, "labels": ["cat"], '
+        '"annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "discarded": []}',
         V2 % ('{' + R + ', "reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}'),
         V2 % ('{' + R + ', "reserved": "a.jpg", "not_reserved": []}'),
         V2 % '{"fraction": 1.0, "negative_ratio": 0.1, "reserved": [], "not_reserved": []}',
         V2 % '{"fraction": 0.1, "negative_ratio": -0.5, "reserved": [], "not_reserved": []}',
         V2 % '{"fraction": 0.1, "reserved": [], "not_reserved": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {}, "discarded": [], "test_reserve": {' + R + ', "reserved": [], "not_reserved": []}}',
+        '{"version": 1, "labels": ["cat"], "annotations": {}, "discarded": [], '
+        '"test_reserve": {' + R + ', "reserved": [], "not_reserved": []}}',
     ],
     ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
          "unknown-label", "annotated-and-discarded", "old-layout", "unknown-checked-label",
@@ -231,7 +236,10 @@ def test_metadata_file_layout(tmp_path):
 
 @pytest.mark.parametrize("old_key", ["lost", "excluded"])
 def test_metadata_written_before_the_rename_to_discarded_is_still_read(tmp_path, old_key):
-    """Discarded images used to be stored under "lost", and before that "excluded"; they are rewritten as "discarded"."""
+    """Discarded images used to be stored under "lost", and before that "excluded".
+
+    They are rewritten as "discarded".
+    """
     make_image(tmp_path, "a.jpg")
     make_image(tmp_path, "b.jpg")
     (tmp_path / "jdas_metadata.json").write_text(
@@ -284,7 +292,8 @@ def test_saving_an_incomplete_image_completes_it(tmp_path):
 def test_metadata_of_version_1_has_no_test_reserve_decisions_and_takes_the_default_settings(tmp_path):
     make_image(tmp_path, "a.jpg")
     (tmp_path / "jdas_metadata.json").write_text(
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": []}'
+        '{"version": 1, "labels": ["cat"], '
+        '"annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": []}'
     )
 
     pool = Pool.open(tmp_path)
@@ -537,7 +546,8 @@ def test_a_reshuffle_takes_a_new_fraction_and_negative_ratio(tmp_path):
 
 @pytest.mark.parametrize(("settings", "message"), [
     ({"fraction": 0.95}, r"--reserve 0\.95 needs 95 images with Boxes .* 90 are not reserved now; at most 0\.9\b"),
-    ({"negative_ratio": 0.7}, r"--reserve-negatives 0\.7 needs 23 Negative samples .* 19 are not reserved now; at most 0\.66\b"),
+    ({"negative_ratio": 0.7},
+     r"--reserve-negatives 0\.7 needs 23 Negative samples .* 19 are not reserved now; at most 0\.66\b"),
     ({"fraction": 1.0}, "--reserve must be at least 0 and below 1"),
 ])
 def test_a_reshuffle_it_cannot_draw_is_refused_with_the_highest_setting_it_could(tmp_path, settings, message):

@@ -73,7 +73,9 @@ def scored_runs(runs: Path, draw: int) -> list[str]:
     names = []
     for run_dir in sorted(p for p in runs.iterdir() if p.is_dir() and not p.name.startswith(".")):
         record = read_record(run_dir)
-        if record is not None and reserve_draw_of(record) == draw and best_weights(run_dir, record.get("family")).is_file():
+        if record is None or reserve_draw_of(record) != draw:
+            continue
+        if best_weights(run_dir, record.get("family")).is_file():
             names.append(run_dir.name)
     return names
 

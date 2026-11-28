@@ -18,6 +18,7 @@ from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
+from typing import Any, cast
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -68,6 +69,7 @@ from jdas.dashboard.models import (
     ReshuffleRequest,
     RunDetail,
     RunSummary,
+    StatusName,
     Session,
     StopRequest,
     TestReserveConfig,
@@ -100,8 +102,8 @@ log = logging.getLogger(__name__)
 
 # The API has no version in its paths: the page and the API ship together in one wheel,
 # so they never meet in different versions (ADR 0012).
-_ERRORS = {code: {"model": ErrorDetail} for code in (401, 404, 500)}
-_REFUSALS = {code: {"model": ErrorDetail} for code in (400, 403, 409)}
+_ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorDetail} for code in (401, 404, 500)}
+_REFUSALS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorDetail} for code in (400, 403, 409)}
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 UPLOAD_PATH = "/api/upload-to-pool"  # the one request with a body that is not JSON (ADR 0019)
 
@@ -219,7 +221,10 @@ def create_app(
     @app.put("/api/project/name", name="setProjectName", status_code=204,
              dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def set_name(request: ProjectNameRequest) -> None:
-        """Set the name the Project is shown by, in its jdas_project.json; empty goes back to the folder's (ADR 0039)."""
+        """Set the name the Project is shown by, in its jdas_project.json.
+
+        An empty name goes back to the folder's (ADR 0039).
+        """
         with naming:
             try:
                 set_project_name(project, request.name)
@@ -301,7 +306,8 @@ def create_app(
             ),
             inspect=InspectConfig(
                 min_confidence=DEFAULT_THRESHOLD, min_confidence_lowest=MIN_THRESHOLD,
-                min_confidence_highest=MAX_THRESHOLD, statuses=list(STATUSES),
+                # The same names: test_dashboard_commands checks StatusName against STATUSES.
+                min_confidence_highest=MAX_THRESHOLD, statuses=cast(list[StatusName], list(STATUSES)),
             ),
             test_reserve=TestReserveConfig(fraction=DEFAULT_RESERVE_FRACTION,
                                            negative_ratio=DEFAULT_RESERVE_NEGATIVE_RATIO),
