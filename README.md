@@ -230,8 +230,8 @@ kept as they are. Save & Next adds these Labels to the image's Checked Labels an
 others as they were, so the image stays Incomplete until every Label is checked; `train
 --only-labels dog` can train on it meanwhile. With `--labels`, a new Label can be added and checked
 on its own: `--labels cat,dog,bird --only-labels bird`. An image's first save decides the Test
-reserve as always, by whether it has any Box then, of any Label. On the Dashboard, the ▾ beside
-Annotate chooses the Labels, and the Pool's Annotations show per Label how many annotated images
+reserve as always, by whether it has any Box then, of any Label. On the Dashboard, Annotate opens
+a dialog to choose the Labels, and the Pool's Annotations show per Label how many annotated images
 are still to check.
 
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
@@ -259,7 +259,7 @@ never waits for the Wi-Fi.
 - **Finish** on the page, or Ctrl+C here, ends the session, as closing the window does.
 - **One device at a time:** opening the link on a second device moves the session there, and
   the first one can take it back ("Use it here").
-- **On the Dashboard:** choose *a phone or tablet* in the ▾ beside Annotate. The QR code shows
+- **On the Dashboard:** switch on *Annotate on a phone or tablet* in Annotate's dialog. The QR code shows
   under the hexagons, with Stop. It also works when `jdas serve` has no display.
 
 It listens on this computer's address on the home network (or `--host`), never on every address,

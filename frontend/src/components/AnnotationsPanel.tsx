@@ -71,7 +71,7 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
             <th>Label</th>
             <th className="number">Boxes</th>
             <th className="number">Images with it</th>
-            <th className="number" title="Annotated images not checked for this Label yet: annotate for it with the ▾ beside Annotate">To check</th>
+            <th className="number" title="Annotated images not checked for this Label yet: annotate for it in the Annotate dialog">To check</th>
           </tr>
         </thead>
         <tbody>

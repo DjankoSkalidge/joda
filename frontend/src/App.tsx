@@ -1,8 +1,8 @@
 // The Dashboard: three circles (Pool → Annotations → Models) with the steps between them, project
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useEffect, useState } from "react";
-import { api, problemOf, started, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type InspectionResult, type InspectionState, type InspectionSummary, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
-import { AnnotateLabels, annotateChoice, annotateDetail, type AnnotateOn } from "./components/AnnotateLabels";
+import { api, problemOf, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type InspectionResult, type InspectionState, type InspectionSummary, type LogEvent, type Nudges, type Problem, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { AnnotateDialog } from "./components/AnnotateDialog";
 import { AnnotationsPanel, Marked } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
 import { CommandStatus } from "./components/CommandStatus";
@@ -58,24 +58,6 @@ async function loadSession() {
   return data ? { data } : { problem: problemOf(response, error) };
 }
 
-const ANNOTATE_ON = "jdas-annotate-on";
-
-function loadAnnotateOn(): AnnotateOn {
-  try {
-    return window.localStorage.getItem(ANNOTATE_ON) === "device" ? "device" : "here";
-  } catch {
-    return "here";
-  }
-}
-
-function saveAnnotateOn(on: AnnotateOn) {
-  try {
-    window.localStorage.setItem(ANNOTATE_ON, on);
-  } catch {
-    // Private browsing: the choice lasts until the page is loaded again.
-  }
-}
-
 const SIDES: Record<Circle, Side> = { pool: "left", annotations: "bottom", models: "right" };
 const TITLES: Record<Circle, string> = { pool: "Pool", annotations: "Annotations", models: "Models" };
 
@@ -97,17 +79,9 @@ export function App() {
   const [expanded, setExpanded] = useState(false);
   const [training, setTraining] = useState(false);
   const [terms, setTerms] = useState(false);
+  const [annotatingDialog, setAnnotatingDialog] = useState(false); // Annotate's config popup (ADR 0044)
   const [annotateId, setAnnotateId] = useState<string | null>(null);
-  const [annotateProblem, setAnnotateProblem] = useState<string | null>(null);
-  // The Labels unticked in Annotate's menu; until the page is loaded again (ADR 0034).
-  const [annotateOff, setAnnotateOff] = useState<Set<string>>(new Set());
-  // Where Annotate opens, kept in this browser (ADR 0036).
-  const [annotateOn, setAnnotateOn] = useState<AnnotateOn>(loadAnnotateOn);
   const [annotateRemote, setAnnotateRemote] = useState(false);
-  const chooseAnnotateOn = (on: AnnotateOn) => {
-    setAnnotateOn(on);
-    saveAnnotateOn(on);
-  };
   // The Inspection shown over the page, the last one closed here, and those open in jdas serve (ADR 0041).
   const [inspection, setInspection] = useState<InspectionState | null>(null);
   const [inspected, setInspected] = useState<InspectionResult | null>(null);
@@ -230,27 +204,22 @@ export function App() {
   const annotating = (commands.data ?? []).find((c) => c.command === "annotate" && c.exit_code === null);
   const poolBusy = pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another jdas command"}` : null;
 
-  const choice = annotateChoice(pool?.labels ?? [], annotateOff);
-  const annotate = async () => {
-    setAnnotateProblem(null);
-    const remote = annotateOn === "device";
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [], only_labels: choice.only, remote } }));
-    if (!result.ok) return setAnnotateProblem(result.detail);
-    setAnnotateId(result.data.id);
+  const annotateStarted = (id: string, remote: boolean) => {
+    setAnnotatingDialog(false);
+    setAnnotateId(id);
     setAnnotateRemote(remote);
     refresh();
   };
 
   return (
     <>
-      <div className={`page ${open || training || terms ? "is-behind" : ""}`}>
+      <div className={`page ${open || training || annotatingDialog || terms ? "is-behind" : ""}`}>
         <header className="top">
           <h1>{project.data ? project.data.name : "jdas"}</h1>
           <LabelCloud pool={pool} />
         </header>
 
         {problem && <ProblemNote problem={problem} />}
-        {annotateProblem && <p className="problem" role="alert">{annotateProblem}</p>}
 
         <Stage
           pool={pool}
@@ -265,18 +234,10 @@ export function App() {
           }}
           annotate={{
             label: "Annotate",
-            detail: annotateDetail(choice.detail, annotateOn),
-            onClick: annotate,
+            onClick: () => setAnnotatingDialog(true),
             busy: annotating ? (annotating.args.includes("--remote") ? "Annotating on a device…" : "Annotating…") : null,
-            disabled: annotating
-              ? "Annotate is open"
-              : ((annotateOn === "here" && windowsReason ? `${windowsReason}; or choose a phone or tablet in ▾` : null) ??
-                poolBusy ?? choice.disabled),
-            invite: nudge.data?.annotate && choice.only.length === 0 ? annotateInvitation(nudge.data.annotate) : null,
-            title: choice.title,
-            menu: pool ? (
-              <AnnotateLabels labels={pool.labels} off={annotateOff} onChange={setAnnotateOff} on={annotateOn} onOn={chooseAnnotateOn} />
-            ) : null,
+            disabled: annotating ? "Annotate is open" : poolBusy,
+            invite: nudge.data?.annotate ? annotateInvitation(nudge.data.annotate) : null,
           }}
           train={{
             label: trainLabel(nudge.data?.train ?? null),
@@ -380,6 +341,14 @@ export function App() {
           onClosed={inspectionClosed}
         />
       )}
+
+      <AnnotateDialog
+        open={annotatingDialog}
+        labels={pool?.labels ?? []}
+        hereReason={windowsReason}
+        onClose={() => setAnnotatingDialog(false)}
+        onStarted={annotateStarted}
+      />
 
       <TrainDialog
         open={training}
