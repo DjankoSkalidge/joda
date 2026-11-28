@@ -287,7 +287,8 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
   color: var(--muted);
 }
 .bottom-tab:hover { color: var(--fg); border-color: var(--muted); }
-.bottom-grid { display: grid; grid-template-columns: 1fr 1fr; }
+/* minmax(0, …): a column narrows with the window even when its content (the log's hive) is wider */
+.bottom-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .bottom-grid .panel { padding: 1.6rem clamp(1rem, 5vw, 4rem) 2rem; }
 .bottom-grid .panel + .panel { border-left: 1px solid var(--line); }
 .panel h2 { font-size: 1rem; color: var(--muted); font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 1rem; }
@@ -303,6 +304,54 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .log time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.9rem; white-space: nowrap; }
 .log pre { white-space: pre-wrap; margin: 0.4rem 0 0; color: var(--muted); }
 .command-line { display: block; margin-top: 0.3rem; color: var(--muted); overflow-wrap: anywhere; }
+
+/* The Project log as a hive: a stack of hexagonal bricks per step, built from the bottom up. */
+.tone-pool { --tone: var(--pool); }
+.tone-annotations { --tone: var(--annotations); }
+.tone-models { --tone: var(--models); }
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.view-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.view-switch button {
+  background: none; border: none; color: var(--muted); padding: 0.2rem 0.8rem; font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+.view-switch button[aria-pressed="true"] { background: var(--raised); color: var(--fg); }
+.view-switch button:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+/* measured for how many columns fit, so it is as wide as the panel, never as wide as the bricks */
+.hive { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; justify-items: center; }
+.hive-wall { position: relative; max-width: 100%; }
+.hive-wall svg { display: block; width: 100%; height: auto; overflow: visible; }
+.brick { cursor: pointer; outline: none; }
+.brick polygon {
+  fill: color-mix(in srgb, var(--tone) 22%, #000);
+  stroke: var(--tone); stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+  transition: fill 0.15s ease;
+}
+.brick:hover polygon, .brick:focus-visible polygon { fill: color-mix(in srgb, var(--tone) 60%, #000); }
+.brick:focus-visible polygon { stroke: var(--fg); }
+.brick.is-pinned polygon { fill: var(--tone); }
+/* a failed step is a hollow brick: its line says what went wrong */
+.brick.is-failed polygon { fill: #000; stroke-dasharray: 3 2; }
+.brick.is-running polygon { animation: brick-running 1.6s ease-in-out infinite; }
+@keyframes brick-running {
+  0%, 100% { fill: color-mix(in srgb, var(--tone) 22%, #000); }
+  50% { fill: color-mix(in srgb, var(--tone) 55%, #000); }
+}
+.brick.is-newest polygon { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--tone) 75%, transparent)); }
+.hive-name { fill: var(--tone); font-size: 7px; letter-spacing: 0.12em; text-transform: uppercase; }
+.hive-tip {
+  position: absolute; z-index: 5; pointer-events: none;
+  transform: translate(var(--shift, -50%), calc(-100% - 8px));
+  width: max-content; max-width: min(22rem, 80vw); padding: 0.5rem 0.7rem; font-size: 0.9rem;
+  background: var(--raised); border: 1px solid var(--tone); border-radius: var(--radius);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--tone) 30%, transparent);
+}
+.hive-tip time, .hive-kept time { display: block; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.hive-kept {
+  position: relative; justify-self: stretch; padding: 0.6rem 2.2rem 0.6rem 0.8rem;
+  border-left: 2px solid var(--tone); background: var(--surface); border-radius: 0 var(--radius) var(--radius) 0;
+}
+.hive-kept > button { position: absolute; top: 0.4rem; right: 0.7rem; font-size: 1.1rem; color: var(--muted); }
+.hive-kept pre { white-space: pre-wrap; margin: 0.4rem 0 0; color: var(--muted); }
 
 .link { background: none; border: none; padding: 0; cursor: pointer; text-align: left; }
 .link:hover { text-decoration: underline; }
@@ -700,7 +749,7 @@ button.ghost:hover { color: var(--fg); }
   .step-link-down .lead-arrow, .step-link-up .lead-arrow { width: 4.5rem; height: 2.6rem; margin-top: 1.4rem; }
   .step-link-down .lead-arrow { transform: rotate(60deg); }
   .step-link-up .lead-arrow { transform: rotate(120deg); }
-  .bottom-grid { grid-template-columns: 1fr; }
+  .bottom-grid { grid-template-columns: minmax(0, 1fr); }
   .bottom-grid .panel + .panel { border-left: none; border-top: 1px solid var(--line); }
   .field-row { grid-template-columns: 1fr; }
   .advanced .field-row > .field + .field { border-top: 1px dashed var(--line); padding-top: 0.9rem; margin-top: 0.9rem; }
