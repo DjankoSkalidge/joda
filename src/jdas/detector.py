@@ -383,7 +383,7 @@ class Detector:
         height, width = pixels.shape[:2]
         predictions = [
             to_prediction(box, score, self._names.get(int(label), str(int(label))), width, height)
-            for box, score, label in zip(boxes, scores, labels)
+            for box, score, label in zip(boxes, scores, labels, strict=True)
         ]
         return sorted(predictions, key=lambda p: p.confidence, reverse=True)
 

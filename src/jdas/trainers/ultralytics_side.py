@@ -35,14 +35,17 @@ elif args["action"] == "predict":
     paths = args["images"]
     for start in range(0, len(paths), 8):
         batch = paths[start:start + 8]
-        found = model.predict(batch, imgsz=args["imgsz"], device=args["device"], conf=args["threshold"],
-                              verbose=False)
-        for path, r in zip(batch, found):
+        found = list(model.predict(batch, imgsz=args["imgsz"], device=args["device"], conf=args["threshold"],
+                                   verbose=False))
+        if len(found) != len(batch):  # an image without a result would count as one without Predictions
+            sys.exit(f"Ultralytics gave {len(found)} results for a batch of {len(batch)} images")
+        for path, r in zip(batch, found, strict=True):
             boxes = r.boxes
             # By name: the model's own names are the Labels of the run, by class ID.
             predictions[path] = [
                 [r.names[int(c)], cx, cy, w, h, confidence]
-                for (cx, cy, w, h), c, confidence in zip(boxes.xywhn.tolist(), boxes.cls.tolist(), boxes.conf.tolist())
+                for (cx, cy, w, h), c, confidence
+                in zip(boxes.xywhn.tolist(), boxes.cls.tolist(), boxes.conf.tolist(), strict=True)
             ]
         print(f"\rpredicted {min(start + 8, len(paths))}/{len(paths)} images", end="", file=sys.stderr, flush=True)
     print(file=sys.stderr)

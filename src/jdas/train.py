@@ -618,6 +618,10 @@ def evaluate(trainer: Trainer, weights: Path, training_set: YoloFolder, split: s
 def _predict(trainer: Trainer, weights: Path, images: list[Path], labels: list[str], family: Family, imgsz: int,
              device: str, cwd: Path, attach: Attach) -> tuple[str, dict[str, list[Prediction]]]:
     predicted = trainer.predict(weights, images, labels, family, imgsz, device, cwd, attach)
+    # An image left out would be scored as one without Predictions: every Box on it missed, and no error.
+    if missing := {str(p) for p in images} - set(predicted.predictions):
+        raise JdasError(f"the training tool gave no result for {len(missing)} of {len(images)} images "
+                        f"(such as {min(missing)}); not scored, as its scores would be too low")
     # Only the Labels trained on: rfdetr also names some Predictions __background__.
     return predicted.version, {image: [p for p in found if p.box.label in labels]
                                for image, found in predicted.predictions.items()}

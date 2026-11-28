@@ -44,7 +44,10 @@ elif args["action"] == "predict":
         batch = paths[start:start + 8]
         images = [ImageOps.exif_transpose(Image.open(path)).convert("RGB") for path in batch]
         found = model.predict(images, threshold=args["threshold"])
-        for path, image, detections in zip(batch, images, found if isinstance(found, list) else [found]):
+        found = found if isinstance(found, list) else [found]  # one Detections for a batch of one
+        if len(found) != len(batch):  # an image without a result would count as one without Predictions
+            sys.exit(f"rfdetr gave {len(found)} results for a batch of {len(batch)} images")
+        for path, image, detections in zip(batch, images, found, strict=True):
             width, height = image.size
             names = detections.data.get("class_name") if detections.data else None
             rows = []
