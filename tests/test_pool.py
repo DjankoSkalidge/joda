@@ -130,8 +130,19 @@ def test_duplicate_or_blank_labels_are_rejected(tmp_path):
         Pool.open(tmp_path, labels=["cat", " "])
 
 
-V2 = '{"version": 2, "labels": ["cat"], "annotations": {}, "discarded": [], "test_reserve": %s}'
-R = '"fraction": 0.1, "negative_ratio": 0.1'
+def metadata(reserve=None, **fields):
+    """A version 1 Metadata file as text: a Pool with the Label cat and no images, changed by `reserve` and `fields`.
+
+    A field or reserve key given as ... is left out.
+    """
+    test_reserve = {"fraction": 0.1, "background_ratio": 0.1, "reserved": [], "not_reserved": [],
+                    "draw": 1, "drawn": None, "earlier_draws": []} | (reserve or {})
+    data = {"version": 1, "labels": ["cat"], "annotations": {}, "discarded": [],
+            "test_reserve": {k: v for k, v in test_reserve.items() if v is not ...}} | fields
+    return json.dumps({k: v for k, v in data.items() if v is not ...})
+
+
+CAT_CHECKED = {"checked": ["cat"], "boxes": []}
 
 
 @pytest.mark.parametrize(
@@ -139,29 +150,27 @@ R = '"fraction": 0.1, "negative_ratio": 0.1'
     [
         "{not json",
         "[]",
-        '{"version": 1, "labels": ["cat"]}',
-        '{"version": 99, "labels": ["cat"], "annotations": {}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], '
-        '"annotations": {"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": {"checked": ["cat"], '
-        '"boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], '
-        '"annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": ["a.jpg"]}',
-        '{"version": 1, "labels": ["cat"], "annotations": {"a.jpg": []}, "discarded": []}',
-        '{"version": 1, "labels": ["cat"], '
-        '"annotations": {"a.jpg": {"checked": ["dog"], "boxes": []}}, "discarded": []}',
-        V2 % ('{' + R + ', "reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}'),
-        V2 % ('{' + R + ', "reserved": "a.jpg", "not_reserved": []}'),
-        V2 % '{"fraction": 1.0, "negative_ratio": 0.1, "reserved": [], "not_reserved": []}',
-        V2 % '{"fraction": 0.1, "negative_ratio": -0.5, "reserved": [], "not_reserved": []}',
-        V2 % '{"fraction": 0.1, "reserved": [], "not_reserved": []}',
-        '{"version": 1, "labels": ["cat"], "annotations": {}, "discarded": [], '
-        '"test_reserve": {' + R + ', "reserved": [], "not_reserved": []}}',
+        metadata(annotations=...),
+        metadata(version=2),
+        metadata(annotations={"a.jpg": {"checked": ["cat"], "boxes": [{"label": "cat"}]}}),
+        metadata(annotations={"a.jpg": {"checked": ["cat"],
+                                        "boxes": [{"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.1, "h": 0.1}]}}),
+        metadata(annotations={"a.jpg": CAT_CHECKED}, discarded=["a.jpg"]),
+        metadata(annotations={"a.jpg": []}),
+        metadata(annotations={"a.jpg": {"checked": ["dog"], "boxes": []}}),
+        metadata({"reserved": ["a.jpg"], "not_reserved": ["a.jpg"]}),
+        metadata({"reserved": "a.jpg"}),
+        metadata({"fraction": 1.0}),
+        metadata({"background_ratio": -0.5}),
+        metadata({"background_ratio": "half"}),
+        metadata({"background_ratio": ...}),
+        metadata({"background_ratio": ..., "negative_ratio": 0.1}),
+        metadata(test_reserve=...),
     ],
-    ids=["bad-json", "not-object", "missing-keys", "future-version", "incomplete-box",
+    ids=["bad-json", "not-object", "missing-keys", "other-version", "incomplete-box",
          "unknown-label", "annotated-and-discarded", "old-layout", "unknown-checked-label",
          "reserved-and-not", "reserved-not-a-list", "fraction-too-big", "background-ratio-below-zero",
-         "no-background-ratio", "reserve-in-version-1"],
+         "background-ratio-not-a-share", "no-background-ratio", "negative-ratio", "no-test-reserve"],
 )
 def test_damaged_metadata_is_refused_and_left_untouched(tmp_path, content):
     path = tmp_path / "jdas_metadata.json"
@@ -219,7 +228,7 @@ def test_metadata_file_layout(tmp_path):
     assert sorted(reserve["reserved"] + reserve["not_reserved"]) == ["a.jpg", "b.jpg"]
 
     assert json.loads((tmp_path / "jdas_metadata.json").read_text()) == {
-        "version": 5,
+        "version": 1,
         "labels": ["cat", "dog"],
         "annotations": {
             "a.jpg": {"checked": ["cat", "dog"], "boxes": []},
@@ -232,27 +241,6 @@ def test_metadata_file_layout(tmp_path):
         "test_reserve": {"fraction": 0.1, "background_ratio": "proportional", "draw": 1, "drawn": None,
                          "earlier_draws": [], **{k: reserve[k] for k in ("reserved", "not_reserved")}},
     }
-
-
-@pytest.mark.parametrize("old_key", ["lost", "excluded"])
-def test_metadata_written_before_the_rename_to_discarded_is_still_read(tmp_path, old_key):
-    """Discarded images used to be stored under "lost", and before that "excluded".
-
-    They are rewritten as "discarded".
-    """
-    make_image(tmp_path, "a.jpg")
-    make_image(tmp_path, "b.jpg")
-    (tmp_path / "jdas_metadata.json").write_text(
-        '{"version": 1, "labels": ["cat"], "annotations": {}, "%s": ["a.jpg"]}' % old_key
-    )
-
-    pool = Pool.open(tmp_path)
-    assert pool.is_discarded("a.jpg")
-    pool.save_annotation("b.jpg", [])
-
-    data = json.loads((tmp_path / "jdas_metadata.json").read_text())
-    assert data["discarded"] == ["a.jpg"]
-    assert old_key not in data
 
 
 def test_saved_annotation_is_checked_for_the_whole_label_set(tmp_path):
@@ -289,20 +277,13 @@ def test_saving_an_incomplete_image_completes_it(tmp_path):
     assert Pool.open(tmp_path).queue() == []
 
 
-def test_metadata_of_version_1_has_no_test_reserve_decisions_and_takes_the_default_settings(tmp_path):
+def test_an_annotated_image_in_neither_reserve_list_is_undecided_until_decided(tmp_path):
     make_image(tmp_path, "a.jpg")
-    (tmp_path / "jdas_metadata.json").write_text(
-        '{"version": 1, "labels": ["cat"], '
-        '"annotations": {"a.jpg": {"checked": ["cat"], "boxes": []}}, "discarded": []}'
-    )
+    (tmp_path / "jdas_metadata.json").write_text(metadata(annotations={"a.jpg": CAT_CHECKED}))
 
     pool = Pool.open(tmp_path)
     assert pool.undecided() == ["a.jpg"]
-    assert (pool.reserve_fraction, pool.reserve_background_ratio) == (0.1, PROPORTIONAL)
     assert pool.decide_undecided()[0] == 1
-
-    data = json.loads((tmp_path / "jdas_metadata.json").read_text())
-    assert data["version"] == 5
     assert Pool.open(tmp_path).undecided() == []
 
 
@@ -636,18 +617,15 @@ def test_a_plan_from_before_the_pool_changed_draw_is_refused(tmp_path):
         pool.reshuffle(stale, "2026-11-27T11:00:00")
 
 
-V3 = '{"version": 3, "labels": ["cat"], "annotations": {}, "discarded": [], "test_reserve": %s}'
-EMPTY = R + ', "reserved": [], "not_reserved": []'
-
-
 @pytest.mark.parametrize("reserve", [
-    '{' + EMPTY + '}',
-    '{' + EMPTY + ', "draw": 0, "drawn": null, "earlier_draws": []}',
-    '{' + EMPTY + ', "draw": 2, "drawn": 7, "earlier_draws": []}',
-    '{' + EMPTY + ', "draw": 2, "drawn": null, "earlier_draws": [{"draw": 1}]}',
-], ids=["no-draw", "draw-0", "drawn-not-a-date", "earlier-draw-incomplete"])
+    {"draw": ...},
+    {"draw": 0},
+    {"draw": 2, "drawn": 7},
+    {"draw": 2, "earlier_draws": [{"draw": 1}]},
+    {"draw": 2, "earlier_draws": [{"draw": 1, "drawn": None, "fraction": 0.1, "negative_ratio": 0.1, "reserved": []}]},
+], ids=["no-draw", "draw-0", "drawn-not-a-date", "earlier-draw-incomplete", "earlier-draw-negative-ratio"])
 def test_a_damaged_reserve_draw_is_refused(tmp_path, reserve):
-    (tmp_path / "jdas_metadata.json").write_text(V3 % reserve)
+    (tmp_path / "jdas_metadata.json").write_text(metadata(reserve))
 
     with pytest.raises(JdasError, match="jdas_metadata.json"):
         Pool.open(tmp_path)
@@ -720,45 +698,6 @@ def test_a_pool_started_proportional_writes_its_reserve_draw(tmp_path):
     assert Pool.open(tmp_path).reserve_background_ratio == PROPORTIONAL
 
 
-@pytest.mark.parametrize(("version", "ratio"), [(3, '"proportional"'), (4, '"half"'), (4, "1.0")])
-def test_a_background_ratio_its_version_cannot_hold_is_refused(tmp_path, version, ratio):
-    reserve = ('{"fraction": 0.1, "negative_ratio": %s, "reserved": [], "not_reserved": [], '
-               '"draw": 1, "drawn": null, "earlier_draws": []}' % ratio)
-    (tmp_path / "jdas_metadata.json").write_text(V3.replace('"version": 3', f'"version": {version}') % reserve)
-
-    with pytest.raises(JdasError, match="negative_ratio"):
-        Pool.open(tmp_path)
-
-
 def test_a_reshuffle_refuses_a_background_ratio_that_is_neither_a_share_nor_proportional(tmp_path):
     with pytest.raises(JdasError, match="--reserve-backgrounds must be at least 0 and below 1, or proportional"):
         decided_pool(tmp_path).plan_reshuffle(background_ratio="half")
-
-
-# --- the Background ratio's key (ADR 0042) ---------------------------------------------------
-
-
-@pytest.mark.parametrize(("version", "ratio"), [(2, "0.2"), (3, "0.2"), (4, '"proportional"')])
-def test_a_metadata_file_from_before_version_5_is_read_and_rewritten_with_background_ratio(tmp_path, version, ratio):
-    make_image(tmp_path, "a.jpg")
-    draws = ', "draw": 1, "drawn": null, "earlier_draws": []' if version >= 3 else ""
-    reserve = '{"fraction": 0.1, "negative_ratio": %s, "reserved": [], "not_reserved": []%s}' % (ratio, draws)
-    (tmp_path / "jdas_metadata.json").write_text(V2.replace('"version": 2', f'"version": {version}') % reserve)
-
-    pool = Pool.open(tmp_path)
-    assert pool.reserve_background_ratio == json.loads(ratio)
-    pool.save_annotation("a.jpg", [])
-
-    data = json.loads(pool.metadata_path.read_text())
-    assert data["version"] == 5
-    assert data["test_reserve"]["background_ratio"] == json.loads(ratio)
-    assert "negative_ratio" not in data["test_reserve"]
-
-
-def test_version_5_needs_background_ratio_not_negative_ratio(tmp_path):
-    reserve = ('{"fraction": 0.1, "negative_ratio": 0.1, "reserved": [], "not_reserved": [], '
-               '"draw": 1, "drawn": null, "earlier_draws": []}')
-    (tmp_path / "jdas_metadata.json").write_text(V2.replace('"version": 2', '"version": 5') % reserve)
-
-    with pytest.raises(JdasError, match="background_ratio"):
-        Pool.open(tmp_path)

@@ -108,7 +108,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Show each Unannotated image in FOLDER, a Pool made with 'jdas init' (or its "
             "Project), and record its Boxes in jdas_metadata.json. The first time an image is saved, "
-            "it is also reserved for Test or not, for good (about 1 in 10); annotated images an older Pool has not "
+            "it is also reserved for Test or not, for good (about 1 in 10); annotated images not "
             "decided yet are decided when annotate starts. Images with an EXIF rotation tag "
             "are rewritten upright when saved or discarded."
         ),

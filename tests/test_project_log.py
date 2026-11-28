@@ -194,36 +194,6 @@ def test_the_dashboard_serves_the_log_with_wrong_fields_left_empty(tmp_path):
     assert json.dumps(log)  # plain JSON all the way
 
 
-def test_the_dashboard_reads_lines_written_before_lost_was_renamed_discarded(tmp_path):
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-
-    from jdas.dashboard.app import create_app
-
-    folder = project(tmp_path)
-    append_event(folder / "pool", {"event": "annotate", "annotated": 2, "lost": 3, "added_labels": []})
-    append_event(folder / "pool", {"event": "annotate", "annotated": 1, "discarded": 4, "added_labels": []})
-    c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
-    c.cookies.set("jdas_token_8359", "t")
-
-    assert [e["discarded"] for e in c.get("/api/log").json()] == [3, 4]
-
-
-def test_the_dashboard_reads_lines_written_before_negative_was_renamed_background(tmp_path):
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-
-    from jdas.dashboard.app import create_app
-
-    folder = project(tmp_path)
-    append_event(folder / "pool", {"event": "annotate", "annotated": 2, "negative": 3, "added_labels": []})
-    append_event(folder / "pool", {"event": "annotate", "annotated": 1, "background": 4, "added_labels": []})
-    c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
-    c.cookies.set("jdas_token_8359", "t")
-
-    assert [e["background"] for e in c.get("/api/log").json()] == [3, 4]
-
-
 def test_annotate_logs_the_labels_a_session_checked(tmp_path):
     folder = project(tmp_path, ["a.jpg", "b.jpg"])
     annotate([str(folder)], lambda session: session.save_next())
@@ -322,9 +292,9 @@ def test_a_run_that_started_and_never_ended_is_running_while_its_lock_is_held_an
     assert crashed["state"] == "crashed"
 
 
-def test_the_dashboard_serves_a_reshuffle_and_reads_one_written_before_it_had_started(tmp_path):
+def test_the_dashboard_serves_a_reshuffle(tmp_path):
     folder = project(tmp_path)
-    append_event(folder / "pool", {"event": "reshuffle", "date": "2026-11-20T10:00:00", "draw": 2, "into": 10,
+    append_event(folder / "pool", {"event": "reshuffle", "started": "2026-11-20T10:00:00", "draw": 2, "into": 10,
                                    "out_of": 9})
 
     [event] = dashboard_log(folder)

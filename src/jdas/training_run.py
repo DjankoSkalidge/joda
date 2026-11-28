@@ -167,7 +167,10 @@ def run_settings(family: Family, options: Mapping[str, object] | None = None, mo
 
 
 def imgsz_of(record: dict | None) -> int:
-    """The image size a run trained at, so it is tested and exported at that size too; 640 for old records."""
+    """The image size a run trained at, so it is tested and exported at that size too.
+
+    640 when the record does not say.
+    """
     settings = (record or {}).get("settings")
     try:
         return int(check_option("imgsz", settings["imgsz"]))  # type: ignore[index]
@@ -376,7 +379,7 @@ def read_record(run_dir: Path) -> dict | None:
 
 
 def reserve_draw_of(record: dict | None) -> int:
-    """The Reserve draw a run trained under (ADR 0035); 1 when its record does not say, as for every run before."""
+    """The Reserve draw a run trained under (ADR 0035); 1 when its record does not say (not trained from the Pool)."""
     draw = (record or {}).get("reserve_draw")
     return draw if isinstance(draw, int) and not isinstance(draw, bool) and draw >= 1 else 1
 

@@ -212,7 +212,7 @@ def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | N
         command=_str(record.get("command")),
         training_set=_str(record.get("training_set")),
         trainer=_trainer(record),
-        trainer_version=_str(record.get("trainer_version") or record.get("ultralytics_version")),
+        trainer_version=_str(record.get("trainer_version")),
         settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
         label_scores=tests[-1].label_scores if tests else [],
         split_counts=split_counts(_str(record.get("training_set"))),
@@ -263,18 +263,18 @@ def trained_from(run_dir: Path) -> list[str]:
         if other.name == run_dir.name:
             continue
         record = read_record(other) or {}
-        started = [_str(record.get(key)) for key in ("pretrained", "model")]  # runs before ADR 0018: model
-        if any(path and Path(path).resolve().is_relative_to(inside) for path in started):
+        started = _str(record.get("pretrained"))
+        if started and Path(started).resolve().is_relative_to(inside):
             names.append(other.name)
     return names
 
 
-def _trainer(record: dict) -> str:
-    """The run's training tool; Ultralytics for a run from before RF-DETR (ADR 0031)."""
-    return _str(record.get("trainer")) or "ultralytics"
+def _trainer(record: dict) -> str | None:
+    """The run's training tool (ADR 0031); None when the record does not say."""
+    return _str(record.get("trainer"))
 
 
-def read_epochs(run_dir: Path, trainer: str = "ultralytics") -> list[Epoch]:
+def read_epochs(run_dir: Path, trainer: str | None = "ultralytics") -> list[Epoch]:
     """The finished epochs in the training tool's own file, numbered from 1; nan and inf become None.
 
     The tool appends to it after every epoch, so the last line may still be being written: a
@@ -416,12 +416,12 @@ def log_events(project: Path) -> list[LogEvent]:
         state, stopped_during = raw.get("state"), raw.get("stopped_during")
         events.append(LogEvent(
             event=raw["event"],
-            started=_str(raw.get("started", raw.get("date"))),  # "date": a reshuffle line from before ADR 0038
+            started=_str(raw.get("started")),
             ended=_str(raw.get("ended")),
             command=_str(raw.get("command")),
             annotated=_int(raw.get("annotated")),
-            background=_int(raw.get("background", raw.get("negative"))),  # "negative" in lines written before ADR 0042
-            discarded=_int(raw.get("discarded", raw.get("lost"))),  # "lost" in lines written before the rename
+            background=_int(raw.get("background")),
+            discarded=_int(raw.get("discarded")),
             skipped=_int(raw.get("skipped")),
             added_labels=[x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [],
             checked_labels=_labels(raw.get("checked_labels")),

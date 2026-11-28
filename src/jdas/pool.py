@@ -14,9 +14,7 @@ from jdas.errors import JdasError
 from jdas.image_formats import IMAGE_EXTENSIONS
 
 METADATA_FILENAME = "jdas_metadata.json"
-# 2 added the Test reserve, 3 its Reserve draws (ADR 0035), 4 the proportional Background ratio (ADR 0037),
-# 5 renamed `negative_ratio` to `background_ratio` (ADR 0042); 1 to 4 are still read
-FORMAT_VERSION = 5
+FORMAT_VERSION = 1  # restarted at 1 for the first public release (ADR 0043)
 DEFAULT_RESERVE_FRACTION = 0.1
 # No enforced Background ratio: the reserve takes `fraction` of the Background images, as of the images with Boxes,
 # so it holds the Pool's own mix (ADR 0037).
@@ -298,7 +296,7 @@ class Pool:
         self._write()
 
     def undecided(self) -> list[str]:
-        """Annotated images not decided for the Test reserve yet, such as those of an older Pool."""
+        """Annotated images not decided for the Test reserve yet, such as those of an imported dataset."""
         return sorted(n for n in self._annotations if not self.is_decided(n))
 
     def decide_undecided(self) -> tuple[int, int]:
@@ -388,7 +386,6 @@ class Pool:
             "earlier_draws": [asdict(earlier) for earlier in reserve.earlier],
         }
         data = {
-            # Always the latest version: no older one has `background_ratio` (ADR 0042).
             "version": FORMAT_VERSION,
             "labels": self.labels,
             "annotations": {
@@ -459,18 +456,11 @@ def _parse_metadata(
         raise damaged(f"unreadable: {e}") from e
     if not isinstance(data, dict):
         raise damaged("not a JSON object")
-    for old in ("lost", "excluded"):
-        if "discarded" not in data and old in data:
-            # Discarded images were called "lost", and before that "excluded"; the next
-            # write stores them under "discarded".
-            data["discarded"] = data.pop(old)
-    missing = {"version", "labels", "annotations", "discarded"} - data.keys()
+    if data.get("version") != FORMAT_VERSION:
+        raise damaged(f"unsupported version {data.get('version')!r}, expected {FORMAT_VERSION}")
+    missing = {"labels", "annotations", "discarded", "test_reserve"} - data.keys()
     if missing:
         raise damaged(f"missing keys: {', '.join(sorted(missing))}")
-    if data["version"] not in (1, 2, 3, 4, FORMAT_VERSION):
-        raise damaged(f"unsupported version {data['version']!r}, expected {FORMAT_VERSION}")
-    if (data["version"] == 1) == ("test_reserve" in data):
-        raise damaged("'test_reserve' belongs in version 2, and only there")
 
     labels = data["labels"]
     if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
@@ -511,7 +501,7 @@ def _parse_metadata(
     both = sorted(set(discarded) & annotations.keys())
     if both:
         raise damaged(f"images both annotated and discarded: {', '.join(both)}")
-    reserve = _parse_reserve(data.get("test_reserve"), damaged, version=data["version"])
+    reserve = _parse_reserve(data["test_reserve"], damaged)
     return list(labels), annotations, set(discarded), checked, reserve
 
 
@@ -537,9 +527,9 @@ def describe_background_ratio(background_ratio: BackgroundRatio) -> str:
     return f"{background_ratio:.0%} of it Background images"
 
 
-def _ratio(value: object, proportional: bool) -> BackgroundRatio | None:
-    """`value` as a Background ratio; None when it is not one. PROPORTIONAL only when `proportional`."""
-    if proportional and value == PROPORTIONAL:
+def _ratio(value: object) -> BackgroundRatio | None:
+    """`value` as a Background ratio; None when it is not one."""
+    if value == PROPORTIONAL:
         return PROPORTIONAL
     return float(value) if _is_share(value) else None
 
@@ -554,21 +544,15 @@ def _backgrounds_for(background_ratio: float, positives: int) -> int:
     return round(background_ratio / (1 - background_ratio) * positives)
 
 
-def _parse_reserve(raw: object, damaged, version: int = 2) -> TestReserve:
-    if raw is None:
-        return TestReserve()
-    with_draws, proportional = version >= 3, version >= 4
-    ratio_key = _ratio_key(version)
-    keys = {"fraction", ratio_key, "reserved", "not_reserved"} | (
-        {"draw", "drawn", "earlier_draws"} if with_draws else set())
+def _parse_reserve(raw: object, damaged) -> TestReserve:
+    keys = {"fraction", "background_ratio", "reserved", "not_reserved", "draw", "drawn", "earlier_draws"}
     if not isinstance(raw, dict) or not keys <= raw.keys():
         raise damaged(f"'test_reserve' must be an object with {', '.join(sorted(keys))}")
     if not _is_share(raw["fraction"]):
         raise damaged("the Test reserve 'fraction' must be at least 0 and below 1")
-    background_ratio = _ratio(raw[ratio_key], proportional)
+    background_ratio = _ratio(raw["background_ratio"])
     if background_ratio is None:
-        raise damaged(f"the Test reserve '{ratio_key}' must be at least 0 and below 1"
-                      + (f", or {PROPORTIONAL!r}" if proportional else ""))
+        raise damaged(f"the Test reserve 'background_ratio' must be at least 0 and below 1, or {PROPORTIONAL!r}")
     lists = {}
     for key in ("reserved", "not_reserved"):
         value = raw[key]
@@ -579,18 +563,12 @@ def _parse_reserve(raw: object, damaged, version: int = 2) -> TestReserve:
     if both:
         raise damaged(f"images both reserved and not reserved for Test: {', '.join(both)}")
     reserve = TestReserve(float(raw["fraction"]), background_ratio, lists["reserved"], lists["not_reserved"])
-    if with_draws:
-        reserve.draw, reserve.drawn = _parse_draw(raw, "the Test reserve", damaged)
-        earlier = raw["earlier_draws"]
-        if not isinstance(earlier, list):
-            raise damaged("'earlier_draws' in 'test_reserve' must be a list")
-        reserve.earlier = [_parse_earlier_draw(entry, damaged, version) for entry in earlier]
+    reserve.draw, reserve.drawn = _parse_draw(raw, "the Test reserve", damaged)
+    earlier = raw["earlier_draws"]
+    if not isinstance(earlier, list):
+        raise damaged("'earlier_draws' in 'test_reserve' must be a list")
+    reserve.earlier = [_parse_earlier_draw(entry, damaged) for entry in earlier]
     return reserve
-
-
-def _ratio_key(version: int) -> str:
-    """The Background ratio's key in a Metadata file of `version`: `negative_ratio` before 5 (ADR 0042)."""
-    return "background_ratio" if version >= 5 else "negative_ratio"
 
 
 def _parse_draw(raw: dict, what: str, damaged) -> tuple[int, str | None]:
@@ -602,16 +580,15 @@ def _parse_draw(raw: dict, what: str, damaged) -> tuple[int, str | None]:
     return draw, drawn
 
 
-def _parse_earlier_draw(raw: object, damaged, version: int) -> EarlierDraw:
-    proportional, ratio_key = version >= 4, _ratio_key(version)
-    keys = {"draw", "drawn", "fraction", ratio_key, "reserved"}
+def _parse_earlier_draw(raw: object, damaged) -> EarlierDraw:
+    keys = {"draw", "drawn", "fraction", "background_ratio", "reserved"}
     if not isinstance(raw, dict) or not keys <= raw.keys():
         raise damaged(f"each of 'earlier_draws' must be an object with {', '.join(sorted(keys))}")
     draw, drawn = _parse_draw(raw, "an earlier draw", damaged)
-    background_ratio = _ratio(raw[ratio_key], proportional)
+    background_ratio = _ratio(raw["background_ratio"])
     if not _is_share(raw["fraction"]) or background_ratio is None:
-        raise damaged(f"Reserve draw {draw}'s 'fraction' and '{ratio_key}' must be at least 0 and below 1"
-                      + (f", or '{ratio_key}' {PROPORTIONAL!r}" if proportional else ""))
+        raise damaged(f"Reserve draw {draw}'s 'fraction' and 'background_ratio' must be at least 0 and below 1, "
+                      f"or 'background_ratio' {PROPORTIONAL!r}")
     reserved = raw["reserved"]
     if not isinstance(reserved, list) or not all(isinstance(x, str) for x in reserved):
         raise damaged(f"'reserved' of Reserve draw {draw} must be a list of filenames")

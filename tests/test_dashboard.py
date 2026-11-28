@@ -58,7 +58,7 @@ def record(**changes):
         "date": "2026-11-21T10:00:00", "command": "jdas train yolo cats -y", "note": "first try",
         "family": "yolo", "model": "yolo26m.pt", "training_set": "/x/training_set",
         "test_fingerprint": "0123456789abcdef", "settings": {"epochs": 150, "device": "0"},
-        "interrupted": False, "ultralytics_version": "8.4.215",
+        "trainer": "ultralytics", "interrupted": False, "trainer_version": "8.4.215",
         "metrics": {"split": "test", "overall": {"label": "all", "images": None, "instances": 3, **SCORES},
                     "labels": [{"label": "dog", "images": 1, "instances": 3, **SCORES}]},
         "onnx": "/x/best.onnx", **changes,
@@ -190,15 +190,6 @@ def test_a_run_shows_its_scores_per_label_and_its_epochs_so_far(tmp_path):
     assert [e["epoch"] for e in run["epochs"]] == [1, 2]  # the row being written is left out
     assert run["epochs"][1]["map50"] == 0.4
     assert run["epochs"][0]["values"]["train/box_loss"] == 1.2345
-
-
-def test_an_old_record_names_its_ultralytics_version_as_the_trainers(tmp_path):
-    folder = project(tmp_path)
-    run_folder(folder, "001-yolo26m", record())  # from before trainer_version (ADR 0031)
-
-    run = client(folder).get("/api/runs/001-yolo26m").json()
-
-    assert run["trainer"] == "ultralytics" and run["trainer_version"] == "8.4.215"
 
 
 def test_an_rf_detr_run_shows_its_epochs_from_rfdetrs_metrics_csv(tmp_path):

@@ -439,8 +439,7 @@ Before anything changes, it shows how many images go into and out of the Test re
 settings, any Label without a Box in the new reserve, and the runs `jdas test` will no longer
 score, and asks (Enter is no). It refuses a setting it cannot draw, naming the highest it can;
 while a run trains or is tested; and while annotate or add-to-pool has the Pool open. The Metadata
-file keeps every earlier draw, and the Project log records the reshuffle. A Pool's Metadata file
-is written in version 5, which a jdas from before ADR 0042 will not open.
+file keeps every earlier draw, and the Project log records the reshuffle.
 
 ## Inspect
 

@@ -400,7 +400,7 @@ def test_a_pool_that_cannot_be_divided_is_refused_before_a_run_folder_is_made(tm
 def test_a_pool_with_undecided_images_is_refused_with_a_pointer_to_annotate(tmp_path, capsys):
     pool = a_pool(tmp_path)
     annotations = {n: Pool.open(pool).annotation(n) for n in Pool.open(pool).images()}
-    Pool.create(pool, ["cat", "dog"], annotations)  # as an older Pool: nothing decided
+    Pool.create(pool, ["cat", "dog"], annotations)  # nothing decided yet
 
     code, trainer, _ = run(["yolo", str(pool), "-y"])
 

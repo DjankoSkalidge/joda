@@ -73,7 +73,7 @@ class Scores:
     recall: float
     map50: float
     map50_95: float
-    f1: float | None = None  # at `confidence`, like precision and recall; None in old records without it
+    f1: float | None = None  # at `confidence`, like precision and recall; None when the record has none
     # A Label's precision, recall and F1 at its own threshold, chosen on val (ADR 0033): `Own`, or None
     # when it has none. Not for "all", which has only the threshold every Label shares.
     own: Own | None = None
@@ -573,7 +573,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
         "settings": {**settings, "device": device},  # what it trained with; imgsz is also what it is tested at
         "interrupted": False,  # stopped while training
         "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
-        "trainer_version": None,  # the training tool's; Ultralytics' was ultralytics_version before
+        "trainer_version": None,  # the training tool's
         "metrics": None,
         "onnx": None,
         "error": None,  # why the run failed, when it did

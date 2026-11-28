@@ -115,12 +115,14 @@ def test_missing_images_are_warned_about_but_annotation_continues(tmp_path, caps
     assert "a.jpg" in capsys.readouterr().err
 
 
-def test_annotate_first_decides_annotated_images_of_an_older_pool_for_the_test_reserve(tmp_path, capsys):
+def test_annotate_first_decides_annotated_images_in_neither_reserve_list(tmp_path, capsys):
     annotated = {f"{i:03d}.jpg": {"checked": ["cat"], "boxes": []} for i in range(20)}
     for name in annotated:
         make_image(tmp_path, name)
     (tmp_path / "jdas_metadata.json").write_text(
-        json.dumps({"version": 1, "labels": ["cat"], "annotations": annotated, "discarded": []})
+        json.dumps({"version": 1, "labels": ["cat"], "annotations": annotated, "discarded": [],
+                    "test_reserve": {"fraction": 0.1, "background_ratio": "proportional", "reserved": [],
+                                     "not_reserved": [], "draw": 1, "drawn": None, "earlier_draws": []}})
     )
 
     code, session = run(["annotate", str(tmp_path)])

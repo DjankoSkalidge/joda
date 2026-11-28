@@ -77,7 +77,7 @@ def test_annotated_images_not_yet_decided_are_refused_with_a_pointer_to_annotate
     reserved = pool.reserved()
     annotations = {n: pool.annotation(n) for n in pool.images()}
     undecided = TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved - {"n000.jpg", "n001.jpg"})
-    Pool.create(tmp_path, pool.labels, annotations, reserve=undecided)  # as an older Pool
+    Pool.create(tmp_path, pool.labels, annotations, reserve=undecided)  # nothing decided yet
 
     with pytest.raises(JdasError, match=r"2 annotated images are not decided.*jdas annotate"):
         plan_training_set(Pool.open(tmp_path), seed=1)

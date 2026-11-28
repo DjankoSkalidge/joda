@@ -819,7 +819,6 @@ def test_a_run_names_the_runs_that_started_from_its_weights(project, commands):
     best = base / "weights" / "best.pt"
     for name, record in [
         ("002-best", {"pretrained": str(best), "model": str(best)}),
-        ("003-old", {"model": str(best)}),  # before ADR 0018: only model
         ("004-fresh", {"pretrained": "/cache/yolo26m.pt", "model": "yolo26m.pt"}),
     ]:
         (project / "runs" / name).mkdir()
@@ -827,7 +826,7 @@ def test_a_run_names_the_runs_that_started_from_its_weights(project, commands):
 
     detail = client(project, commands).get("/api/runs/001-yolo26m").json()
 
-    assert detail["trained_from_it"] == ["002-best", "003-old"]
+    assert detail["trained_from_it"] == ["002-best"]
 
 
 @pytest.mark.parametrize("args, expected", [
