@@ -200,6 +200,7 @@ jdas annotate ~/projects/cats                         # the Project's Pool, with
 jdas annotate ~/projects/cats --labels cat,dog,bird   # add a Label: the full set, new ones at the end
 jdas annotate ~/projects/cats --redo 0007.jpg         # re-open specific images for editing
 jdas annotate ~/projects/cats --only-labels dog       # check the images for dog only
+jdas annotate ~/projects/cats --suggest-from ~/projects/cats/runs/003-yolo26m/weights/best.onnx
 ```
 
 Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` or `Space` Save & Next,
@@ -233,6 +234,14 @@ on its own: `--labels cat,dog,bird --only-labels bird`. An image's first save de
 reserve as always, by whether it has any Box then, of any Label. On the Dashboard, Annotate opens
 a dialog to choose the Labels, and the Pool's Annotations show per Label how many annotated images
 are still to check.
+
+**Suggestions:** `--suggest-from` names a Training run's ONNX model, and each image starts with
+the Boxes it draws (ADR 0045), dotted and tagged `?`. Delete the wrong ones, draw the missing
+ones; Save & Next saves the rest as they are. Each Label is suggested at its own Confidence
+threshold, where its F1 on val was best (ADR 0033), or at the run's shared one when it has none;
+a model of no tested run is refused. Suggestions are only made for Labels the image has not been
+checked for yet, so going back, or `--redo`, never brings a deleted one back. The Project log
+records the run and how many Suggestions were kept.
 
 > Images with an EXIF rotation tag are rewritten upright (JPEG quality 95) when saved or
 > discarded, so Box coordinates always match the pixels on disk (ADR 0003).

@@ -33,6 +33,7 @@ from jdas.web_images import Images, Unreadable
 from jdas.remote_annotate.models import (
     At,
     BoxModel,
+    EditableBox,
     ErrorDetail,
     ImageInfo,
     LabelInfo,
@@ -119,12 +120,16 @@ def create_remote_app(
             project=project,
             labels=[LabelInfo(name=label, number=i + 1, color=label_color(i), checking=label in session.checking)
                     for i, label in enumerate(session.pool.labels)],
-            only=session.only, position=index, total=total, done=session.done, image=image,
+            only=session.only, suggesting_from=session.suggesting_from,
+            position=index, total=total, done=session.done, image=image,
             label=session.label, still_to_check=session.still_to_check,
-            locked=[_model(box) for box in session.locked], boxes=[_model(box) for box in session.boxes],
+            locked=[_model(box) for box in session.locked],
+            boxes=[EditableBox(**_model(box).model_dump(), suggested=session.is_suggestion(box))
+                   for box in session.boxes],
             can_go_back=session.can_go_back,
             summary=SummaryModel(annotated=summary.annotated, background=summary.background,
-                                 skipped=summary.skipped, discarded=summary.discarded),
+                                 skipped=summary.skipped, discarded=summary.discarded,
+                                 suggested=summary.suggested, kept=summary.kept),
         )
 
     def at(request: At) -> None:

@@ -434,6 +434,8 @@ def log_events(project: Path) -> list[LogEvent]:
             into=_int(raw.get("into")),
             out_of=_int(raw.get("out_of")),
             run=_str(raw.get("run")),
+            suggested=_int(raw.get("suggested")),
+            kept=_int(raw.get("kept")),
             family=_str(raw.get("family")),
             model=_str(raw.get("model")),
             note=_str(raw.get("note")),

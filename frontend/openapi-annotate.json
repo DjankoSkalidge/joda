@@ -49,6 +49,46 @@
         "title": "BoxModel",
         "type": "object"
       },
+      "EditableBox": {
+        "description": "A Box the page edits, as the server has it now.",
+        "properties": {
+          "cx": {
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "title": "Cy",
+            "type": "number"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "a Suggestion, as the model drew it: saved unless deleted (ADR 0045); the page sends it back as a plain Box",
+            "title": "Suggested",
+            "type": "boolean"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "cx",
+          "cy",
+          "w",
+          "h",
+          "suggested"
+        ],
+        "title": "EditableBox",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "detail": {
@@ -157,9 +197,9 @@
         "description": "The session as it is now: the current image, its Boxes, and where in the queue it is.",
         "properties": {
           "boxes": {
-            "description": "the current image's Boxes as saved, which the page edits",
+            "description": "the current image's Boxes as saved, and its Suggestions, which the page edits",
             "items": {
-              "$ref": "#/components/schemas/BoxModel"
+              "$ref": "#/components/schemas/EditableBox"
             },
             "title": "Boxes",
             "type": "array"
@@ -228,6 +268,18 @@
             "title": "Still To Check",
             "type": "array"
           },
+          "suggesting_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Training run whose model suggests Boxes (annotate --suggest-from, ADR 0045); null: none",
+            "title": "Suggesting From"
+          },
           "summary": {
             "$ref": "#/components/schemas/SummaryModel"
           },
@@ -240,6 +292,7 @@
           "project",
           "labels",
           "only",
+          "suggesting_from",
           "position",
           "total",
           "done",
@@ -269,8 +322,18 @@
             "title": "Discarded",
             "type": "integer"
           },
+          "kept": {
+            "description": "of those, saved as they were suggested",
+            "title": "Kept",
+            "type": "integer"
+          },
           "skipped": {
             "title": "Skipped",
+            "type": "integer"
+          },
+          "suggested": {
+            "description": "Suggestions on the images saved (ADR 0045)",
+            "title": "Suggested",
             "type": "integer"
           }
         },
@@ -278,7 +341,9 @@
           "annotated",
           "background",
           "skipped",
-          "discarded"
+          "discarded",
+          "suggested",
+          "kept"
         ],
         "title": "SummaryModel",
         "type": "object"

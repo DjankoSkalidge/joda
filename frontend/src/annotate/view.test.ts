@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxAt, boxFromDrag, boxOnScreen, clampView, cornerAt, fit, isZoomed, move, MAX_ZOOM, pinch, resize, toImage, zoomAt } from "./view";
+import { boxAt, boxFromDrag, boxOnScreen, clampView, cornerAt, fit, isZoomed, move, MAX_ZOOM, pinch, plainBox, resize, sameBox, toImage, zoomAt } from "./view";
 
 const image = { w: 400, h: 200 };
 const stage = { w: 1000, h: 1000 };
@@ -77,5 +77,19 @@ describe("Boxes on screen", () => {
 
   it("moves a Box and keeps it on the image whole", () => {
     expect(move({ label: "cat", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2 }, 0.6, -0.1)).toEqual({ label: "cat", cx: 0.9, cy: 0.4, w: 0.2, h: 0.2 });
+  });
+});
+
+describe("Suggestions (ADR 0045)", () => {
+  const suggestion = { label: "cat", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2 };
+
+  it("sends a Suggestion back as a plain Box", () => {
+    expect(plainBox({ ...suggestion, suggested: true } as typeof suggestion)).toEqual(suggestion);
+  });
+
+  it("is no longer one once moved, resized or given another Label", () => {
+    expect(sameBox(suggestion, { ...suggestion })).toBe(true);
+    expect(sameBox(suggestion, move(suggestion, 0.1, 0))).toBe(false);
+    expect(sameBox(suggestion, { ...suggestion, label: "dog" })).toBe(false);
   });
 });

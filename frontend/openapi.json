@@ -256,6 +256,18 @@
             "description": "on a phone, tablet or another computer on this network, instead of in a window here (annotate --remote, ADR 0036)",
             "title": "Remote",
             "type": "boolean"
+          },
+          "suggest_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Training run whose ONNX model suggests Boxes (annotate --suggest-from, ADR 0045); null: no Suggestions",
+            "title": "Suggest From"
           }
         },
         "title": "AnnotateRequest",
@@ -1459,6 +1471,18 @@
             "description": "reshuffle: images moved into the Test reserve",
             "title": "Into"
           },
+          "kept": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: of those, saved as they were suggested",
+            "title": "Kept"
+          },
           "map50_95": {
             "anyOf": [
               {
@@ -1516,7 +1540,7 @@
                 "type": "null"
               }
             ],
-            "description": "train, delete-run: the Training run's name",
+            "description": "train, delete-run: the Training run's name; annotate: the run whose model suggested Boxes (ADR 0045)",
             "title": "Run"
           },
           "seed": {
@@ -1613,6 +1637,18 @@
             ],
             "description": "train",
             "title": "Stopped During"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "annotate: Suggestions on the images saved (ADR 0045)",
+            "title": "Suggested"
           },
           "trained": {
             "anyOf": [

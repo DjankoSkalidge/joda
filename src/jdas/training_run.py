@@ -352,21 +352,45 @@ def ended_state(record: dict | None) -> RunState:
 def best_confidence(model: Path) -> float | None:
     """The Confidence threshold where F1 was best, when `model` is a Training run's ONNX export (ADR 0022).
 
-    A run keeps its export in weights/, so its record is two folders up; it must name this file.
     The newest test that has one wins: a later `jdas test` on a bigger Test reserve (ADR 0023).
+    """
+    for test in _tests_newest_first(model):
+        confidence = finite(test.get("confidence"))
+        if confidence is not None and 0 < confidence < 1:
+            return confidence
+    return None
+
+
+def label_thresholds(model: Path) -> dict[str, float]:
+    """Each Label's own Confidence threshold (ADR 0033), when `model` is a Training run's ONNX export.
+
+    For each Label the newest test that chose one wins; a Label no test chose one for is left out.
+    """
+    thresholds: dict[str, float] = {}
+    for test in _tests_newest_first(model):
+        rows = test.get("labels")
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not isinstance(label := row.get("label"), str) or label in thresholds:
+                continue
+            own = row.get("own")
+            confidence = finite(own.get("confidence")) if isinstance(own, dict) else None
+            if confidence is not None and 0 < confidence < 1:
+                thresholds[label] = confidence
+    return thresholds
+
+
+def _tests_newest_first(model: Path) -> list[dict]:
+    """The tests of the run `model` is the ONNX export of, newest first; none when it is not one.
+
+    A run keeps its export in weights/, so its record is two folders up; it must name this file.
     """
     model = model.resolve()
     record = read_record(model.parent.parent) or {}
     onnx = record.get("onnx")
     if not isinstance(onnx, str) or Path(onnx).resolve() != model:
-        return None
-    tests = record.get("tests")
-    newest_first = [*reversed(tests if isinstance(tests, list) else []), record.get("metrics")]
-    for test in newest_first:
-        confidence = finite(test.get("confidence")) if isinstance(test, dict) else None
-        if confidence is not None and 0 < confidence < 1:
-            return confidence
-    return None
+        return []
+    metrics = record.get("metrics")
+    return [*reversed(list(tests_of(record))), *([metrics] if isinstance(metrics, dict) else [])]
 
 
 def read_record(run_dir: Path) -> dict | None:

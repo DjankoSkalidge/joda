@@ -231,3 +231,52 @@ def test_annotate_only_labels_says_when_nothing_is_left_to_check(tmp_path, capsy
 
     assert code == 0 and session is None
     assert "Nothing to annotate: every image is checked for dog, or Discarded." in capsys.readouterr().out
+
+
+# --- annotate --suggest-from (ADR 0045) -------------------------------------------------------
+
+
+def test_annotate_suggest_from_starts_each_image_with_the_runs_suggestions_and_logs_them(tmp_path, capsys):
+    from jdas.box import Box
+    from jdas.detector import Prediction
+
+    main(["init", str(tmp_path / "cats"), "--labels", "cat,dog"])
+    make_image(tmp_path / "cats" / "pool", "a.jpg")
+    onnx = tmp_path / "cats" / "runs" / "001-yolo26m" / "weights" / "best.onnx"
+    onnx.parent.mkdir(parents=True)
+    onnx.write_bytes(b"onnx")
+    (onnx.parent.parent / "jdas_train.json").write_text(json.dumps(
+        {"onnx": str(onnx), "metrics": {"confidence": 0.5, "labels": [{"label": "cat", "own": {"confidence": 0.2}}]}}))
+    cat = Box("cat", 0.5, 0.5, 0.2, 0.2)
+
+    class Detector:
+        labels, device = ["cat", "dog"], "CPU"
+
+        def predict(self, image):
+            return [Prediction(cat, 0.3)]
+
+    def save_all(session):
+        assert session.boxes == [cat] and session.suggesting_from == "001-yolo26m"
+        session.save_next()
+
+    code = main(["annotate", str(tmp_path / "cats"), "--suggest-from", str(onnx)], ui=save_all,
+                load_model=lambda model, min_score: Detector())
+
+    assert code == 0
+    assert "cat ≥ 0.20, dog ≥ 0.50 (the run's shared threshold)" in capsys.readouterr().err
+    assert Pool.open(tmp_path / "cats" / "pool").annotation("a.jpg") == [cat]
+    event = json.loads((tmp_path / "cats" / "jdas_log.jsonl").read_text().splitlines()[-1])
+    assert (event["run"], event["suggested"], event["kept"]) == ("001-yolo26m", 1, 1)
+
+
+def test_annotate_refuses_a_model_that_cannot_suggest_before_the_pool_changes(tmp_path, capsys):
+    main(["init", str(tmp_path / "cats"), "--labels", "cat"])
+    make_image(tmp_path / "cats" / "pool", "a.jpg")
+    (tmp_path / "best.onnx").write_bytes(b"onnx")
+
+    code, session = run(["annotate", str(tmp_path / "cats"), "--labels", "cat,dog", "--suggest-from",
+                         str(tmp_path / "best.onnx")])
+
+    assert code == 1 and session is None
+    assert "not the ONNX export of a tested Training run" in capsys.readouterr().err
+    assert Pool.open(tmp_path / "cats" / "pool").labels == ["cat"]

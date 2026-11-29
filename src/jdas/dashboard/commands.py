@@ -304,8 +304,12 @@ def upload_args(project: Path, file: Path) -> list[str]:
     return ["--count=1", f"--recorded-source=upload:{file.name}", "--", str(file), str(project / POOL_DIR)]
 
 
-def annotate_args(project: Path, labels: list[str], request: AnnotateRequest) -> list[str]:
-    """`labels` is the Pool's Label set now; Add Label passes it with the new Labels at the end."""
+def annotate_args(project: Path, labels: list[str], request: AnnotateRequest,
+                  suggest_from: Path | None = None) -> list[str]:
+    """`labels` is the Pool's Label set now; Add Label passes it with the new Labels at the end.
+
+    `suggest_from` is the folder of the Training run `request.suggest_from` names (ADR 0045).
+    """
     args: list[str] = []
     new = [label.strip() for label in request.add_labels]
     if new:
@@ -327,6 +331,8 @@ def annotate_args(project: Path, labels: list[str], request: AnnotateRequest) ->
         if unknown:
             raise BadRequest(f"not in the Label set: {', '.join(map(repr, unknown))}")
         args.append(f"--only-labels={','.join(request.only_labels)}")
+    if suggest_from is not None:
+        args.append(f"--suggest-from={run_onnx(suggest_from, 'suggest Boxes')}")
     if request.remote:
         args.append("--remote")
     return [*args, "--", str(project / POOL_DIR)]
@@ -451,11 +457,8 @@ def _check_reshuffle_allowed(project: Path) -> None:
 
 def inspect_options(project: Path, run_dir: Path, request: InspectRequest) -> InspectOptions:
     """What to inspect with a Training run's model, as `jdas inspect` would be given it."""
+    onnx = run_onnx(run_dir, "inspect")
     record = read_record(run_dir) or {}
-    onnx = record.get("onnx")
-    if not isinstance(onnx, str) or not Path(onnx).is_file():
-        raise Refused(f"Training run {run_dir.name} has no ONNX model to inspect with; "
-                      "only runs exported to ONNX can be inspected")
     status: list[str] = []
     if request.on == "test":
         folder = _test_images(run_dir.name, record)
@@ -471,8 +474,17 @@ def inspect_options(project: Path, run_dir: Path, request: InspectRequest) -> In
         if not request.folder:
             raise BadRequest("inspecting a folder needs the folder")
         folder = _folder(request.folder, "the folder")
-    return InspectOptions(model=Path(onnx), folder=folder, min_confidence=request.min_confidence, status=status,
+    return InspectOptions(model=onnx, folder=folder, min_confidence=request.min_confidence, status=status,
                           test_reserve=request.on == "test_reserve", mistakes=request.mistakes)
+
+
+def run_onnx(run_dir: Path, to: str) -> Path:
+    """The run's ONNX model, which inspect and annotate's Suggestions need; refused when it has none."""
+    onnx = (read_record(run_dir) or {}).get("onnx")
+    if not isinstance(onnx, str) or not Path(onnx).is_file():
+        raise Refused(f"Training run {run_dir.name} has no ONNX model to {to} with; "
+                      "only runs exported to ONNX have one")
+    return Path(onnx)
 
 
 def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[str]:

@@ -16,6 +16,7 @@ from jdas.training_run import (
     reserve_draw_of,
     check_option,
     imgsz_of,
+    label_thresholds,
     resolve_model,
     run_settings,
 )
@@ -178,6 +179,37 @@ def test_best_confidence_is_read_from_the_record_of_the_run_the_model_belongs_to
     elsewhere.write_bytes(b"onnx")
     assert best_confidence(elsewhere) is None
 
+
+
+def a_tested_run(tmp_path, metrics, tests=()):
+    run_dir = tmp_path / "runs" / "001-yolo26m"
+    onnx = run_dir / "weights" / "best.onnx"
+    onnx.parent.mkdir(parents=True)
+    onnx.write_bytes(b"onnx")
+    (run_dir / "jdas_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": metrics, "tests": list(tests)}))
+    return onnx
+
+
+def row(label, own):
+    return {"label": label, "precision": 0.5, "own": None if own is None else {"confidence": own, "f1": 0.5}}
+
+
+def test_each_labels_own_threshold_comes_from_the_newest_test_that_chose_one(tmp_path):
+    onnx = a_tested_run(
+        tmp_path,
+        metrics={"confidence": 0.3, "labels": [row("cat", 0.2), row("dog", 0.6), row("bird", None)]},
+        tests=[{"confidence": 0.3, "labels": [row("cat", 0.41), row("dog", None)]}],
+    )
+
+    assert label_thresholds(onnx) == {"cat": 0.41, "dog": 0.6}
+    assert label_thresholds(tmp_path / "elsewhere.onnx") == {}
+
+
+def test_a_run_tested_before_labels_had_thresholds_of_their_own_has_none(tmp_path):
+    onnx = a_tested_run(tmp_path, metrics={"confidence": 0.3, "labels": [{"label": "cat", "precision": 0.5}]})
+
+    assert label_thresholds(onnx) == {}
+    assert best_confidence(onnx) == 0.3
 
 @pytest.mark.parametrize(("record", "draw"), [
     ({"reserve_draw": 3}, 3), ({"reserve_draw": None}, 1), ({}, 1), (None, 1),

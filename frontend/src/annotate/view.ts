@@ -6,6 +6,16 @@ export type Point = { x: number; y: number };
 /** Screen = (x, y) + image pixel × s. */
 export type View = { s: number; x: number; y: number };
 export type Box = { label: string; cx: number; cy: number; w: number; h: number };
+
+/** Only a Box's Label and geometry: what the page edits and sends back, whatever else the server said of it. */
+export function plainBox(box: Box): Box {
+  return { label: box.label, cx: box.cx, cy: box.cy, w: box.w, h: box.h };
+}
+
+/** Whether two Boxes are the same: a Suggestion moved, resized or given another Label is no longer one (ADR 0045). */
+export function sameBox(a: Box, b: Box): boolean {
+  return a.label === b.label && a.cx === b.cx && a.cy === b.cy && a.w === b.w && a.h === b.h;
+}
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 export type Corner = "nw" | "ne" | "sw" | "se";
 

@@ -69,6 +69,22 @@ def test_save_records_the_boxes_and_moves_on(tmp_path):
     assert Pool.open(tmp_path).annotation("a.jpg") == [Box("dog", 0.5, 0.5, 0.2, 0.4)]
 
 
+def test_suggestions_come_with_the_boxes_and_are_saved_as_the_page_sends_them(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    pool = Pool.open(tmp_path, labels=["cat", "dog"])
+    suggestion = Box("cat", 0.5, 0.5, 0.2, 0.2)
+    session = AnnotationSession(pool, pool.queue(), suggest=lambda image: [suggestion], suggesting_from="001-yolo26m")
+    client = device(session)
+
+    state = client.get("/api/state").json()
+    assert state["suggesting_from"] == "001-yolo26m"
+    assert state["boxes"] == [{"label": "cat", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2, "suggested": True}]
+    state = post(client, "/api/save", {"position": 1, "boxes": state["boxes"]}).json()
+
+    assert (state["summary"]["suggested"], state["summary"]["kept"]) == (1, 1)
+    assert Pool.open(tmp_path).annotation("a.jpg") == [suggestion]
+
+
 def test_skip_discard_and_previous_do_what_the_window_does(tmp_path):
     client = device(a_session(tmp_path))
 

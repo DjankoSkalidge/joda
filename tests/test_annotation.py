@@ -449,3 +449,85 @@ def test_path_at_names_the_images_of_the_queue(tmp_path):
     assert session.path_at(2) == tmp_path / "b.jpg"
     assert session.path_at(0) is None
     assert session.path_at(3) is None
+
+
+# --- Suggestions (ADR 0045) -----------------------------------------------------------------------
+
+CAT = Box("cat", 0.3, 0.3, 0.2, 0.2)
+DOG = Box("dog", 0.7, 0.7, 0.2, 0.2)
+
+
+def suggesting(tmp_path, names=("a.jpg", "b.jpg"), suggestions=(CAT, DOG), only=None, redo=None):
+    for name in names:
+        if not (tmp_path / name).exists():
+            make_image(tmp_path, name)
+    pool = Pool.open(tmp_path, labels=["cat", "dog"])
+    return AnnotationSession(pool, pool.queue(redo=redo, only=only), only=only,
+                             suggest=lambda image: list(suggestions), suggesting_from="001-yolo26m")
+
+
+def test_an_image_starts_with_its_suggestions_and_save_next_keeps_them(tmp_path):
+    session = suggesting(tmp_path)
+
+    assert session.boxes == [CAT, DOG]
+    assert session.is_suggestion(CAT) and session.has_unsaved_changes
+    session.save_next()
+
+    assert Pool.open(tmp_path).annotation("a.jpg") == [CAT, DOG]
+    assert (session.summary.annotated, session.summary.suggested, session.summary.kept) == (1, 2, 2)
+
+
+def test_a_deleted_suggestion_is_not_saved_and_a_drawn_box_is_no_suggestion(tmp_path):
+    session = suggesting(tmp_path)
+
+    assert session.delete_at(0.7, 0.7)
+    session.add_box(0.0, 0.0, 0.1, 0.1)
+    assert not session.is_suggestion(session.boxes[-1])
+    session.save_next()
+
+    assert Pool.open(tmp_path).annotation("a.jpg") == [CAT, Box("cat", 0.05, 0.05, 0.1, 0.1)]
+    assert (session.summary.suggested, session.summary.kept) == (2, 1)
+
+
+def test_going_back_brings_no_deleted_suggestion_back(tmp_path):
+    session = suggesting(tmp_path)
+    session.delete_at(0.7, 0.7)
+    session.save_next()
+
+    session.previous()
+
+    assert session.boxes == [CAT] and session.suggestions == []  # a.jpg is checked for every Label now
+
+
+def test_an_incomplete_image_is_suggested_only_the_labels_it_still_needs(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    Pool.open(tmp_path, labels=["cat"]).save_annotation("a.jpg", [])
+
+    session = suggesting(tmp_path, names=["a.jpg"])
+
+    assert session.image_name == "a.jpg" and session.suggestions == [DOG]
+
+
+def test_a_session_for_some_labels_is_suggested_only_those(tmp_path):
+    session = suggesting(tmp_path, only=["dog"])
+
+    assert session.boxes == [DOG] and session.locked == []
+
+
+def test_a_suggestion_over_a_box_already_there_is_left_out(tmp_path):
+    make_image(tmp_path, "a.jpg")
+    pool = Pool.open(tmp_path, labels=["cat"])
+    pool.save_annotation("a.jpg", [Box("cat", 0.31, 0.3, 0.2, 0.2)])  # not yet checked for dog
+    near_dog = Box("dog", 0.31, 0.3, 0.2, 0.2)  # another Label over it is another object
+
+    session = suggesting(tmp_path, names=["a.jpg"], suggestions=(CAT, near_dog))
+
+    assert session.suggestions == [near_dog]
+
+
+def test_an_unreadable_image_gets_no_suggestions(tmp_path):
+    (tmp_path / "a.jpg").write_bytes(b"not an image")
+
+    session = suggesting(tmp_path, names=["a.jpg"])
+
+    assert session.error and session.boxes == []

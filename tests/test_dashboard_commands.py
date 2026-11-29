@@ -370,6 +370,26 @@ def test_annotate_can_check_some_labels_only(project, commands):
     assert args_of(detail) == ["annotate", "--only-labels=dog", "--", str(project / "pool")]
 
 
+def test_annotate_can_suggest_boxes_with_a_runs_model(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"suggest_from": run.name}))
+
+    assert args_of(detail) == ["annotate", f"--suggest-from={run / 'weights' / 'best.onnx'}", "--",
+                               str(project / "pool")]
+
+
+def test_annotate_refuses_to_suggest_with_a_run_without_an_onnx_model(project, commands):
+    (project / "runs" / "001-yolo26m").mkdir(parents=True)
+    (project / "runs" / "001-yolo26m" / "jdas_train.json").write_text("{}")
+
+    response = post(client(project, commands), "/api/commands/annotate", {"suggest_from": "001-yolo26m"})
+
+    assert response.status_code == 409 and "no ONNX model to suggest Boxes with" in response.json()["detail"]
+    assert commands.list() == []
+
+
 @pytest.mark.parametrize("body", [
     {"add_labels": ["dog"]}, {"add_labels": ["a,b"]}, {"add_labels": [""]}, {"add_labels": ["fox", "fox"]},
     {"redo": ["--labels=x"]}, {"only_labels": ["fox"]},

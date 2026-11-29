@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +15,12 @@ from jdas.pool import Pool
 # Normalised coordinates are stored with this many decimals (sub-pixel for any
 # realistic image size, and keeps the Metadata file readable).
 PRECISION = 6
+
+# A Suggestion that overlaps a saved Box of its Label this much (IoU) is that Box already.
+SAME_OBJECT_IOU = 0.5
+
+# What gives an upright image's Suggestions (ADR 0045): Boxes over their Labels' thresholds.
+Suggest = Callable[[Image.Image], list[Box]]
 
 
 def box_from_corners(label: str, x0: float, y0: float, x1: float, y1: float) -> Box:
@@ -36,6 +43,8 @@ class Summary:
     background: int = 0  # saved with no Boxes
     skipped: int = 0
     discarded: int = 0
+    suggested: int = 0  # Suggestions on the images saved (ADR 0045)
+    kept: int = 0  # of those, saved as they were suggested
 
 
 class AnnotationSession:
@@ -48,9 +57,16 @@ class AnnotationSession:
     image: Image.Image | None
     error: str | None
 
-    def __init__(self, pool: Pool, queue: list[str], only: list[str] | None = None):
-        """`only`: check the images for these Labels only, leaving the others' Boxes locked (ADR 0034)."""
+    def __init__(self, pool: Pool, queue: list[str], only: list[str] | None = None,
+                 suggest: Suggest | None = None, suggesting_from: str | None = None):
+        """`only`: check the images for these Labels only, leaving the others' Boxes locked (ADR 0034).
+
+        `suggest`: start each image with Suggestions, Boxes drawn by a model, which Save & Next keeps
+        as they are unless deleted (ADR 0045); `suggesting_from` names where they come from.
+        """
         self.pool = pool
+        self._suggest = suggest
+        self.suggesting_from = suggesting_from
         if only is not None and (unknown := [label for label in only if label not in pool.labels]):
             raise ValueError(f"not in the Label set: {', '.join(unknown)}")
         # The Labels this session checks, in Label set order; every Label without `only`.
@@ -103,6 +119,10 @@ class AnnotationSession:
         """Keyboard shortcut: 1 selects the Label set's first Label. Out of range, or not being checked, is ignored."""
         if 1 <= number <= len(self.pool.labels) and self.pool.labels[number - 1] in self.checking:
             self.label = self.pool.labels[number - 1]
+
+    def is_suggestion(self, box: Box) -> bool:
+        """Whether `box` is one of the current image's Suggestions, as the model drew it."""
+        return box in self.suggestions
 
     @property
     def has_unsaved_changes(self) -> bool:
@@ -161,6 +181,8 @@ class AnnotationSession:
         normalize_orientation(self.pool.folder / name)
         self.pool.save_annotation(name, [*self.locked, *self.boxes],
                                   checked=self.checking if self.only else None)
+        self.summary.suggested += len(self.suggestions)
+        self.summary.kept += sum(1 for box in self.suggestions if box in self.boxes)
         if self.boxes:
             self.summary.annotated += 1
         else:
@@ -209,8 +231,37 @@ class AnnotationSession:
         self.locked: list[Box] = [box for box in existing if box.label not in self.checking]
         self._saved_boxes: list[Box] = [box for box in existing if box.label in self.checking]
         self.boxes = list(self._saved_boxes)
+        self.suggestions: list[Box] = self._suggestions()
+        self.boxes += self.suggestions
         if to_check := [label for label in self.still_to_check if label in self.checking]:
             self.label = to_check[0]
+
+
+    def _suggestions(self) -> list[Box]:
+        """The model's Boxes for the Labels this image is still to be checked for, but for ones already there.
+
+        An image already checked for a Label keeps that check as it is: going back, or --redo, suggests
+        nothing for it, so a Suggestion deleted before is not brought back.
+        """
+        if self._suggest is None or self.image is None:
+            return []
+        checked = self.pool.checked_labels(self._current()) or []
+        wanted = [label for label in self.checking if label not in checked]
+        return [
+            box for box in self._suggest(self.image)
+            if box.label in wanted
+            and not any(iou(box, saved) >= SAME_OBJECT_IOU for saved in self._saved_boxes if saved.label == box.label)
+        ]
+
+
+def iou(a: Box, b: Box) -> float:
+    """Intersection over union of two Boxes."""
+    width = min(a.cx + a.w / 2, b.cx + b.w / 2) - max(a.cx - a.w / 2, b.cx - b.w / 2)
+    height = min(a.cy + a.h / 2, b.cy + b.h / 2) - max(a.cy - a.h / 2, b.cy - b.h / 2)
+    if width <= 0 or height <= 0:
+        return 0.0
+    overlap = width * height
+    return overlap / (a.w * a.h + b.w * b.h - overlap)
 
 
 def read_upright(path: Path) -> tuple[Image.Image | None, str | None]:

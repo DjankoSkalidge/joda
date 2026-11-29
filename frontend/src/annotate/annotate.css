@@ -103,6 +103,8 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 .box rect.tag { stroke: none; }
 .box text { font: 600 12px ui-sans-serif, system-ui, sans-serif; }
 .box.is-locked rect { stroke-dasharray: 7 5; stroke-width: 2; }
+.box.is-suggested rect:first-child { stroke-dasharray: 2 4; stroke-linecap: round; }
+.box.is-suggested rect.tag { opacity: 0.75; }
 .box.is-selected rect:first-child { stroke-width: 4; fill: rgba(255, 255, 255, 0.08); }
 .handle { fill: #fff; stroke-width: 3; }
 .band { fill: rgba(255, 255, 255, 0.06); stroke-width: 2; stroke-dasharray: 6 3; }

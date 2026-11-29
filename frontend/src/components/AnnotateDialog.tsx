@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, started } from "../api/client";
+import { api, started, type RunSummary } from "../api/client";
 import { Modal } from "./Modal";
 
 /** Where annotate opens: a window on this computer, or a page on a phone, tablet or other computer (ADR 0036). */
@@ -30,13 +30,15 @@ export function onlyLabels(labels: string[], off: ReadonlySet<string>): string[]
 }
 
 /**
- * The annotate config popup (ADR 0044): whether to annotate on a phone or tablet, and with more than one
- * Label, the Labels to check the images for. It stays mounted, so the choice lasts until the page is
- * loaded again; where to annotate is kept in this browser.
+ * The annotate config popup (ADR 0044): whether to annotate on a phone or tablet, with more than one
+ * Label, the Labels to check the images for, and a run to suggest Boxes from (ADR 0045). It stays
+ * mounted, so the choices last until the page is loaded again; where to annotate is kept in this browser.
  */
 export function AnnotateDialog(props: {
   open: boolean;
   labels: string[];
+  /** The Training runs; those with an ONNX model can suggest Boxes. */
+  runs: RunSummary[];
   /** Why no window can open on this computer (no display), so only a device can be chosen. */
   hereReason: string | null;
   onClose: () => void;
@@ -45,8 +47,12 @@ export function AnnotateDialog(props: {
   const [chosenOn, setChosenOn] = useState<AnnotateOn>(loadAnnotateOn);
   // The unticked Labels, so a Label added later starts ticked.
   const [off, setOff] = useState<Set<string>>(new Set());
+  const [suggestFrom, setSuggestFrom] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const models = props.runs.filter((run) => run.onnx).reverse(); // newest first
+  // A run deleted since it was chosen: no Suggestions.
+  const suggesting = models.some((run) => run.name === suggestFrom) ? suggestFrom : "";
   const remote = chosenOn === "device" || props.hereReason !== null;
   const { labels } = props;
   const only = onlyLabels(labels, off);
@@ -69,7 +75,9 @@ export function AnnotateDialog(props: {
     setProblem(null);
     setSending(true);
     const result = await started(
-      api.POST("/api/commands/annotate", { body: { add_labels: [], redo: [], only_labels: only, remote } }),
+      api.POST("/api/commands/annotate", {
+        body: { add_labels: [], redo: [], only_labels: only, remote, suggest_from: suggesting || null },
+      }),
     );
     setSending(false);
     if (!result.ok) return setProblem(result.detail);
@@ -123,6 +131,25 @@ export function AnnotateDialog(props: {
                 : "Shows the images not yet checked for the ticked Labels. Boxes of the others are locked."}
             </p>
           </fieldset>
+        )}
+        {models.length > 0 && (
+          <div className="field">
+            <label htmlFor="annotate-suggest">Suggest Boxes from</label>
+            <select id="annotate-suggest" value={suggesting} onChange={(e) => setSuggestFrom(e.target.value)}>
+              <option value="">No Suggestions</option>
+              {models.map((model) => (
+                <option key={model.name} value={model.name}>
+                  {model.name}
+                  {model.note ? ` — ${model.note}` : ""}
+                </option>
+              ))}
+            </select>
+            <p className="hint">
+              {suggesting
+                ? "Each image starts with this run's Boxes, each Label at its own Confidence threshold. Delete the wrong ones: Save & Next keeps the rest."
+                : "Draw every Box by hand. Or choose a run, and each image starts with the Boxes its model draws."}
+            </p>
+          </div>
         )}
         {problem && <p className="hint is-problem" role="alert">{problem}</p>}
         <div className="button-row end">

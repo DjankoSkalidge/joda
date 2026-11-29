@@ -135,6 +135,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "(default: every Label)",
     )
     annotate.add_argument(
+        "--suggest-from", type=Path, metavar="MODEL",
+        help="start each image with Suggestions: the Boxes this Training run's ONNX model (weights/best.onnx) "
+        "draws, each Label at its own Confidence threshold from the run's tests; Save & Next keeps the ones "
+        "not deleted, and an image already checked for a Label gets none for it (ADR 0045)",
+    )
+    annotate.add_argument(
         "--remote", action="store_true",
         help="annotate on a phone, tablet or another computer on this network instead of in a window: "
         "prints a link and a QR code to open there (ADR 0036)",
@@ -528,7 +534,7 @@ def main(
             ui = _remote(args, remote_ui)
         elif args.host is not None or args.port is not None:
             raise JdasError("--host and --port are for annotate --remote")
-        return _annotate(args, ui, command_line)
+        return _annotate(args, ui, load_model, command_line)
     except JdasError as e:
         print(f"jdas: error: {e}", file=sys.stderr)
         return 1
@@ -604,7 +610,8 @@ def _remote(args: argparse.Namespace, remote_ui) -> Callable[[AnnotationSession]
     return lambda session: remote_ui(session, host, args.port, name)
 
 
-def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None], command_line: str) -> int:
+def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
+              load_model: Callable[[Path, float], Detector], command_line: str) -> int:
     from jdas.lock import hold_pool
     from jdas.project import resolve_pool
 
@@ -620,6 +627,13 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
         if args.only_labels and (unknown := [label for label in args.only_labels if label not in label_set]):
             raise JdasError(f"--only-labels names {', '.join(unknown)}, which the Label set "
                             f"({', '.join(label_set)}) does not have")
+        suggester = None
+        if args.suggest_from is not None:  # a model that cannot suggest is refused before the Pool changes
+            from jdas.suggestions import open_suggester
+
+            checking = [label for label in label_set if args.only_labels is None or label in args.only_labels]
+            suggester = open_suggester(args.suggest_from, checking, load_model,
+                                       lambda message: print(message, file=sys.stderr))
         pool = Pool.open(folder, labels=args.labels)
         added = [label for label in pool.labels if labels_before is not None and label not in labels_before]
 
@@ -642,19 +656,20 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
         if not queue:
             what = "annotated for every Label" if only is None else f"checked for {', '.join(only)}"
             print(f"Nothing to annotate: every image is {what}, or Discarded.")
-            _log_annotate(folder, started, command_line, Summary(), added, only)
+            _log_annotate(folder, started, command_line, Summary(), added, only, None)
             return 0
 
-        session = AnnotationSession(pool, queue, only=only)
+        session = AnnotationSession(pool, queue, only=only, suggest=suggester,
+                                    suggesting_from=suggester.run if suggester else None)
         try:
             ui(session)
         finally:
-            _log_annotate(folder, started, command_line, session.summary, added, only)
+            _log_annotate(folder, started, command_line, session.summary, added, only, session.suggesting_from)
         return 0
 
 
 def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str],
-                  only: list[str] | None) -> None:
+                  only: list[str] | None, suggesting_from: str | None) -> None:
     """One line in the Project log, unless the session changed nothing (ADR 0016)."""
     if not (summary.annotated or summary.background or summary.discarded or added):
         return
@@ -663,6 +678,8 @@ def _log_annotate(folder: Path, started: str, command_line: str, summary: Summar
         "annotated": summary.annotated, "background": summary.background, "discarded": summary.discarded,
         "skipped": summary.skipped, "added_labels": added,
         "checked_labels": only,  # null: every Label (ADR 0034)
+        **({"run": suggesting_from, "suggested": summary.suggested, "kept": summary.kept}
+           if suggesting_from is not None else {}),  # ADR 0045
     })
 
 

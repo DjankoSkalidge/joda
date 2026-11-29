@@ -1,19 +1,27 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { RunSummary } from "../api/client";
 import { answer, bodyOf } from "../test/fakeApi";
 import { AnnotateDialog, onlyLabels } from "./AnnotateDialog";
 
 const ANNOTATE = "/api/commands/annotate";
 const LABELS = ["cat", "dog", "bird"];
 
-function dialog(props: { labels?: string[]; hereReason?: string | null } = {}) {
+const RUNS = [
+  { name: "001-yolo26m", onnx: true, note: null },
+  { name: "002-yolo26m", onnx: false, note: null },
+  { name: "003-rf-detr-medium", onnx: true, note: "more epochs" },
+] as RunSummary[];
+
+function dialog(props: { labels?: string[]; hereReason?: string | null; runs?: RunSummary[] } = {}) {
   answer((r) => (r.method === "POST" && r.path === ANNOTATE ? { status: 202, body: { id: "c1" } } : undefined));
   const onStarted = vi.fn();
   render(
     <AnnotateDialog
       open
       labels={props.labels ?? LABELS}
+      runs={props.runs ?? RUNS}
       hereReason={props.hereReason ?? null}
       onClose={vi.fn()}
       onStarted={onStarted}
@@ -42,7 +50,7 @@ describe("the Annotate dialog (ADR 0044)", () => {
     const { user, onStarted } = dialog();
     await start(user);
 
-    expect(bodyOf("POST", ANNOTATE)).toEqual({ add_labels: [], redo: [], only_labels: [], remote: false });
+    expect(bodyOf("POST", ANNOTATE)).toEqual({ add_labels: [], redo: [], only_labels: [], remote: false, suggest_from: null });
     expect(onStarted).toHaveBeenCalledWith("c1", false);
   });
 
@@ -70,6 +78,23 @@ describe("the Annotate dialog (ADR 0044)", () => {
     expect(bodyOf("POST", ANNOTATE)).toMatchObject({ remote: true });
     expect(onStarted).toHaveBeenCalledWith("c1", true);
     expect(window.localStorage.getItem("jdas-annotate-on")).toBe("device");
+  });
+
+  test("a run with an ONNX model can suggest Boxes, newest first (ADR 0045)", async () => {
+    const { user } = dialog();
+    const suggest = screen.getByRole("combobox", { name: "Suggest Boxes from" });
+    expect([...suggest.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
+      "No Suggestions", "003-rf-detr-medium — more epochs", "001-yolo26m",
+    ]);
+
+    await user.selectOptions(suggest, "001-yolo26m");
+    await start(user);
+    expect(bodyOf("POST", ANNOTATE)).toMatchObject({ suggest_from: "001-yolo26m" });
+  });
+
+  test("without a run to suggest from, there is nothing to choose", () => {
+    dialog({ runs: [] });
+    expect(screen.queryByRole("combobox", { name: "Suggest Boxes from" })).not.toBeInTheDocument();
   });
 
   test("without a display here, only a device can be chosen", async () => {

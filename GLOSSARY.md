@@ -133,8 +133,12 @@ _Avoid_: Negative ratio, background percentage
 ### Inspecting
 
 **Prediction**:
-A rectangle a trained model proposes on an image, with a Label and a confidence from 0 to 1. Always made by a model; a Box is always drawn by a person.
+A rectangle a trained model proposes on an image, with a Label and a confidence from 0 to 1. Always made by a model; a Box is always drawn, or kept as a Suggestion, by a person.
 _Avoid_: Detection, Box (for model output), result
+
+**Suggestion**:
+A Prediction annotate starts an image with, drawn as a Box to keep or delete (`--suggest-from`). Save & Next saves the ones not deleted as Boxes, which are then Ground Truth like any other. Each Label is suggested at its own Confidence threshold, and only for Labels the image has not been checked for yet.
+_Avoid_: Pre-annotation, auto-label, proposal
 
 **Inspection**:
 Going through a folder of images with a model's Predictions drawn on them, to judge the model by eye. Read-only: nothing in the folder is changed.

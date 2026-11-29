@@ -389,7 +389,9 @@ def create_app(
             raise Refused(f"{commands.windows_reason}; or annotate on another device")
         check_pool_free(project)
         labels = Pool.open(project / POOL_DIR).labels if request.add_labels or request.only_labels else []
-        return commands.start("annotate", annotate_args(project, labels, request), window=not request.remote)
+        suggest_from = find_run(request.suggest_from) if request.suggest_from else None
+        return commands.start("annotate", annotate_args(project, labels, request, suggest_from),
+                              window=not request.remote)
 
     @app.post("/api/commands/{id}/stop", name="stopCommand", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

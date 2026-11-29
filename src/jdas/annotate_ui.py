@@ -66,7 +66,10 @@ class AnnotationWindow:
         self.previous_button = tk.Button(actions, text="Previous (←)", command=self.previous)
         self.previous_button.pack(side="left", padx=(0, 4))
         tk.Button(actions, text="Undo (Ctrl+Z)", command=self.undo).pack(side="left")
-        tk.Label(actions, text="Right-click a box to delete it", fg="gray").pack(side="left", padx=12)
+        hint = "Right-click a box to delete it"
+        if session.suggesting_from:
+            hint += "; Suggestions (?) are saved unless deleted"
+        tk.Label(actions, text=hint, fg="gray").pack(side="left", padx=12)
         self.save_button = tk.Button(actions, text="Save & Next (Enter / Space)", command=self.save_next)
         self.save_button.pack(side="right")
         tk.Button(actions, text="Skip (S)", command=self.skip).pack(side="right", padx=4)
@@ -109,6 +112,8 @@ class AnnotationWindow:
             status += f"    checking: {', '.join(self.session.checking)}"
         elif self.session.still_to_check:
             status += f"    check: {', '.join(self.session.still_to_check)}"
+        if self.session.suggesting_from:
+            status += f"    suggestions: {self.session.suggesting_from}"
         self.status.config(text=status)
         for label, button in self.label_buttons.items():
             selected = label == self.session.label
@@ -134,21 +139,25 @@ class AnnotationWindow:
         for box in self.session.locked:
             self.draw_box(box, top, locked=True)
         for box in self.session.boxes:
-            self.draw_box(box, top, locked=False)
+            self.draw_box(box, top, locked=False, suggested=self.session.is_suggestion(box))
 
     def _on_number(self, n: int, _event: tk.Event) -> None:
         self.select_label_number(n)
 
-    def draw_box(self, box, top: float, locked: bool) -> None:
-        """A Box with its Label above it; a locked one (a Label not being checked) dashed, its tag unfilled."""
+    def draw_box(self, box, top: float, locked: bool, suggested: bool = False) -> None:
+        """A Box with its Label above it; a locked one (a Label not being checked) dashed, its tag unfilled.
+
+        A Suggestion (ADR 0045) is dotted, its tag filled and marked with a ?: it is saved unless deleted.
+        """
         assert self.view is not None, "Boxes are drawn once an image is shown"
         color = self.colors.get(box.label, "white")
         x0, y0, x1, y1 = self.view.box_on_canvas(box)
-        self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=2, dash=(6, 4) if locked else ())
+        dash = (6, 4) if locked else (2, 3) if suggested else ()
+        self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=2, dash=dash)
         tag_y = y0 - 16 if y0 - 16 >= top else y0
         text = self.canvas.create_text(
-            x0 + 3, tag_y + 1, text=box.label, anchor="nw", fill=color if locked else "black",
-            font=("TkDefaultFont", 9, "bold"),
+            x0 + 3, tag_y + 1, text=f"{box.label} ?" if suggested else box.label, anchor="nw",
+            fill=color if locked else "black", font=("TkDefaultFont", 9, "bold"),
         )
         if not locked:
             self.canvas.create_rectangle(self.canvas.bbox(text), fill=color, outline=color)
@@ -167,6 +176,9 @@ class AnnotationWindow:
             ("Skipped", s.skipped),
         ]:
             tk.Label(frame, text=f"{name}: {count}", font=("TkDefaultFont", 12)).pack(anchor="center")
+        if self.session.suggesting_from:
+            tk.Label(frame, text=f"Suggestions kept: {s.kept} of {s.suggested}",
+                     font=("TkDefaultFont", 12)).pack(anchor="center")
         tk.Button(frame, text="Close", command=self.root.destroy, width=12).pack(pady=(20, 0))
         keys = ["<Return>", "<KeyPress-space>", "<KeyPress-s>", "<KeyPress-d>", "<Control-z>", "<Left>"]
         for key in keys + [f"<KeyPress-{n}>" for n in range(1, 10)]:

@@ -345,6 +345,7 @@ export function App() {
       <AnnotateDialog
         open={annotatingDialog}
         labels={pool?.labels ?? []}
+        runs={runs.data ?? []}
         hereReason={windowsReason}
         onClose={() => setAnnotatingDialog(false)}
         onStarted={annotateStarted}

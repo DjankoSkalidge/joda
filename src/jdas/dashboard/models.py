@@ -311,7 +311,10 @@ class LogEvent(BaseModel):
     draw: int | None = Field(None, description="reshuffle: the new Reserve draw")
     into: int | None = Field(None, description="reshuffle: images moved into the Test reserve")
     out_of: int | None = Field(None, description="reshuffle: images moved out of it")
-    run: str | None = Field(None, description="train, delete-run: the Training run's name")
+    run: str | None = Field(None, description="train, delete-run: the Training run's name; annotate: the run "
+                            "whose model suggested Boxes (ADR 0045)")
+    suggested: int | None = Field(None, description="annotate: Suggestions on the images saved (ADR 0045)")
+    kept: int | None = Field(None, description="annotate: of those, saved as they were suggested")
     family: str | None = Field(None, description="train, delete-run")
     model: str | None = Field(None, description="train, delete-run: the model it started from, as asked for")
     note: str | None = Field(None, description="train, delete-run: why the run was made (train --note)")
@@ -375,6 +378,8 @@ class AnnotateRequest(BaseModel):
                                    "(annotate --only-labels, ADR 0034); empty: every Label")
     remote: bool = Field(default=False, description="on a phone, tablet or another computer on this network, "
                          "instead of in a window here (annotate --remote, ADR 0036)")
+    suggest_from: str | None = Field(default=None, description="the Training run whose ONNX model suggests Boxes "
+                                     "(annotate --suggest-from, ADR 0045); null: no Suggestions")
 
 
 class TrainRequest(BaseModel):

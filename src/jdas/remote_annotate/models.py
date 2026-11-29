@@ -18,6 +18,13 @@ class BoxModel(BaseModel):
     h: float
 
 
+class EditableBox(BoxModel):
+    """A Box the page edits, as the server has it now."""
+
+    suggested: bool = Field(description="a Suggestion, as the model drew it: saved unless deleted (ADR 0045); "
+                            "the page sends it back as a plain Box")
+
+
 class LabelInfo(BaseModel):
     name: str
     number: int = Field(description="its place in the Label set, from 1; the keyboard shortcut for 1-9")
@@ -37,6 +44,8 @@ class SummaryModel(BaseModel):
     background: int
     skipped: int
     discarded: int
+    suggested: int = Field(description="Suggestions on the images saved (ADR 0045)")
+    kept: int = Field(description="of those, saved as they were suggested")
 
 
 class State(BaseModel):
@@ -45,6 +54,8 @@ class State(BaseModel):
     project: str = Field(description="the Project's folder name")
     labels: list[LabelInfo] = Field(description="the whole Label set, in order")
     only: bool = Field(description="a session for some Labels only (annotate --only-labels, ADR 0034)")
+    suggesting_from: str | None = Field(description="the Training run whose model suggests Boxes "
+                                        "(annotate --suggest-from, ADR 0045); null: none")
     position: int = Field(description="the current image's place in the queue, from 1; total + 1 once done")
     total: int
     done: bool = Field(description="every image of the queue has been dealt with")
@@ -52,7 +63,8 @@ class State(BaseModel):
     label: str = Field(description="the Label to draw with first: the first one this image still has to be checked for")
     still_to_check: list[str] = Field(description="Labels an Incomplete image has not been checked for yet")
     locked: list[BoxModel] = Field(description="Boxes of Labels this session does not check: shown, never edited")
-    boxes: list[BoxModel] = Field(description="the current image's Boxes as saved, which the page edits")
+    boxes: list[EditableBox] = Field(description="the current image's Boxes as saved, and its Suggestions, "
+                                  "which the page edits")
     can_go_back: bool
     summary: SummaryModel
 

@@ -3,7 +3,7 @@ import { api, call, type Failure, type State } from "./client";
 import { SWIPES, type Swipe } from "./gestures";
 import { ImageStage } from "./ImageStage";
 import { labelFor } from "./labels";
-import type { Box } from "./view";
+import { plainBox, sameBox, type Box } from "./view";
 
 type Screen = "loading" | "ready" | "signed-out" | "moved" | "finished";
 type Toast = { text: string; action?: { name: string; run: () => void } };
@@ -34,7 +34,7 @@ export function AnnotatePage() {
     if (shown.current !== key) {
       // Another image: its Boxes as saved, and the Label it is due for.
       shown.current = key;
-      setBoxes(next.boxes);
+      setBoxes(next.boxes.map(plainBox));
       setHistory([]);
       setSelected(null);
       const checking = next.labels.filter((l) => l.checking).map((l) => l.name);
@@ -70,7 +70,11 @@ export function AnnotatePage() {
   useEffect(() => void load(), [load]);
   useWakeLock(screen === "ready");
 
-  const dirty = state !== null && JSON.stringify(boxes) !== JSON.stringify(state.boxes);
+  const dirty = state !== null && JSON.stringify(boxes) !== JSON.stringify(state.boxes.map(plainBox));
+  // The image's Suggestions as the model drew them (ADR 0045): saved with the other Boxes unless deleted.
+  const suggestions = (state?.boxes ?? []).filter((b) => b.suggested).map(plainBox);
+  const suggested = boxes.map((box) => suggestions.some((s) => sameBox(s, box)));
+  const stillSuggested = suggested.filter(Boolean).length;
   const edit = (next: Box[]) => {
     setHistory((h) => [...h, boxes]);
     setBoxes(next);
@@ -202,6 +206,7 @@ export function AnnotatePage() {
           <dt>Background images</dt><dd>{s.background}</dd>
           <dt>Discarded</dt><dd>{s.discarded}</dd>
           <dt>Skipped</dt><dd>{s.skipped}</dd>
+          {state.suggesting_from && <><dt>Suggestions kept</dt><dd>{s.kept} of {s.suggested}</dd></>}
         </dl>
         <div className="message-actions">
           <button type="button" onClick={() => void act("previous")} disabled={busy || !state.can_go_back}>Back</button>
@@ -222,6 +227,11 @@ export function AnnotatePage() {
           <span className="name" title={state.image?.name}>{state.image?.name}</span>
           {state.only && <span className="checking">checking {checking.map((l) => l.name).join(", ")}</span>}
           {!state.only && due.length > 0 && <span className="checking">check {due.join(", ")}</span>}
+          {state.suggesting_from && (
+            <span className="checking" title="Boxes marked ? are the model's: Save & Next keeps them unless deleted">
+              suggestions: {state.suggesting_from}
+            </span>
+          )}
         </span>
         <span className="top-actions">
           <button type="button" className="ghost" onClick={() => setHelp(true)} aria-label="How it works">?</button>
@@ -258,6 +268,7 @@ export function AnnotatePage() {
         src={image.src}
         message={state.image?.error ? `${state.image.error}\n\nSkip it to leave it for later, or Discard it to never use it.` : image.src ? null : "Loading…"}
         boxes={boxes}
+        suggested={suggested}
         locked={state.locked}
         colors={colors}
         label={current}
@@ -276,12 +287,15 @@ export function AnnotatePage() {
         <ActionButton swipe="skip" onClick={() => void act("skip")} disabled={busy} />
         <ActionButton swipe="discard" onClick={() => void act("discard")} disabled={busy} className="danger" />
         <span className="spacer" />
-        <span className="box-count">{boxes.length === 0 ? "no Boxes: a Background image" : `${boxes.length} ${boxes.length === 1 ? "Box" : "Boxes"}`}</span>
+        <span className="box-count">
+          {boxes.length === 0 ? "no Boxes: a Background image" : `${boxes.length} ${boxes.length === 1 ? "Box" : "Boxes"}`}
+          {stillSuggested > 0 && `, ${stillSuggested} suggested`}
+        </span>
         <ActionButton swipe="save" onClick={() => void act("save")} disabled={busy || Boolean(state.image?.error)} className="primary" />
       </footer>
 
       {toast && <ToastBar toast={toast} onClose={() => setToast(null)} />}
-      {help && <Help onClose={() => { remember(HELP_SEEN); setHelp(false); }} />}
+      {help && <Help suggesting={Boolean(state.suggesting_from)} onClose={() => { remember(HELP_SEEN); setHelp(false); }} />}
     </div>
   );
 }
@@ -323,7 +337,7 @@ function Message(props: { title: string; text?: string; children?: React.ReactNo
   );
 }
 
-function Help(props: { onClose: () => void }) {
+function Help(props: { suggesting: boolean; onClose: () => void }) {
   return (
     <div className="help" role="dialog" aria-label="How it works" onClick={props.onClose}>
       <div className="help-card" onClick={(e) => e.stopPropagation()}>
@@ -349,6 +363,12 @@ function Help(props: { onClose: () => void }) {
           </section>
         </div>
         <p className="muted">Nothing is saved until Save &amp; Next. An image saved without Boxes is a Background image.</p>
+        {props.suggesting && (
+          <p className="muted">
+            Boxes marked <b>?</b> are Suggestions, drawn by a model: delete the wrong ones, fix or draw the rest.
+            Save &amp; Next keeps every one not deleted.
+          </p>
+        )}
         <button type="button" className="primary" onClick={props.onClose}>Start</button>
       </div>
     </div>

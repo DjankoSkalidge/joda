@@ -18,6 +18,8 @@ export function ImageStage(props: {
   /** Shown instead of the image: why it cannot be read, or that it is loading. */
   message: string | null;
   boxes: Box[];
+  /** Which of `boxes` are Suggestions, as the model drew them (ADR 0045). */
+  suggested: boolean[];
   locked: Box[];
   colors: Record<string, string>;
   label: string;
@@ -336,7 +338,8 @@ export function ImageStage(props: {
               <BoxShape key={`locked-${i}`} box={box} view={view} image={natural} color={props.colors[box.label] ?? "#fff"} locked />
             ))}
             {boxes.map((box, i) => (
-              <BoxShape key={i} box={box} view={view} image={natural} color={props.colors[box.label] ?? "#fff"} selected={props.selected === i} />
+              <BoxShape key={i} box={box} view={view} image={natural} color={props.colors[box.label] ?? "#fff"} selected={props.selected === i}
+                suggested={props.suggested[i] && !(draft && draft.index === i)} />
             ))}
             {band && (
               <rect
@@ -380,15 +383,18 @@ type Gesture =
   | { mode: "move"; index: number; start: Point; box: Box; moved: boolean }
   | { mode: "resize"; index: number; corner: Corner; box: Box };
 
-function BoxShape(props: { box: Box; view: View; image: Size; color: string; locked?: boolean; selected?: boolean }) {
+function BoxShape(props: {
+  box: Box; view: View; image: Size; color: string; locked?: boolean; selected?: boolean; suggested?: boolean;
+}) {
   const r = boxOnScreen(props.view, props.image, props.box);
-  const tagWidth = props.box.label.length * 7.5 + 10;
+  const text = props.suggested ? `${props.box.label} ?` : props.box.label;
+  const tagWidth = text.length * 7.5 + 10;
   const tagY = r.y0 - 18 >= props.view.y ? r.y0 - 18 : r.y0;
   return (
-    <g className={`box ${props.locked ? "is-locked" : ""} ${props.selected ? "is-selected" : ""}`}>
+    <g className={`box ${props.locked ? "is-locked" : ""} ${props.selected ? "is-selected" : ""} ${props.suggested ? "is-suggested" : ""}`}>
       <rect x={r.x0} y={r.y0} width={r.x1 - r.x0} height={r.y1 - r.y0} stroke={props.color} />
       {!props.locked && <rect className="tag" x={r.x0} y={tagY} width={tagWidth} height={18} style={{ fill: props.color }} />}
-      <text x={r.x0 + 5} y={tagY + 13} fill={props.locked ? props.color : "#000"}>{props.box.label}</text>
+      <text x={r.x0 + 5} y={tagY + 13} fill={props.locked ? props.color : "#000"}>{text}</text>
       {props.selected &&
         [[r.x0, r.y0], [r.x1, r.y0], [r.x0, r.y1], [r.x1, r.y1]].map(([x, y], i) => (
           <circle key={i} className="handle" cx={x} cy={y} r={8} stroke={props.color} />
