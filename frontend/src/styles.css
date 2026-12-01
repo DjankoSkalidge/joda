@@ -845,6 +845,11 @@ button.ghost:hover { color: var(--fg); }
 .panel-columns.is-drop-target { outline: 1.5px dashed var(--pool); outline-offset: 0.6rem; border-radius: var(--radius); }
 .run-tests { display: grid; gap: 0.6rem; margin-top: 0.4rem; }
 .test-again { display: grid; gap: 0.5rem; justify-items: start; }
+.run-quantized { display: grid; gap: 0.6rem; margin-top: 1rem; }
+.model-path { display: flex; align-items: center; gap: 0.5rem; }
+.model-path label { color: var(--muted); font-size: 0.85rem; min-width: 2.6rem; }
+.model-path input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.model-choice { color: var(--muted); font-size: 0.9rem; }
 
 /* Source folders in the Pool panel (ADR 0028) */
 .source-folders { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.3rem; }

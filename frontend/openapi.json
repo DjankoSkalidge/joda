@@ -691,6 +691,7 @@
               "train",
               "inspect",
               "test",
+              "quantize",
               "reshuffle",
               "split-label"
             ],
@@ -788,6 +789,7 @@
               "train",
               "inspect",
               "test",
+              "quantize",
               "reshuffle",
               "split-label"
             ],
@@ -1289,6 +1291,19 @@
             ],
             "title": "On",
             "type": "string"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "const": "fp16",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "inspect with the run's Quantized model of this precision instead of its export, at that model's own thresholds (ADR 0048)",
+            "title": "Precision"
           },
           "run": {
             "description": "the Training run whose model to inspect with; it must be exported to ONNX",
@@ -2051,7 +2066,7 @@
                 "type": "null"
               }
             ],
-            "description": "train, delete-run: the Training run's name; annotate: the run whose model suggested Boxes (ADR 0045)",
+            "description": "train, quantize, delete-run: the Training run's name; annotate: the run whose model suggested Boxes (ADR 0045)",
             "title": "Run"
           },
           "seed": {
@@ -2687,6 +2702,162 @@
         "title": "ProjectSummary",
         "type": "object"
       },
+      "QuantizeRequest": {
+        "description": "`jdas quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048).",
+        "properties": {
+          "precision": {
+            "const": "fp16",
+            "default": "fp16",
+            "title": "Precision",
+            "type": "string"
+          },
+          "run": {
+            "description": "the Training run; it must be exported to ONNX",
+            "title": "Run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "title": "QuantizeRequest",
+        "type": "object"
+      },
+      "QuantizedModel": {
+        "description": "A Quantized model of the run's ONNX export, scored once when it was made (ADR 0048).",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the export's overall scores, measured the same way, then"
+          },
+          "baseline_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Confidence"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its own Confidence threshold where F1 was best",
+            "title": "Confidence"
+          },
+          "export_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the ONNX export's size, as it is now; null when it is gone",
+            "title": "Export Size Bytes"
+          },
+          "made": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it was made (ISO 8601)",
+            "title": "Made"
+          },
+          "path": {
+            "description": "its model.onnx, to copy to where it runs",
+            "title": "Path",
+            "type": "string"
+          },
+          "precision": {
+            "description": "fp16; also the name of its folder in the run's models/",
+            "title": "Precision",
+            "type": "string"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its overall scores; null when its record has none"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its model.onnx's size",
+            "title": "Size Bytes"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Split it was scored on: test, or val for a run without one",
+            "title": "Split"
+          },
+          "test_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the test Split it was scored on (ADR 0008); when the run's newest test has another, the run's scores and these were measured on different images",
+            "title": "Test Fingerprint"
+          }
+        },
+        "required": [
+          "precision",
+          "path",
+          "made",
+          "size_bytes",
+          "export_size_bytes",
+          "split",
+          "test_fingerprint",
+          "scores",
+          "confidence",
+          "baseline",
+          "baseline_confidence"
+        ],
+        "title": "QuantizedModel",
+        "type": "object"
+      },
       "ReshufflePreview": {
         "description": "What a Reshuffle would do now (ADR 0035). The counts are fixed; which images are drawn is decided when\nit runs.",
         "properties": {
@@ -2970,6 +3141,30 @@
             "description": "the train process, while running",
             "title": "Pid"
           },
+          "quantized": {
+            "default": [],
+            "description": "the precisions it has a Quantized model of, such as fp16 (ADR 0048)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Quantized",
+            "type": "array"
+          },
+          "quantized_models": {
+            "default": [],
+            "description": "its Quantized models, by precision (ADR 0048)",
+            "items": {
+              "$ref": "#/components/schemas/QuantizedModel"
+            },
+            "title": "Quantized Models",
+            "type": "array"
+          },
+          "quantizing": {
+            "default": false,
+            "description": "of `testing`: it is jdas quantize (ADR 0048)",
+            "title": "Quantizing",
+            "type": "boolean"
+          },
           "reserve_draw": {
             "default": 1,
             "description": "the Reserve draw it trained under; 1 when its record does not say (ADR 0035)",
@@ -3086,7 +3281,7 @@
           },
           "testing": {
             "default": false,
-            "description": "jdas test is testing the run now (ADR 0023)",
+            "description": "jdas test is testing the run now (ADR 0023), or jdas quantize is quantizing it (ADR 0048): both hold its test lock and use the GPU",
             "title": "Testing",
             "type": "boolean"
           },
@@ -3309,6 +3504,21 @@
             "description": "the train process, while running",
             "title": "Pid"
           },
+          "quantized": {
+            "default": [],
+            "description": "the precisions it has a Quantized model of, such as fp16 (ADR 0048)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Quantized",
+            "type": "array"
+          },
+          "quantizing": {
+            "default": false,
+            "description": "of `testing`: it is jdas quantize (ADR 0048)",
+            "title": "Quantizing",
+            "type": "boolean"
+          },
           "reserve_draw": {
             "default": 1,
             "description": "the Reserve draw it trained under; 1 when its record does not say (ADR 0035)",
@@ -3379,7 +3589,7 @@
           },
           "testing": {
             "default": false,
-            "description": "jdas test is testing the run now (ADR 0023)",
+            "description": "jdas test is testing the run now (ADR 0023), or jdas quantize is quantizing it (ADR 0048): both hold its test lock and use the GPU",
             "title": "Testing",
             "type": "boolean"
           },
@@ -5566,6 +5776,105 @@
           }
         },
         "summary": "Startinspect"
+      }
+    },
+    "/api/commands/quantize": {
+      "post": {
+        "description": "Make a Quantized model of a Training run's ONNX export, and score it (ADR 0048).",
+        "operationId": "startQuantize",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Startquantize"
       }
     },
     "/api/commands/reshuffle": {

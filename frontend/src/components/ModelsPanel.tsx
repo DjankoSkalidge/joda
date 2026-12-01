@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { api, problemOf, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores } from "../api/client";
+import { api, problemOf, started, type Config, type InspectionState, type Precision, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
 import { openHere, useWindows } from "../windows";
@@ -7,6 +7,7 @@ import { MistakesCheck } from "./AnnotationsPanel";
 import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
 import { FolderField } from "./FolderField";
+import { QuantizedModels } from "./QuantizedModels";
 import { gpuBusy, onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
 
 const STATE_WORDS: Record<RunSummary["state"], string> = {
@@ -56,7 +57,7 @@ export function ModelsPanel(props: {
                 <span className="run-name">{run.name}</span>
                 <span className={`state-tag state-${run.testing ? "running" : run.state}`}>
                   {(run.state === "running" || run.testing) && <span className="pulse" aria-hidden="true" />}
-                  {run.testing ? "testing" : STATE_WORDS[run.state]}
+                  {run.quantizing ? "quantizing" : run.testing ? "testing" : STATE_WORDS[run.state]}
                 </span>
                 <span className="run-note muted">
                   {props.poolLabels && run.labels && run.labels.length < props.poolLabels.length && (
@@ -67,6 +68,11 @@ export function ModelsPanel(props: {
                       without {run.without_folders.length} {run.without_folders.length === 1 ? "folder" : "folders"}
                     </span>
                   )}
+                  {run.quantized.map((precision) => (
+                    <span key={precision} className="subset-tag" title={`has a ${precision.toUpperCase()} Quantized model`}>
+                      {precision.toUpperCase()}
+                    </span>
+                  ))}
                   {run.note}
                 </span>
                 <span className="run-score" title="mAP50-95 on the test Split">
@@ -74,7 +80,7 @@ export function ModelsPanel(props: {
                 </span>
               </button>
               {isOpen && props.config && (
-                <RunBody summary={run} config={props.config} poolLabels={props.poolLabels} busy={busy} onStarted={props.onStarted} onInspect={props.onInspect} />
+                <RunBody summary={run} runs={props.runs} config={props.config} poolLabels={props.poolLabels} busy={busy} onStarted={props.onStarted} onInspect={props.onInspect} />
               )}
             </li>
           );
@@ -86,7 +92,7 @@ export function ModelsPanel(props: {
 }
 
 function RunBody(props: {
-  summary: RunSummary; config: Config; poolLabels?: string[]; busy: string | null; onStarted: () => void;
+  summary: RunSummary; runs?: RunSummary[]; config: Config; poolLabels?: string[]; busy: string | null; onStarted: () => void;
   onInspect: (inspection: InspectionState) => void;
 }) {
   const { summary, config } = props;
@@ -169,6 +175,7 @@ function RunBody(props: {
       {detail && <EpochChart epochs={detail.epochs} planned={planned} />}
       {detail && summary.scores && <ScoreTable overall={summary.scores} labels={detail.label_scores} split={summary.split} confidence={summary.confidence} />}
       {detail && <RunTests detail={detail} busy={props.busy} onEnd={tested} />}
+      {detail && <QuantizedModels summary={summary} detail={detail} runs={props.runs} onEnd={tested} />}
 
       <RunActions summary={summary} detail={detail} config={config} onStarted={props.onStarted} onInspect={props.onInspect} />
       <DeleteRun summary={summary} trainedFromIt={detail?.trained_from_it ?? []} onDeleted={props.onStarted} />
@@ -299,6 +306,7 @@ function RunActions(props: {
   const [folder, setFolder] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [mistakes, setMistakes] = useState(false);
+  const [precision, setPrecision] = useState<Precision | "">(""); // "": the ONNX export itself
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [stopping, setStopping] = useState<string | null>(null);
@@ -306,7 +314,8 @@ function RunActions(props: {
   const inspect = async (on: "test" | "test_reserve" | "folder") => {
     setProblem(null);
     setOpening(true);
-    const body = { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes };
+    const quantized = detail?.quantized_models.some((m) => m.precision === precision) ? precision || null : null;
+    const body = { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes, precision: quantized };
     const result = await openHere(windows.inWindow, () => api.POST("/api/inspections", { body }),
       () => api.POST("/api/commands/inspect", { body }));
     setOpening(false);
@@ -365,6 +374,17 @@ function RunActions(props: {
             </button>
           </div>
           <MistakesCheck checked={mistakes} onChange={setMistakes} />
+          {!!detail?.quantized_models.length && (
+            <label className="model-choice">
+              Inspect with{" "}
+              <select value={precision} onChange={(event) => setPrecision(event.target.value as Precision | "")}>
+                <option value="">the ONNX export (FP32)</option>
+                {detail.quantized_models.map((m) => (
+                  <option key={m.precision} value={m.precision}>its {m.precision.toUpperCase()} model</option>
+                ))}
+              </select>
+            </label>
+          )}
           {choosing && (
             <form
               className="form"

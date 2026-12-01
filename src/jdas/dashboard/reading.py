@@ -12,6 +12,7 @@ import io
 import json
 import math
 import os
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -31,6 +32,7 @@ from jdas.dashboard.models import (
     Nudges,
     PoolSummary,
     ProjectSummary,
+    QuantizedModel,
     RunDetail,
     RunSummary,
     RunTest,
@@ -50,8 +52,11 @@ from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD
 from jdas.training_run import (
     LOCK_FILENAME,
+    MODEL_FILENAME,
+    MODELS_DIR,
     RunState,
     best_weights,
+    read_model_record,
     read_record,
     reserve_draw_of,
     run_state,
@@ -232,6 +237,7 @@ def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | N
         trainer_version=_str(record.get("trainer_version")),
         settings={k: v for k, v in settings.items() if _plain(v)} if settings else None,
         label_scores=tests[-1].label_scores if tests else [],
+        quantized_models=quantized_models(run_dir, record),
         split_counts=split_counts(_str(record.get("training_set"))),
         epochs=read_epochs(run_dir, _trainer(record)),
         trained_from_it=trained_from(run_dir),
@@ -339,6 +345,7 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
     stopped_during = record.get("stopped_during")
     tests = run_tests(record)
     newest = tests[-1] if tests else None
+    tester = testing(run_dir)
     return {
         "name": run_dir.name,
         "state": state.value,
@@ -353,13 +360,66 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "scores": newest.scores if newest else None,
         "confidence": newest.confidence if newest else None,
         "test_fingerprint": newest.test_fingerprint if newest else _str(record.get("test_fingerprint")),
-        "testing": testing(run_dir) is not None,
+        "testing": tester is not None,
+        "quantizing": _is_quantize(tester.command if tester else None),
+        "quantized": [model.parent.name for model in _quantized_files(run_dir)],
         "reserve_draw": reserve_draw_of(record),
         "onnx": bool(_str(record.get("onnx"))),
         "labels": _labels(record.get("labels")),
         "without_folders": _labels(record.get("without_folders")),
         "pid": holder.pid if holder else None,
     }
+
+
+def quantized_models(run_dir: Path, record: dict) -> list[QuantizedModel]:
+    """The run's Quantized models (ADR 0048), by precision; one whose record cannot be read shows without scores."""
+    export = _str(record.get("onnx"))
+    export_size = _size(Path(export)) if export else None
+    models = []
+    for model in _quantized_files(run_dir):
+        made = read_model_record(model.parent) or {}
+        test = _dict(made.get("test"))
+        baseline = _dict(made.get("baseline"))
+        size = made.get("size_bytes")
+        models.append(QuantizedModel(
+            precision=model.parent.name,
+            path=str(model),
+            made=_str(made.get("made")),
+            size_bytes=size if isinstance(size, int) and not isinstance(size, bool) else _size(model),
+            export_size_bytes=export_size,
+            split=_str(test.get("split")),
+            test_fingerprint=_str(test.get("test_fingerprint")),
+            scores=_scores(test.get("overall")),
+            confidence=_confidence(test.get("confidence")),
+            baseline=_scores(baseline.get("overall")),
+            baseline_confidence=_confidence(baseline.get("confidence")),
+        ))
+    return models
+
+
+def _quantized_files(run_dir: Path) -> list[Path]:
+    """Each Quantized model's model.onnx, by precision; a hidden folder is one being made or replaced."""
+    models = run_dir / MODELS_DIR
+    if not models.is_dir():
+        return []
+    return sorted(folder / MODEL_FILENAME for folder in models.iterdir()
+                  if not folder.name.startswith(".") and (folder / MODEL_FILENAME).is_file())
+
+
+def _is_quantize(command: str | None) -> bool:
+    """Whether a test lock's holder is `jdas quantize` (ADR 0048) rather than `jdas test`."""
+    try:
+        words = shlex.split(command or "")
+    except ValueError:
+        return False
+    return len(words) > 1 and words[1] == "quantize"
+
+
+def _size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
 
 
 def _scores(raw: object) -> Scores | None:

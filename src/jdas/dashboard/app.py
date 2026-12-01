@@ -38,6 +38,7 @@ from jdas.dashboard.commands import (
     delete_run,
     inspect_args,
     inspect_options,
+    quantize_args,
     reshuffle_args,
     reshuffle_preview,
     split_label_args,
@@ -86,6 +87,7 @@ from jdas.dashboard.models import (
     RunDetail,
     RunSummary,
     StatusName,
+    QuantizeRequest,
     Session,
     StopRequest,
     SwitchRequest,
@@ -450,6 +452,13 @@ def create_app(
     def start_test(request: TestRequest) -> Command:
         """Test Training runs again on the current Test reserve (ADR 0023)."""
         return commands.start("test", test_args(project, [find_run(name) for name in request.runs]))
+
+    @app.post("/api/commands/quantize", name="startQuantize", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_quantize(request: QuantizeRequest) -> Command:
+        """Make a Quantized model of a Training run's ONNX export, and score it (ADR 0048)."""
+        run = find_run(request.run)
+        return commands.start("quantize", quantize_args(project, run, request), run=run.name)
 
     @app.post("/api/commands/inspect", name="startInspect", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

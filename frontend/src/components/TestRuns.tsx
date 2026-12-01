@@ -9,7 +9,9 @@ export function gpuBusy(runs: RunSummary[] | undefined): string | null {
   if (!busy) return null;
   return busy.state === "running"
     ? `${busy.name} is training; testing waits until it has finished`
-    : `${busy.name} is being tested; one test at a time`;
+    : busy.quantizing
+      ? `${busy.name} is being quantized, and uses the GPU; testing waits until it has finished`
+      : `${busy.name} is being tested; one test at a time`;
 }
 
 /** Whether a run's newest test is on the current Test reserve, with a threshold; false when it cannot say. */

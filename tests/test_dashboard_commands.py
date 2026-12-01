@@ -711,6 +711,123 @@ def test_inspect_needs_an_onnx_model(project, commands):
     assert commands.list() == []
 
 
+# --- Quantized models (ADR 0048) ---------------------------------------------------------------
+
+
+def quantized(run, precision="fp16", fingerprint="abc123"):
+    """A Quantized model in `run`, as jdas quantize leaves it."""
+    folder = run / "models" / precision
+    folder.mkdir(parents=True)
+    (folder / "model.onnx").write_bytes(b"half")
+    overall = {"label": "all", "images": 3, "instances": 3, "precision": 0.9, "recall": 0.8, "map50": 0.6,
+               "map50_95": 0.269, "f1": 0.85}
+    (folder / "jdas_model.json").write_text(json.dumps({
+        "version": 1, "made": "2026-12-02T10:15:00", "precision": precision, "size_bytes": 4,
+        "test": {"split": "test", "test_fingerprint": fingerprint, "overall": overall, "labels": [],
+                 "confidence": 0.35},
+        "baseline": {"overall": {**overall, "map50_95": 0.270}, "labels": [], "confidence": 0.34},
+    }))
+    return folder / "model.onnx"
+
+
+def test_quantize_starts_jdas_quantize_on_the_run(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/quantize", {"run": run.name}))
+
+    assert args_of(detail) == ["quantize", "--precision", "fp16", "--", str(project), run.name]
+    assert detail["run"] == run.name
+
+
+def test_quantize_is_refused_while_a_run_trains_or_is_tested_and_for_a_run_without_an_export(project, commands):
+    run = exported_run(project)
+    other = exported_run(project, "002-yolo26m")
+    c = client(project, commands)
+
+    with hold(other / "jdas_test.lock", "jdas test cats 002-yolo26m", "{holder}"):
+        busy = post(c, "/api/commands/quantize", {"run": run.name})
+    (other / "weights" / "best.onnx").unlink()
+    no_export = post(c, "/api/commands/quantize", {"run": other.name})
+
+    assert busy.status_code == 409 and "jdas test cats 002-yolo26m" in busy.json()["detail"]
+    assert no_export.status_code == 409 and "no ONNX model to quantize" in no_export.json()["detail"]
+    assert post(c, "/api/commands/quantize", {"run": "nothing"}).status_code == 404
+    assert post(c, "/api/commands/quantize", {"run": run.name, "precision": "int4"}).status_code == 422
+    assert commands.list() == []
+
+
+def test_the_precisions_the_api_takes_are_the_ones_quantize_makes():
+    from typing import get_args
+
+    from jdas.dashboard.models import Precision
+    from jdas.quantize import PRECISIONS
+
+    assert get_args(Precision) == PRECISIONS
+
+
+def test_inspect_can_use_a_runs_quantized_model(project, commands):
+    run = exported_run(project)
+    model = quantized(run)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name, "precision": "fp16"}))
+
+    assert args_of(detail) == ["inspect", "--", str(model), str(run / "training_set" / "images" / "test")]
+
+
+def test_inspect_with_a_quantized_model_the_run_does_not_have_is_refused(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    response = post(c, "/api/commands/inspect", {"run": run.name, "precision": "fp16"})
+
+    assert response.status_code == 409 and "no FP16 model; quantize it first" in response.json()["detail"]
+
+
+def test_a_run_shows_its_quantized_models_with_their_scores_against_the_export(project, commands):
+    run = exported_run(project)
+    model = quantized(run)
+    (run / "models" / ".making-fp16-x1").mkdir()  # being made: not shown
+    c = client(project, commands)
+
+    [summary] = c.get("/api/runs").json()
+    detail = c.get(f"/api/runs/{run.name}").json()
+
+    assert summary["quantized"] == ["fp16"]
+    [shown] = detail["quantized_models"]
+    assert shown["precision"] == "fp16"
+    assert shown["path"] == str(model)
+    assert shown["made"] == "2026-12-02T10:15:00"
+    assert (shown["size_bytes"], shown["export_size_bytes"]) == (4, 4)
+    assert (shown["split"], shown["test_fingerprint"]) == ("test", "abc123")
+    assert shown["scores"]["map50_95"] == 0.269 and shown["baseline"]["map50_95"] == 0.270
+    assert (shown["confidence"], shown["baseline_confidence"]) == (0.35, 0.34)
+
+
+def test_a_quantized_model_with_an_unreadable_record_shows_without_scores(project, commands):
+    run = exported_run(project)
+    model = quantized(run)
+    (model.parent / "jdas_model.json").write_text("{not json")
+
+    [shown] = client(project, commands).get(f"/api/runs/{run.name}").json()["quantized_models"]
+
+    assert shown["scores"] is None and shown["baseline"] is None and shown["size_bytes"] == 4
+
+
+def test_a_run_being_quantized_says_so_apart_from_being_tested(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    with hold(run / "jdas_test.lock", f"jdas quantize --precision fp16 -- {project} {run.name}", "{holder}"):
+        [quantizing] = c.get("/api/runs").json()
+    with hold(run / "jdas_test.lock", f"jdas test -- {project} {run.name}", "{holder}"):
+        [testing] = c.get("/api/runs").json()
+
+    assert (quantizing["testing"], quantizing["quantizing"]) == (True, True)
+    assert (testing["testing"], testing["quantizing"]) == (True, False)
+
+
 # --- stopping a Training run (ADR 0013) ----------------------------------------------------
 
 

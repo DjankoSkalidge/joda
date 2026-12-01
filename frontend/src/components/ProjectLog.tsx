@@ -23,6 +23,7 @@ const COMMAND_STACKS: Record<Command["command"], Stack> = {
   inspect: "models",
   train: "models",
   test: "models",
+  quantize: "models",
 };
 
 const COMMAND_WORDS: Record<Command["command"], string> = {
@@ -31,6 +32,7 @@ const COMMAND_WORDS: Record<Command["command"], string> = {
   inspect: "Inspected",
   train: "Started training",
   test: "Tested again on the current Test reserve",
+  quantize: "Quantized a model",
   reshuffle: "Reshuffled the Test reserve",
   "split-label": "Sorted Boxes of a Label split",
 };

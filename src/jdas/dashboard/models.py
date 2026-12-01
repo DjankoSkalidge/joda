@@ -251,7 +251,10 @@ class RunSummary(BaseModel):
         description="the test Split of the newest test: scores are directly comparable only between runs with the "
         "same fingerprint (ADR 0008)"
     )
-    testing: bool = Field(False, description="jdas test is testing the run now (ADR 0023)")
+    testing: bool = Field(False, description="jdas test is testing the run now (ADR 0023), or jdas quantize is "
+                          "quantizing it (ADR 0048): both hold its test lock and use the GPU")
+    quantizing: bool = Field(False, description="of `testing`: it is jdas quantize (ADR 0048)")
+    quantized: list[str] = Field([], description="the precisions it has a Quantized model of, such as fp16 (ADR 0048)")
     reserve_draw: int = Field(1, description="the Reserve draw it trained under; 1 when its record does not say "
                               "(ADR 0035)")
     onnx: bool = Field(description="whether the model was exported to ONNX")
@@ -273,6 +276,25 @@ class Epoch(BaseModel):
     values: dict[str, float | None] = Field(
         description="every column of the epoch, as its training tool names it; null for nan or inf (a diverged run)"
     )
+
+
+class QuantizedModel(BaseModel):
+    """A Quantized model of the run's ONNX export, scored once when it was made (ADR 0048)."""
+
+    precision: str = Field(description="fp16; also the name of its folder in the run's models/")
+    path: str = Field(description="its model.onnx, to copy to where it runs")
+    made: str | None = Field(description="when it was made (ISO 8601)")
+    size_bytes: int | None = Field(description="its model.onnx's size")
+    export_size_bytes: int | None = Field(description="the ONNX export's size, as it is now; null when it is gone")
+    split: str | None = Field(description="the Split it was scored on: test, or val for a run without one")
+    test_fingerprint: str | None = Field(
+        description="the test Split it was scored on (ADR 0008); when the run's newest test has another, the run's "
+        "scores and these were measured on different images"
+    )
+    scores: Scores | None = Field(description="its overall scores; null when its record has none")
+    confidence: float | None = Field(description="its own Confidence threshold where F1 was best")
+    baseline: Scores | None = Field(description="the export's overall scores, measured the same way, then")
+    baseline_confidence: float | None
 
 
 class RunDetail(RunSummary):
@@ -298,6 +320,8 @@ class RunDetail(RunSummary):
         description="images per Split of the run's Training set (train, val, test); null when it does not say"
     )
     epochs: list[Epoch] = Field(description="the epochs trained so far, numbered from 1, from the training tool's file")
+    quantized_models: list[QuantizedModel] = Field(
+        [], description="its Quantized models, by precision (ADR 0048)")
     trained_from_it: list[str] = Field(
         description="the other Training runs that started from this run's weights; deleting it leaves them "
         "without the file they started from (ADR 0020)"
@@ -333,7 +357,7 @@ class LogEvent(BaseModel):
     draw: int | None = Field(None, description="reshuffle: the new Reserve draw")
     into: int | None = Field(None, description="reshuffle: images moved into the Test reserve")
     out_of: int | None = Field(None, description="reshuffle: images moved out of it")
-    run: str | None = Field(None, description="train, delete-run: the Training run's name; annotate: the run "
+    run: str | None = Field(None, description="train, quantize, delete-run: the Training run's name; annotate: the run "
                             "whose model suggested Boxes (ADR 0045)")
     suggested: int | None = Field(None, description="annotate: Suggestions on the images saved (ADR 0045)")
     kept: int | None = Field(None, description="annotate: of those, saved as they were suggested")
@@ -358,7 +382,7 @@ class LogEvent(BaseModel):
 
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
-CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test", "reshuffle", "split-label"]
+CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test", "quantize", "reshuffle", "split-label"]
 StatusName = Literal["annotated", "background", "incomplete", "unannotated", "discarded"]
 
 
@@ -461,6 +485,9 @@ class TrainRequest(BaseModel):
     model_config = {"extra": "forbid"}  # a setting sent outside `options` would otherwise be dropped unseen
 
 
+Precision = Literal["fp16"]  # what jdas quantize makes (ADR 0048)
+
+
 class InspectRequest(BaseModel):
     """`jdas inspect` with a Training run's ONNX model."""
 
@@ -475,6 +502,9 @@ class InspectRequest(BaseModel):
     status: list[StatusName] = Field(default=[], description="with on=pool: only images with these statuses")
     min_confidence: float | None = None
     mistakes: bool = Field(default=False, description="start with only the Mistakes shown (ADR 0025)")
+    precision: Precision | None = Field(
+        default=None, description="inspect with the run's Quantized model of this precision instead of its export, "
+        "at that model's own thresholds (ADR 0048)")
 
 
 # --- Inspections in the Dashboard (ADR 0041) ------------------------------------------------
@@ -589,6 +619,13 @@ class TestRequest(BaseModel):
     """`jdas test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023)."""
 
     runs: list[str] = Field(min_length=1, description="the Training runs' names")
+
+
+class QuantizeRequest(BaseModel):
+    """`jdas quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048)."""
+
+    run: str = Field(description="the Training run; it must be exported to ONNX")
+    precision: Precision = "fp16"
 
 
 class ReshuffleRequest(BaseModel):

@@ -30,6 +30,7 @@ from jdas.dashboard.models import (
     CommandDetail,
     CommandName,
     InspectRequest,
+    QuantizeRequest,
     ReshufflePreview,
     ReshuffleRequest,
     SplitLabelRequest,
@@ -51,6 +52,8 @@ from jdas.reshuffle import scored_runs
 from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
+    MODEL_FILENAME,
+    MODELS_DIR,
     OPTIONS,
     TEST_LOCK_FILENAME,
     best_weights,
@@ -494,9 +497,26 @@ def _check_reshuffle_allowed(project: Path) -> None:
                       "a Reshuffle replaces; reshuffle when it has finished")
 
 
+def quantize_args(project: Path, run_dir: Path, request: QuantizeRequest) -> list[str]:
+    """`jdas quantize PROJECT RUN`; refused at once while anything trains or tests, as the command would (ADR 0048)."""
+    if holder := running_in(project / RUNS_DIR):
+        raise Refused(f"{holder.describe()} is training, testing or quantizing, and uses the GPU; "
+                      "try again when it has finished")
+    run_onnx(run_dir, "quantize")
+    return ["--precision", request.precision, "--", str(project), run_dir.name]
+
+
+def quantized_onnx(run_dir: Path, precision: str) -> Path:
+    """The run's Quantized model of `precision` (ADR 0048); refused when it has none."""
+    model = run_dir / MODELS_DIR / precision / MODEL_FILENAME
+    if not model.is_file():
+        raise Refused(f"Training run {run_dir.name} has no {precision.upper()} model; quantize it first")
+    return model
+
+
 def inspect_options(project: Path, run_dir: Path, request: InspectRequest) -> InspectOptions:
     """What to inspect with a Training run's model, as `jdas inspect` would be given it."""
-    onnx = run_onnx(run_dir, "inspect")
+    onnx = quantized_onnx(run_dir, request.precision) if request.precision else run_onnx(run_dir, "inspect")
     record = read_record(run_dir) or {}
     status: list[str] = []
     if request.on == "test":
