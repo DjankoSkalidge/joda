@@ -54,3 +54,13 @@ describe("the hover pie", () => {
     expect(container.querySelector(".hex-pool .slice-value")).toBeNull();
   });
 });
+
+describe("Sort Boxes", () => {
+  test("a loop on the Annotations hexagon, only while a Label split is in progress", () => {
+    const { container, rerender } = stage();
+    expect(container.querySelector(".step-link-loop")).toBeNull();
+    rerender(<Stage pool={pool} runs={[]} onOpen={() => {}} addToPool={lead} annotate={lead} train={lead}
+      split={{ label: "Sort Boxes", onClick: () => {} }} />);
+    expect(container.querySelector(".cell-annotations .step-link-loop button")?.textContent).toBe("Sort Boxes");
+  });
+});

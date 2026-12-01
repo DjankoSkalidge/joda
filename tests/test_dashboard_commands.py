@@ -193,7 +193,7 @@ def test_a_command_needs_the_sign_in_too(project, commands):
 def test_a_vite_dev_server_may_change_things_when_serve_was_told_of_it(project, commands):
     c = client(project, commands, dev_page="http://127.0.0.1:5173")
 
-    response = post(c, "/api/commands/annotate", Origin="http://127.0.0.1:5173")
+    response = post(c, "/api/commands/annotate", {"remote": True}, Origin="http://127.0.0.1:5173")
 
     assert response.status_code == 202
 
@@ -346,7 +346,15 @@ def test_an_upload_to_a_pool_open_elsewhere_is_refused_at_once(project, commands
 # --- annotate and Add Label ---------------------------------------------------------------
 
 
-def test_annotate_opens_on_the_pool(project, commands):
+def test_annotate_opens_on_the_pool_on_another_device(project, commands):
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"redo": ["001.jpg"], "remote": True}))
+
+    assert args_of(detail) == ["annotate", "--redo", "001.jpg", "--remote", "--", str(project / "pool")]
+
+
+def test_annotate_opens_its_window_for_those_who_prefer_windows(project, commands):
     c = client(project, commands)
 
     detail = finished(c, commands, post(c, "/api/commands/annotate", {"redo": ["001.jpg"]}))
@@ -354,29 +362,43 @@ def test_annotate_opens_on_the_pool(project, commands):
     assert args_of(detail) == ["annotate", "--redo", "001.jpg", "--", str(project / "pool")]
 
 
+@pytest.mark.parametrize("path, body", [
+    ("/api/commands/annotate", {}),
+    ("/api/commands/split-label", {"action": "continue"}),
+])
+def test_without_a_display_no_window_command_starts(project, path, body):
+    no_display = Commands(program=[sys.executable, "-c", "pass"], windows="no display: started over SSH")
+    try:
+        response = post(client(project, no_display), path, body)
+        assert response.status_code == 409 and "started over SSH" in response.json()["detail"]
+        assert no_display.list() == []
+    finally:
+        no_display.close()
+
+
 def test_add_label_passes_the_whole_label_set_with_the_new_ones_at_the_end(project, commands):
     c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/annotate", {"add_labels": ["bird", " fox "]}))
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"add_labels": ["bird", " fox "], "remote": True}))
 
-    assert args_of(detail) == ["annotate", "--labels=cat,dog,bird,fox", "--", str(project / "pool")]
+    assert args_of(detail) == ["annotate", "--labels=cat,dog,bird,fox", "--remote", "--", str(project / "pool")]
 
 
 def test_annotate_can_check_some_labels_only(project, commands):
     c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/annotate", {"only_labels": ["dog"]}))
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"only_labels": ["dog"], "remote": True}))
 
-    assert args_of(detail) == ["annotate", "--only-labels=dog", "--", str(project / "pool")]
+    assert args_of(detail) == ["annotate", "--only-labels=dog", "--remote", "--", str(project / "pool")]
 
 
 def test_annotate_can_suggest_boxes_with_a_runs_model(project, commands):
     run = exported_run(project)
     c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/annotate", {"suggest_from": run.name}))
+    detail = finished(c, commands, post(c, "/api/commands/annotate", {"suggest_from": run.name, "remote": True}))
 
-    assert args_of(detail) == ["annotate", f"--suggest-from={run / 'weights' / 'best.onnx'}", "--",
+    assert args_of(detail) == ["annotate", f"--suggest-from={run / 'weights' / 'best.onnx'}", "--remote", "--",
                                str(project / "pool")]
 
 
@@ -384,7 +406,8 @@ def test_annotate_refuses_to_suggest_with_a_run_without_an_onnx_model(project, c
     (project / "runs" / "001-yolo26m").mkdir(parents=True)
     (project / "runs" / "001-yolo26m" / "jdas_train.json").write_text("{}")
 
-    response = post(client(project, commands), "/api/commands/annotate", {"suggest_from": "001-yolo26m"})
+    response = post(client(project, commands), "/api/commands/annotate", {"suggest_from": "001-yolo26m",
+                                                                         "remote": True})
 
     assert response.status_code == 409 and "no ONNX model to suggest Boxes with" in response.json()["detail"]
     assert commands.list() == []
@@ -405,14 +428,13 @@ def test_without_a_display_no_window_opens_and_the_config_says_why(project, tmp_
     no_display = Commands(program=[sys.executable, "-c", "pass"], windows="no display: started over SSH")
     try:
         c = client(project, no_display)
-        response = post(c, "/api/commands/annotate")
         picked = post(c, "/api/pick-folder")
         windows = c.get("/api/config").json()["windows"]
     finally:
         no_display.close()
 
-    assert response.status_code == picked.status_code == 409
-    assert "started over SSH" in response.json()["detail"]
+    assert picked.status_code == 409
+    assert "started over SSH" in picked.json()["detail"]
     assert windows == {"available": False, "reason": "no display: started over SSH"}
 
 
@@ -481,7 +503,7 @@ def test_stop_ends_annotate_on_another_device_as_ctrl_c_does(project, remote):
 
 def test_stop_refuses_what_is_not_annotate_on_another_device(project, commands):
     c = client(project, commands)
-    id = finished(c, commands, post(c, "/api/commands/annotate"))["id"]
+    id = finished(c, commands, post(c, "/api/commands/reshuffle", {}))["id"]
 
     assert c.post(f"/api/commands/{id}/stop", headers=CHANGE).status_code == 409
     assert c.post("/api/commands/99/stop", headers=CHANGE).status_code == 409
@@ -1083,3 +1105,81 @@ def test_reshuffle_settings_outside_0_to_below_1_are_refused(project, commands, 
     assert post(c, "/api/commands/reshuffle", settings).status_code == 422
     assert post(c, "/api/commands/reshuffle", {"reserve": 0.2}).status_code == 422  # only the two settings
     assert commands.list() == []
+
+
+# --- the Label split (ADR 0046) -------------------------------------------------------------
+
+
+def with_dog_boxes(project):
+    from jdas.box import Box
+    from jdas.pool import Pool
+
+    pool = Pool.open(project / "pool")
+    pool.save_annotation("001.jpg", [Box("dog", 0.5, 0.5, 0.2, 0.2)])
+    pool.save_annotation("002.jpg", [])
+    return pool
+
+
+def test_split_label_starts_on_a_device_with_the_label_and_the_new_ones(project, commands):
+    with_dog_boxes(project)
+    c = client(project, commands)
+
+    body = {"action": "start", "label": "dog", "into": ["big", " small "], "remote": True}
+    detail = finished(c, commands, post(c, "/api/commands/split-label", body))
+
+    assert args_of(detail) == ["split-label", "--label=dog", "--into=big,small", "--remote", "--",
+                               str(project / "pool")]
+
+
+@pytest.mark.parametrize("body, status", [
+    ({"action": "start", "label": "dog", "into": ["big"], "remote": True}, 400),
+    ({"action": "start", "label": "dog", "into": ["cat", "small"], "remote": True}, 400),
+    ({"action": "start", "label": "cat", "into": ["a", "b"], "remote": True}, 409),  # no cat Box
+    ({"action": "continue", "remote": True}, 409),  # no split in progress
+    ({"action": "cancel"}, 409),
+])
+def test_split_label_is_refused_at_once_as_the_command_would(project, commands, body, status):
+    with_dog_boxes(project)
+    response = post(client(project, commands), "/api/commands/split-label", body)
+
+    assert response.status_code == status, response.text
+    assert commands.list() == []
+
+
+def test_split_label_continues_on_a_device_or_in_its_window_and_cancels(project, commands):
+    with_dog_boxes(project).start_label_split("dog", ["big", "small"])
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/split-label", {"action": "continue", "remote": True}))
+    assert args_of(detail) == ["split-label", "--remote", "--", str(project / "pool")]
+    detail = finished(c, commands, post(c, "/api/commands/split-label", {"action": "continue"}))
+    assert args_of(detail) == ["split-label", "--", str(project / "pool")]
+    detail = finished(c, commands, post(c, "/api/commands/split-label", {"action": "cancel"}))
+    assert args_of(detail) == ["split-label", "--cancel", "--", str(project / "pool")]
+
+
+def test_the_project_shows_the_split_and_counts_its_images_apart(project, commands):
+    with_dog_boxes(project).start_label_split("dog", ["big", "small"])
+    c = client(project, commands)
+
+    pool = c.get("/api/project").json()["pool"]
+    assert pool["labels"] == ["cat", "dog", "big", "small"]
+    assert pool["label_split"] == {"old": "dog", "new": ["big", "small"], "boxes_left": 1, "images_left": 1}
+    assert pool["images"]["to_split"] == 1 and pool["images"]["incomplete"] == 0
+    assert {count["label"]: count["to_check"] for count in pool["label_counts"]}["big"] == 0
+    assert c.get("/api/nudge").json()["split"] == {"boxes_left": 1}
+    assert c.get("/api/config").json()["label_split"] == {"min_into": 2, "max_into": 6}
+
+
+def test_the_log_shows_a_split_session(project, commands):
+    from jdas.project_log import append_event
+
+    append_event(project / "pool", {"event": "split-label", "action": "start", "started": "2026-11-29T10:00:00",
+                                    "ended": "2026-11-29T10:05:00", "command": "jdas split-label", "old": "dog",
+                                    "new": ["big", "small"], "sorted": 3, "deleted": 1, "skipped": 0,
+                                    "finished": False})
+    event = client(project, commands).get("/api/log").json()[-1]
+
+    assert {k: event[k] for k in ("event", "action", "old", "new", "sorted", "deleted", "skipped", "finished")} == {
+        "event": "split-label", "action": "start", "old": "dog", "new": ["big", "small"], "sorted": 3,
+        "deleted": 1, "skipped": 0, "finished": False}

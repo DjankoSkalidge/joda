@@ -1,6 +1,6 @@
 """Print the annotate page's OpenAPI schema, which its types are generated from (as for the Dashboard, ADR 0012).
 
-    uv run python -m jdas.remote_annotate.schema > frontend/openapi-annotate.json
+    uv run python -m jdas.annotate_web.schema > frontend/openapi-annotate.json
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from jdas.annotation import AnnotationSession
-from jdas.remote_annotate.app import create_remote_app
+from jdas.annotate_web.app import create_remote_app
 
 
 def schema_json() -> str:

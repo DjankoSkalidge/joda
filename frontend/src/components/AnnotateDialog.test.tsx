@@ -2,10 +2,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RunSummary } from "../api/client";
+import { annotatingState } from "../test/fixtures";
 import { answer, bodyOf } from "../test/fakeApi";
+import { WindowsContext } from "../windows";
 import { AnnotateDialog, onlyLabels } from "./AnnotateDialog";
 
 const ANNOTATE = "/api/commands/annotate";
+const HERE = "/api/annotate";
+const OPENED = annotatingState();
 const LABELS = ["cat", "dog", "bird"];
 
 const RUNS = [
@@ -14,20 +18,25 @@ const RUNS = [
   { name: "003-rf-detr-medium", onnx: true, note: "more epochs" },
 ] as RunSummary[];
 
-function dialog(props: { labels?: string[]; hereReason?: string | null; runs?: RunSummary[] } = {}) {
+function dialog(props: { labels?: string[]; runs?: RunSummary[]; inWindow?: boolean } = {}) {
   answer((r) => (r.method === "POST" && r.path === ANNOTATE ? { status: 202, body: { id: "c1" } } : undefined));
+  answer((r) => (r.method === "POST" && r.path === HERE ? { status: 201, body: OPENED } : undefined));
+  const onOpened = vi.fn();
   const onStarted = vi.fn();
+  const onWindow = vi.fn();
   render(
-    <AnnotateDialog
-      open
-      labels={props.labels ?? LABELS}
-      runs={props.runs ?? RUNS}
-      hereReason={props.hereReason ?? null}
-      onClose={vi.fn()}
-      onStarted={onStarted}
-    />,
+    <WindowsContext.Provider value={{ inWindow: props.inWindow ?? false, onWindow }}>
+      <AnnotateDialog
+        open
+        labels={props.labels ?? LABELS}
+        runs={props.runs ?? RUNS}
+        onClose={vi.fn()}
+        onOpened={onOpened}
+        onStarted={onStarted}
+      />
+    </WindowsContext.Provider>,
   );
-  return { user: userEvent.setup(), onStarted };
+  return { user: userEvent.setup(), onOpened, onStarted, onWindow };
 }
 
 const start = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Start annotating" }));
@@ -46,12 +55,23 @@ describe("the Labels Annotate checks (ADR 0034)", () => {
 });
 
 describe("the Annotate dialog (ADR 0044)", () => {
-  test("untouched, it starts an ordinary session on this computer", async () => {
-    const { user, onStarted } = dialog();
+  test("untouched, it opens an ordinary session over this page (ADR 0047)", async () => {
+    const { user, onOpened, onStarted } = dialog();
     await start(user);
 
-    expect(bodyOf("POST", ANNOTATE)).toEqual({ add_labels: [], redo: [], only_labels: [], remote: false, suggest_from: null });
-    expect(onStarted).toHaveBeenCalledWith("c1", false);
+    expect(bodyOf("POST", HERE)).toEqual({ add_labels: [], redo: [], only_labels: [], suggest_from: null });
+    expect(onOpened).toHaveBeenCalledWith(OPENED);
+    expect(onStarted).not.toHaveBeenCalled();
+  });
+
+  test("with Prefer Tk windows, it starts annotate's window instead (ADR 0047)", async () => {
+    const { user, onOpened, onWindow } = dialog({ inWindow: true });
+    await user.click(screen.getByRole("checkbox", { name: "cat" }));
+    await start(user);
+
+    expect(bodyOf("POST", ANNOTATE)).toEqual({ add_labels: [], redo: [], only_labels: ["dog", "bird"], suggest_from: null, remote: false });
+    expect(onWindow).toHaveBeenCalledWith("c1");
+    expect(onOpened).not.toHaveBeenCalled();
   });
 
   test("unticking Labels checks the images for the others only; none ticked cannot start", async () => {
@@ -59,7 +79,7 @@ describe("the Annotate dialog (ADR 0044)", () => {
     await user.click(screen.getByRole("checkbox", { name: "cat" }));
     await user.click(screen.getByRole("checkbox", { name: "bird" }));
     await start(user);
-    expect(bodyOf("POST", ANNOTATE)).toMatchObject({ only_labels: ["dog"] });
+    expect(bodyOf("POST", HERE)).toMatchObject({ only_labels: ["dog"] });
 
     await user.click(screen.getByRole("checkbox", { name: "dog" }));
     expect(screen.getByRole("button", { name: "Start annotating" })).toBeDisabled();
@@ -71,12 +91,13 @@ describe("the Annotate dialog (ADR 0044)", () => {
   });
 
   test("the remote switch starts a session for a device, and is remembered in this browser", async () => {
-    const { user, onStarted } = dialog();
+    const { user, onOpened, onStarted } = dialog();
     await user.click(remoteSwitch());
     await start(user);
 
     expect(bodyOf("POST", ANNOTATE)).toMatchObject({ remote: true });
-    expect(onStarted).toHaveBeenCalledWith("c1", true);
+    expect(onStarted).toHaveBeenCalledWith("c1");
+    expect(onOpened).not.toHaveBeenCalled();
     expect(window.localStorage.getItem("jdas-annotate-on")).toBe("device");
   });
 
@@ -89,20 +110,11 @@ describe("the Annotate dialog (ADR 0044)", () => {
 
     await user.selectOptions(suggest, "001-yolo26m");
     await start(user);
-    expect(bodyOf("POST", ANNOTATE)).toMatchObject({ suggest_from: "001-yolo26m" });
+    expect(bodyOf("POST", HERE)).toMatchObject({ suggest_from: "001-yolo26m" });
   });
 
   test("without a run to suggest from, there is nothing to choose", () => {
     dialog({ runs: [] });
     expect(screen.queryByRole("combobox", { name: "Suggest Boxes from" })).not.toBeInTheDocument();
-  });
-
-  test("without a display here, only a device can be chosen", async () => {
-    const { user } = dialog({ hereReason: "jdas serve has no display" });
-    expect(remoteSwitch()).toBeChecked();
-    expect(remoteSwitch()).toBeDisabled();
-    await start(user);
-
-    expect(bodyOf("POST", ANNOTATE)).toMatchObject({ remote: true });
   });
 });

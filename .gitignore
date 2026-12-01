@@ -19,3 +19,5 @@ frontend/src/annotate/schema.ts
 jaco_files/
 # PyCharm's settings for this clone.
 .idea/
+# Throwaway demos and prototypes, kept next to the code but never committed.
+demos/

@@ -26,6 +26,10 @@ _Avoid_: Classes, label map
 An image whose Annotation contains zero Boxes — deliberately confirmed to contain no objects of interest.
 _Avoid_: Negative sample, empty image, unannotated image
 
+**Label split** (`jdas split-label`):
+Sorting the Boxes of one Label into 2 to 6 new ones, a Box at a time, such as `hand` into `left_hand` and `right_hand`. While it is in progress the Label set holds the old Label and the new ones; it finishes when no Box of the old Label is left, and the old Label then leaves the Label set (ADR 0046).
+_Avoid_: Split (that is train, val or test), relabel, rename
+
 **Checked Labels**:
 The Labels an Annotation was checked for. A Label outside them means nobody has looked for it in that image yet, not that it is absent. Save & Next checks every Label, or only the session's with `annotate --only-labels` (ADR 0034).
 _Avoid_: Done labels, reviewed labels
@@ -37,7 +41,7 @@ An image in the Pool that has neither an Annotation nor been Discarded.
 _Avoid_: Skipped image, background image
 
 **Incomplete image**:
-An annotated image whose Checked Labels do not cover the whole Label set, because a Label was added after it was annotated, or it was saved in a session for some Labels only.
+An annotated image whose Checked Labels do not cover the whole Label set, because a Label was added after it was annotated, or it was saved in a session for some Labels only. During a Label split, an image still holding Boxes of the old Label waits for the split, not for annotate, for the new Labels: it is to split, not Incomplete (ADR 0046).
 _Avoid_: Partially annotated, outdated, stale
 
 **Skip**:
@@ -96,7 +100,7 @@ _Avoid_: Dataset, structured dataset, output dataset
 
 **Split**:
 One of the named parts of a Training set: **train** (learned from), **val** (scored during training) and **test** (a copy of the Test reserve, for the final scores).
-_Avoid_: Section, eval, partition, fold
+_Avoid_: Section, eval, partition, fold, Label split (sorting a Label's Boxes into new Labels)
 
 **Test reserve**:
 The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way until a Reshuffle.
@@ -171,5 +175,5 @@ A page in the browser, served by `jdas serve` on the local machine, that shows t
 _Avoid_: GUI (for the Dashboard alone), web app, control panel, portal
 
 **Nudge**:
-The Dashboard's invitation to take a step now, shown under that step's button. **Add to Pool**: fewer than 100 images are left to annotate (Unannotated and Incomplete images), also in an empty Pool. **Annotate**: any Unannotated or Incomplete image is left. **Train**: Annotations were saved after the newest Training run with a model began, or, before there is any model, every Label is in at least 50, 100 or 150 annotated images; it goes away once a new Training run starts. Each goes away when its reason does, and several can show at once.
+The Dashboard's invitation to take a step now, shown under that step's button. **Add to Pool**: fewer than 100 images are left to annotate (Unannotated and Incomplete images), also in an empty Pool. **Annotate**: any Unannotated or Incomplete image is left. **Sort Boxes**: a Label split is in progress, with Boxes of its old Label left. **Train**: Annotations were saved after the newest Training run with a model began, or, before there is any model, every Label is in at least 50, 100 or 150 annotated images; it goes away once a new Training run starts. Each goes away when its reason does, and several can show at once.
 _Avoid_: Alert, notification, reminder, stale-model warning

@@ -26,6 +26,8 @@ export function Stage(props: {
   addToPool: Lead;
   annotate: Lead;
   train: Lead;
+  /** Sort Boxes, from Annotations back into Annotations: only while a Label split is in progress (ADR 0046). */
+  split?: Lead | null;
 }) {
   const { pool, runs, onOpen } = props;
   const share = pool ? annotatedShare(pool) : null;
@@ -69,6 +71,7 @@ export function Stage(props: {
             <span className="small">annotated for every Label</span>
           </span>
         </Hexagon>
+        {props.split && <Link lead={props.split} tone="annotations" direction="loop" />}
       </div>
 
       <Link lead={props.train} tone="models" direction="up" />
@@ -189,6 +192,8 @@ const ARROWS = {
   down: { body: "M6 10 C 46 8, 84 26, 112 60", head: "M99 56 L112 61 L113 47" },
   up: { body: "M6 60 C 46 62, 84 44, 112 10", head: "M99 12 L112 9 L111 23" },
   into: { body: "M6 8 C 50 6, 92 22, 108 58", head: "M96 52 L108 60 L111 45" },
+  // out of the hexagon's bottom on the left, round under the button, and back in on the right
+  loop: { body: "M34 4 C 4 34, 26 66, 60 66 C 94 66, 116 34, 86 4", head: "M80 15 L86 4 L97 9" },
 };
 
 function Link(props: { lead: Lead; tone: Circle; direction: keyof typeof ARROWS }) {

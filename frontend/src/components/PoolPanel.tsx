@@ -60,6 +60,7 @@ function PoolDetails({ pool, onStarted }: { pool: PoolSummary; onStarted: () => 
     ["Background images", images.background, "annotated with zero Boxes"],
     ["Incomplete", images.incomplete, "not checked for every Label yet"],
     ["Unannotated", images.unannotated],
+    ...(pool.label_split ? [["To split", images.to_split, `with ${pool.label_split.old} Boxes still to sort`] as [string, number, string]] : []),
     ["Discarded", images.discarded, "never part of a Training set"],
   ];
   return (

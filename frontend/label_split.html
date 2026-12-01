@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The page itself never zooms: pinching zooms the image (ADR 0036). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <!-- Add to Home Screen opens it full screen. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="jdas" />
+    <title>jdas split-label</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/label_split/main.tsx"></script>
+  </body>
+</html>

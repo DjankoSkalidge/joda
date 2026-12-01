@@ -8,7 +8,7 @@ import shlex
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from jdas.errors import JdasError
 from jdas.inspect_setup import InspectOptions, InvalidOption, open_inspection
@@ -23,7 +23,9 @@ from jdas.pool import (
 )
 from jdas.project_log import append_event
 from jdas.project_log import now as log_now
-from jdas.annotation import AnnotationSession, Summary
+from jdas.annotate_setup import AnnotateOptions, open_annotation
+from jdas.annotation import AnnotationSession, Summary, log_annotate
+from jdas.label_split import SplitSession, log_split
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.source_folders import BY_HAND
 from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP
@@ -155,6 +157,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="--remote: the port to listen on; a taken one moves to the next free one (default 8360)",
     )
 
+    _add_split_label(sub)
     _add_add_to_pool(sub)
     _add_inspect(sub)
     _add_train(sub)
@@ -162,6 +165,46 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_test(sub)
     _add_reshuffle(sub)
     return parser
+
+
+def _add_split_label(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser(
+        "split-label",
+        help="sort the Boxes of one Label into new ones, a Box at a time",
+        description=(
+            "Start a Label split with --label and --into: the new Labels join the Label set right after the old "
+            "one, and each Box of the old Label is shown, in a window, to be given one of them. "
+            "Every decision is saved at once. Without --label, continue the split in progress; it finishes on "
+            "its own when no Box of the old Label is left, and the old Label then leaves the Label set. While "
+            "it runs, annotate never draws the old Label, and train and test refuse the split's Labels (ADR 0046)."
+        ),
+    )
+    parser.add_argument("folder", type=Path, help="the Pool, or its Project")
+    parser.add_argument("--label", metavar="LABEL", help="start a Label split of this Label")
+    parser.add_argument(
+        "--into", type=_parse_labels, metavar="LABELS",
+        help="with --label: the new Labels, 2 to 6 of them, comma-separated, e.g. 'left_hand,right_hand'; "
+        "new names, not the old one or any Label in the Label set",
+    )
+    parser.add_argument(
+        "--cancel", action="store_true",
+        help="cancel the Label split in progress: every Box of the new Labels goes back to the old Label, and "
+        "the new Labels leave the Label set; Boxes deleted during it stay deleted",
+    )
+    parser.add_argument(
+        "--remote", action="store_true",
+        help="sort on a phone, tablet or another computer on this network instead of in a window: prints a "
+        "link and a QR code to open there (as annotate --remote, ADR 0036)",
+    )
+    parser.add_argument(
+        "--host", metavar="ADDRESS",
+        help="--remote: listen on this address of this computer (default: its address on the network "
+        "its internet goes through, e.g. 192.168.1.20)",
+    )
+    parser.add_argument(
+        "--port", type=int, metavar="PORT",
+        help="--remote: the port to listen on; a taken one moves to the next free one (default 8360)",
+    )
 
 
 def _add_serve(sub: argparse._SubParsersAction) -> None:
@@ -487,9 +530,21 @@ def _default_ui(session: AnnotationSession) -> None:
 
 
 def _default_remote_ui(session: AnnotationSession, host: str | None, port: int | None, project: str) -> None:
-    from jdas.remote_annotate.serve import DEFAULT_PORT, run_remote_session  # FastAPI is only needed here
+    from jdas.annotate_web.serve import run_remote_session  # FastAPI is only needed here
 
-    run_remote_session(session, host=host, port=DEFAULT_PORT if port is None else port, project=project)
+    run_remote_session(session, host=host, port=port, project=project)
+
+
+def _default_label_split_ui(session: SplitSession) -> None:
+    from jdas.label_split_ui import run_split_window  # Tkinter is only needed here
+
+    run_split_window(session)
+
+
+def _default_label_split_remote_ui(session: SplitSession, host: str | None, port: int | None, project: str) -> None:
+    from jdas.label_split_web.serve import run_split_session  # FastAPI is only needed here
+
+    run_split_session(session, host=host, port=port, project=project)
 
 
 def _default_inspect_ui(session: InspectionSession, labels: list[str]) -> None:
@@ -512,6 +567,8 @@ def main(
     trainer: Trainer | None = None,
     ask: Callable[[str], bool | None] | None = None,
     remote_ui: Callable[[AnnotationSession, str | None, int | None, str], None] = _default_remote_ui,
+    label_split_ui: Callable[[SplitSession], None] = _default_label_split_ui,
+    label_split_remote_ui: Callable[[SplitSession, str | None, int | None, str], None] = _default_label_split_remote_ui,
 ) -> int:
     args = _build_parser().parse_args(argv)
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
@@ -530,6 +587,8 @@ def main(
             return _test(args, command_line, trainer)
         if args.command == "reshuffle":
             return _reshuffle(args, command_line, ask)
+        if args.command == "split-label":
+            return _split_label(args, label_split_ui, label_split_remote_ui, command_line)
         if args.remote:
             ui = _remote(args, remote_ui)
         elif args.host is not None or args.port is not None:
@@ -593,14 +652,14 @@ def _init_from(args: argparse.Namespace, command_line: str) -> int:
     return 0
 
 
-def _remote(args: argparse.Namespace, remote_ui) -> Callable[[AnnotationSession], None]:
-    """The annotate UI of --remote; refuses a missing FastAPI or a bad address before the Pool is opened."""
+def _remote(args: argparse.Namespace, remote_ui, command: str = "annotate") -> Callable[[Any], None]:
+    """The UI of `command` --remote; refuses a missing FastAPI or a bad address before the Pool is opened."""
     try:
         import fastapi  # noqa: F401
         import uvicorn  # noqa: F401
     except ImportError:
-        raise JdasError("annotate --remote needs the Dashboard's extras: pip install 'jdas[dashboard]'") from None
-    from jdas.remote_annotate.serve import choose_host
+        raise JdasError(f"{command} --remote needs the Dashboard's extras: pip install 'jdas[dashboard]'") from None
+    from jdas.device.serve import choose_host
 
     host = choose_host(args.host)
     if args.port is not None and not 0 <= args.port <= 65535:
@@ -621,66 +680,85 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
     _require_pool(folder)
     with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
         started = log_now()
-        labels_before = Pool.open(folder).labels if args.labels else None
-        # Checked before --labels changes the Label set: a refused command changes nothing.
-        label_set = args.labels or Pool.open(folder).labels
-        if args.only_labels and (unknown := [label for label in args.only_labels if label not in label_set]):
-            raise JdasError(f"--only-labels names {', '.join(unknown)}, which the Label set "
-                            f"({', '.join(label_set)}) does not have")
-        suggester = None
-        if args.suggest_from is not None:  # a model that cannot suggest is refused before the Pool changes
-            from jdas.suggestions import open_suggester
-
-            checking = [label for label in label_set if args.only_labels is None or label in args.only_labels]
-            suggester = open_suggester(args.suggest_from, checking, load_model,
-                                       lambda message: print(message, file=sys.stderr))
-        pool = Pool.open(folder, labels=args.labels)
-        added = [label for label in pool.labels if labels_before is not None and label not in labels_before]
-
-        missing = pool.missing_images()
-        if missing:
+        options = AnnotateOptions(labels=args.labels, redo=args.redo, only=args.only_labels,
+                                  suggest_from=args.suggest_from)
+        opened = open_annotation(folder, options, load_model, lambda message: print(message, file=sys.stderr))
+        if opened.missing:
             print(
-                f"jdas: warning: {len(missing)} recorded image(s) are no longer in the folder "
-                f"(their entries are kept): {', '.join(missing)}",
+                f"jdas: warning: {len(opened.missing)} recorded image(s) are no longer in the folder "
+                f"(their entries are kept): {', '.join(opened.missing)}",
                 file=sys.stderr,
             )
-
-        decided, reserved = pool.decide_undecided()
-        if decided:
-            print(f"Decided {decided} annotated images for the Test reserve, {reserved} of them reserved for Test")
-
-        only = args.only_labels
-        if only is not None:
-            only = [label for label in pool.labels if label in only]  # in Label set order
-        queue = pool.queue(redo=args.redo, only=only)
-        if not queue:
-            what = "annotated for every Label" if only is None else f"checked for {', '.join(only)}"
-            print(f"Nothing to annotate: every image is {what}, or Discarded.")
-            _log_annotate(folder, started, command_line, Summary(), added, only, None)
+        if opened.decided:
+            print(f"Decided {opened.decided} annotated images for the Test reserve, "
+                  f"{opened.reserved} of them reserved for Test")
+        session = opened.session
+        if session is None:
+            print(opened.nothing)
+            log_annotate(folder, started, command_line, Summary(), opened.added, opened.only, None)
             return 0
-
-        session = AnnotationSession(pool, queue, only=only, suggest=suggester,
-                                    suggesting_from=suggester.run if suggester else None)
         try:
             ui(session)
         finally:
-            _log_annotate(folder, started, command_line, session.summary, added, only, session.suggesting_from)
+            log_annotate(folder, started, command_line, session.summary, opened.added, opened.only,
+                         session.suggesting_from)
         return 0
 
 
-def _log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str],
-                  only: list[str] | None, suggesting_from: str | None) -> None:
-    """One line in the Project log, unless the session changed nothing (ADR 0016)."""
-    if not (summary.annotated or summary.background or summary.discarded or added):
-        return
-    append_event(folder, {
-        "event": "annotate", "started": started, "ended": log_now(), "command": command_line,
-        "annotated": summary.annotated, "background": summary.background, "discarded": summary.discarded,
-        "skipped": summary.skipped, "added_labels": added,
-        "checked_labels": only,  # null: every Label (ADR 0034)
-        **({"run": suggesting_from, "suggested": summary.suggested, "kept": summary.kept}
-           if suggesting_from is not None else {}),  # ADR 0045
-    })
+def _split_label(args: argparse.Namespace, ui: Callable[[SplitSession], None],
+                 remote_ui: Callable[[SplitSession, str | None, int | None, str], None], command_line: str) -> int:
+    from jdas.lock import hold_pool
+    from jdas.project import resolve_pool
+
+    starting = args.label is not None or args.into is not None
+    if starting and (args.label is None or args.into is None):
+        raise JdasError("--label and --into go together: the Label to split, and the new Labels")
+    if args.cancel and starting:
+        raise JdasError("--cancel cancels the Label split in progress; it takes no --label or --into")
+    if args.cancel and (args.remote or args.host or args.port is not None):
+        raise JdasError("--cancel opens no window, so --remote, --host and --port do not go with it")
+    if args.remote:
+        ui = _remote(args, remote_ui, "split-label")
+    elif args.host is not None or args.port is not None:
+        raise JdasError("--host and --port are for split-label --remote")
+
+    folder = resolve_pool(args.folder)
+    if not folder.is_dir():
+        raise JdasError(f"{folder} is not a folder")
+    _require_pool(folder)
+    with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
+        started = log_now()
+        pool = Pool.open(folder)
+        if args.cancel:
+            split = pool.cancel_label_split()
+            print(f"Cancelled the Label split of {split.old}: its Boxes are {split.old} again, and "
+                  f"{', '.join(split.new)} left the Label set")
+            append_event(folder, {"event": "split-label", "action": "cancel", "started": started,
+                                  "ended": log_now(), "command": command_line, "old": split.old,
+                                  "new": list(split.new)})
+            return 0
+        if starting:
+            split = pool.start_label_split(args.label.strip(), args.into)
+            print(f"Started a Label split of {split.old} into {', '.join(split.new)}: "
+                  f"{len(pool.split_queue())} Boxes to sort")
+        elif pool.label_split is None:
+            raise JdasError("no Label split is in progress; start one with --label LABEL --into NEW,NEW")
+        session = SplitSession(pool)
+        try:
+            ui(session)
+        finally:
+            log_split(folder, started, command_line, session, "start" if starting else "continue")
+        summary = session.summary
+        def boxes(count: int) -> str:
+            return f"{count} {'Box' if count == 1 else 'Boxes'}"
+
+        print(f"Sorted {boxes(summary.sorted_total)}, deleted {summary.deleted}, skipped {summary.skipped}")
+        if session.finished:
+            print(f"The Label split is finished: {session.split.old} has left the Label set")
+        else:
+            print(f"{boxes(session.boxes_left)} of {session.split.old} left; continue with "
+                  f"'jdas split-label {args.folder}'")
+        return 0
 
 
 def _inspect(

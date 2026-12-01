@@ -1,4 +1,8 @@
-"""Running a remote annotate session: the address, the link and QR code, and the server (ADR 0036)."""
+"""Running a device session: the address, the link and QR code, and the server (ADR 0036, ADR 0047).
+
+`jdas annotate --remote` (jdas.annotate_web.serve) and `jdas split-label --remote`
+(jdas.label_split_web.serve) each make their app (on jdas.device.app) and run it with serve_session.
+"""
 
 from __future__ import annotations
 
@@ -7,13 +11,16 @@ import secrets
 import socket
 import sys
 from collections.abc import Callable
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
-from jdas.annotation import AnnotationSession
 from jdas.errors import JdasError
-from jdas.remote_annotate import LINK_PREFIX
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 DEFAULT_PORT = 8360  # one above jdas serve's 8359
+# What a device session prints before its link, so the Dashboard can find it in the command's output.
+LINK_PREFIX = "Open on your device: "
 MAX_PORT = 65535
 # Tailscale and other VPNs hand out these; like a home network, only the owner's devices are on it.
 _SHARED = ipaddress.ip_network("100.64.0.0/10")
@@ -55,7 +62,7 @@ def choose_host(host: str | None, find: Callable[[], str | None] = lan_address) 
         raise AddressRefused(f"--host {host} would listen on every network at once; pass the address on the "
                              "home network, such as 192.168.1.20")
     if not (address.is_private or address.is_loopback or address in _SHARED):
-        raise AddressRefused(f"{host} is a public address: annotate --remote only listens on a home network "
+        raise AddressRefused(f"{host} is a public address: --remote only listens on a home network "
                              "(such as 192.168.x.x or 10.x.x.x)")
     return host
 
@@ -74,7 +81,7 @@ def listen(host: str, port: int) -> socket.socket:
     return sock
 
 
-def listen_from(host: str, port: int, warn: Callable[[str], None]) -> socket.socket:
+def listen_from(host: str, port: int, warn: Callable[[str], None], command: str) -> socket.socket:
     """A socket on `port`, or else on the first free port after it, with a warning for each taken one."""
     while True:
         try:
@@ -82,7 +89,7 @@ def listen_from(host: str, port: int, warn: Callable[[str], None]) -> socket.soc
         except PortInUse:
             if port == 0 or port >= MAX_PORT:
                 raise
-            warn(f"jdas annotate: warning: port {port} is in use; trying {port + 1}")
+            warn(f"{command}: warning: port {port} is in use; trying {port + 1}")
             port += 1
 
 
@@ -100,15 +107,16 @@ def print_link(url: str, out: TextIO) -> None:
           file=out, flush=True)
 
 
-def run_remote_session(session: AnnotationSession, host: str | None = None, port: int = DEFAULT_PORT,
-                       project: str = "", out: TextIO = sys.stdout) -> None:
-    """Serve `session` until Finish is tapped or Ctrl+C; like closing the window, it drops unsaved Boxes."""
+# Makes the app for one session from its token, address, port, and what ends it.
+MakeApp = Callable[[str, str, int, Callable[[], None]], "FastAPI"]
+
+
+def serve_session(make_app: MakeApp, host: str, port: int = DEFAULT_PORT, out: TextIO = sys.stdout,
+                  command: str = "jdas annotate --remote") -> None:
+    """Serve one session's app (annotate --remote, split-label --remote) until its page finishes it, or Ctrl+C."""
     import uvicorn
 
-    from jdas.remote_annotate.app import create_remote_app
-
-    host = choose_host(host)
-    sock = listen_from(host, port, lambda message: print(message, file=sys.stderr))
+    sock = listen_from(host, port, lambda message: print(message, file=sys.stderr), command)
     port = sock.getsockname()[1]
     token = secrets.token_urlsafe(24)
     server: uvicorn.Server | None = None
@@ -117,9 +125,10 @@ def run_remote_session(session: AnnotationSession, host: str | None = None, port
         if server is not None:
             server.should_exit = True
 
-    app = create_remote_app(session, token, host, port, project=project, finish=finish)
+    app = make_app(token, host, port, finish)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-    print_link(f"http://{host}:{port}/signin?token={token}", out)
+    url = f"http://{host}:{port}/signin?token={token}"
+    print_link(url, out)
     try:
         server.run(sockets=[sock])
     except KeyboardInterrupt:

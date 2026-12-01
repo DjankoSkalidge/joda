@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { api, started, type RunSummary } from "../api/client";
+import { api, started, type AnnotateState, type RunSummary } from "../api/client";
+import { openHere, useWindows } from "../windows";
 import { Modal } from "./Modal";
 
-/** Where annotate opens: a window on this computer, or a page on a phone, tablet or other computer (ADR 0036). */
+/** Where annotate opens: over the Dashboard (ADR 0047), or a page on a phone, tablet or other computer (ADR 0036). */
 export type AnnotateOn = "here" | "device";
 
 const ANNOTATE_ON = "jdas-annotate-on";
@@ -39,11 +40,13 @@ export function AnnotateDialog(props: {
   labels: string[];
   /** The Training runs; those with an ONNX model can suggest Boxes. */
   runs: RunSummary[];
-  /** Why no window can open on this computer (no display), so only a device can be chosen. */
-  hereReason: string | null;
   onClose: () => void;
-  onStarted: (id: string, remote: boolean) => void;
+  /** Annotate opened over the Dashboard, held by jdas serve itself (ADR 0047). */
+  onOpened: (state: AnnotateState) => void;
+  /** annotate --remote started, for a phone or tablet (ADR 0036). */
+  onStarted: (id: string) => void;
 }) {
+  const windows = useWindows();
   const [chosenOn, setChosenOn] = useState<AnnotateOn>(loadAnnotateOn);
   // The unticked Labels, so a Label added later starts ticked.
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -53,7 +56,7 @@ export function AnnotateDialog(props: {
   const models = props.runs.filter((run) => run.onnx).reverse(); // newest first
   // A run deleted since it was chosen: no Suggestions.
   const suggesting = models.some((run) => run.name === suggestFrom) ? suggestFrom : "";
-  const remote = chosenOn === "device" || props.hereReason !== null;
+  const remote = chosenOn === "device";
   const { labels } = props;
   const only = onlyLabels(labels, off);
   const none = labels.length > 0 && labels.every((label) => off.has(label));
@@ -74,14 +77,19 @@ export function AnnotateDialog(props: {
     event.preventDefault();
     setProblem(null);
     setSending(true);
-    const result = await started(
-      api.POST("/api/commands/annotate", {
-        body: { add_labels: [], redo: [], only_labels: only, remote, suggest_from: suggesting || null },
-      }),
-    );
+    const body = { add_labels: [], redo: [], only_labels: only, suggest_from: suggesting || null };
+    if (remote) {
+      const result = await started(api.POST("/api/commands/annotate", { body: { ...body, remote: true } }));
+      setSending(false);
+      if (!result.ok) return setProblem(result.detail);
+      return props.onStarted(result.data.id);
+    }
+    const result = await openHere(windows.inWindow, () => api.POST("/api/annotate", { body }),
+      () => api.POST("/api/commands/annotate", { body: { ...body, remote: false } }));
     setSending(false);
     if (!result.ok) return setProblem(result.detail);
-    props.onStarted(result.data.id, remote);
+    if ("window" in result.data) return windows.onWindow(result.data.window);
+    props.onOpened(result.data.view);
   };
 
   return (
@@ -92,15 +100,15 @@ export function AnnotateDialog(props: {
           <button type="button" className="ghost" onClick={props.onClose} aria-label="Close">✕</button>
         </header>
         <p className="hint">Shows the Pool's Unannotated and Incomplete images, one at a time, to draw their Boxes.</p>
-        <label className={`remote-card ${remote ? "is-on" : ""} ${props.hereReason ? "is-locked" : ""}`}>
+        <label className={`remote-card ${remote ? "is-on" : ""}`}>
           <span className="remote-card-text">
             <strong id="annotate-remote">Annotate on a phone or tablet</strong>
             <span id="annotate-remote-hint" className="hint">
-              {props.hereReason
-                ? `${props.hereReason}, so annotate runs as a page for a device on this network.`
-                : remote
-                  ? "A link and QR code to open on a phone, tablet or another computer on the same Wi-Fi."
-                  : "Off: a window opens on the computer that runs jdas."}
+              {remote
+                ? "A link and QR code to open on a phone, tablet or another computer on the same Wi-Fi."
+                : windows.inWindow
+                  ? "Off: images are annotated in annotate's window on this computer (Prefer Tk windows)."
+                  : "Off: images are annotated right here, over the Dashboard."}
             </span>
           </span>
           <input
@@ -110,7 +118,6 @@ export function AnnotateDialog(props: {
             aria-labelledby="annotate-remote"
             aria-describedby="annotate-remote-hint"
             checked={remote}
-            disabled={props.hereReason !== null}
             onChange={(e) => chooseRemote(e.target.checked)}
           />
         </label>

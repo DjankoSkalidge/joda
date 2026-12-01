@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { api, problemOf, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
+import { openHere, useWindows } from "../windows";
 import { MistakesCheck } from "./AnnotationsPanel";
 import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
@@ -294,6 +295,7 @@ function RunActions(props: {
   const { summary, detail, config } = props;
   const windowsReason = config.windows.reason ?? null;
   const noModel = summary.onnx ? null : "This run has no ONNX model to inspect with";
+  const windows = useWindows();
   const [folder, setFolder] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [mistakes, setMistakes] = useState(false);
@@ -304,12 +306,13 @@ function RunActions(props: {
   const inspect = async (on: "test" | "test_reserve" | "folder") => {
     setProblem(null);
     setOpening(true);
-    const result = await started(
-      api.POST("/api/inspections", { body: { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes } }),
-    );
+    const body = { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes };
+    const result = await openHere(windows.inWindow, () => api.POST("/api/inspections", { body }),
+      () => api.POST("/api/commands/inspect", { body }));
     setOpening(false);
     if (!result.ok) return setProblem(result.detail);
-    props.onInspect(result.data);
+    if ("window" in result.data) return windows.onWindow(result.data.window);
+    props.onInspect(result.data.view);
   };
 
   const stop = async (mode: "test" | "skip-test") => {

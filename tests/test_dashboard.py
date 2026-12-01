@@ -122,7 +122,7 @@ def test_the_project_summary_counts_the_pool(tmp_path):
     assert project_["name"] == "cats"
     assert summary["labels"] == ["cat", "dog", "bird"]
     assert summary["images"] == {"total": 5, "annotated": 0, "background": 1, "incomplete": 1,
-                                 "unannotated": 2, "discarded": 1}
+                                 "unannotated": 2, "discarded": 1, "to_split": 0}
     # a.jpg was checked for cat and dog before bird was added; b.jpg for all three
     assert summary["label_counts"] == [{"label": "cat", "boxes": 2, "images": 1, "checked": 2, "to_check": 0},
                                        {"label": "dog", "boxes": 1, "images": 1, "checked": 2, "to_check": 0},
@@ -468,27 +468,34 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     schema = create_app(project(tmp_path), TOKEN, PORT).openapi()
 
     assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch", "Config", "Command", "InspectionState",
-            "InspectionResult"} <= set(
+            "InspectionResult", "SplitState", "SplitCounts", "AnnotateState", "AnnotateCounts"} <= set(
         schema["components"]["schemas"])
     assert set(schema["paths"]) == {
         "/api/session", "/api/project", "/api/project/name", "/api/runs", "/api/runs/{name}", "/api/config",
         "/api/commands", "/api/commands/{id}", "/api/commands/{id}/stop", "/api/commands/add-to-pool",
         "/api/commands/annotate", "/api/commands/train", "/api/commands/inspect", "/api/commands/test",
         "/api/upload-to-pool", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log", "/api/nudge",
-        "/api/reshuffle", "/api/commands/reshuffle",
+        "/api/reshuffle", "/api/commands/reshuffle", "/api/commands/split-label",
         "/api/inspections", "/api/inspections/{id}", "/api/inspections/{id}/images/{position}",
         "/api/inspections/{id}/next", "/api/inspections/{id}/previous", "/api/inspections/{id}/threshold",
         "/api/inspections/{id}/mark", "/api/inspections/{id}/only-mistakes", "/api/inspections/{id}/tiles",
         "/api/inspections/{id}/stop-scan",
+        "/api/label-split", "/api/label-split/images/{position}", "/api/label-split/sort", "/api/label-split/delete",
+        "/api/label-split/skip",
+        "/api/label-split/back", "/api/annotate", "/api/annotate/images/{position}", "/api/annotate/save",
+        "/api/annotate/skip", "/api/annotate/discard", "/api/annotate/previous",
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "setProjectName", "listRuns", "getRun", "getConfig", "listCommands",
                    "getCommand", "startAddToPool", "startAnnotate", "startTrain", "startInspect", "startTest",
                    "uploadToPool", "stopRun", "deleteRun", "pickFolder", "getLog", "getNudge", "planReshuffle",
-                   "startReshuffle", "stopCommand",
+                   "startReshuffle", "stopCommand", "startSplitLabel",
                    "openInspection", "listInspections", "getInspection", "getInspectionImage", "inspectNext",
                    "inspectPrevious", "setInspectionThreshold", "markInspectionImage", "setInspectionOnlyMistakes",
-                   "setInspectionTiles", "stopInspectionScan", "closeInspection"}
+                   "setInspectionTiles", "stopInspectionScan", "closeInspection",
+                   "openSortBoxes", "getSortBoxes", "getSortBoxesImage", "sortBox", "deleteSortedBox", "skipBox",
+                   "sortBack", "closeSortBoxes", "openAnnotate", "getAnnotate", "getAnnotateImage",
+                   "saveAnnotated", "skipImage", "discardImage", "annotatePrevious", "closeAnnotate"}
     assert "ErrorDetail" in schema["components"]["schemas"]
 
 

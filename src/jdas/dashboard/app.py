@@ -33,35 +33,45 @@ from jdas.dashboard.commands import (
     Refused,
     add_to_pool_args,
     annotate_args,
+    annotate_options,
     check_pool_free,
     delete_run,
     inspect_args,
     inspect_options,
     reshuffle_args,
     reshuffle_preview,
+    split_label_args,
     test_args,
     stop_run,
     train_args,
     upload_args,
     upload_name,
 )
+from jdas.annotate_web.models import AnnotateAt, AnnotateCounts, AnnotateSaveRequest, AnnotateState, boxes_of
+from jdas.dashboard.annotating import NoAnnotating, Annotating
 from jdas.dashboard.inspections import WAIT_LONGEST, Inspections, NoSuchInspection
+from jdas.dashboard.label_splitting import NoLabelSplitting, LabelSplitting
+from jdas.label_split_web.models import SplitAt, SplitCounts, SplitSortRequest, SplitState
 from jdas.dashboard.models import (
     POOL_RUNNING_LOW,
     AddToPoolConfig,
     AddToPoolRequest,
     AnnotateRequest,
+    AnnotatingRequest,
     Command,
     CommandDetail,
     Config,
     ErrorDetail,
     FamilyConfig,
     InspectConfig,
+    SortBoxesRequest,
     InspectionResult,
     InspectionState,
     InspectionSummary,
     InspectRequest,
+    LabelSplitConfig,
     MarkRequest,
+    SplitLabelRequest,
     OptionConfig,
     LogEvent,
     BackgroundRatio,
@@ -100,7 +110,7 @@ from jdas.dashboard.reading import (
 from jdas.errors import JdasError
 from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
-from jdas.pool import DEFAULT_RESERVE_FRACTION, DEFAULT_RESERVE_BACKGROUND_RATIO, Pool
+from jdas.pool import DEFAULT_RESERVE_BACKGROUND_RATIO, DEFAULT_RESERVE_FRACTION, MAX_SPLIT_INTO, MIN_SPLIT_INTO, Pool
 from jdas.project import POOL_DIR, project_name, set_project_name
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.training_run import FAMILIES, OPTIONS, SETTINGS, family_options
@@ -129,16 +139,20 @@ def built_page() -> Path:
 def create_app(
     project: Path, token: str, port: int, page: Path | None = None, commands: Commands | None = None,
     api_docs: bool = False, dev_page: str | None = None, inspections: Inspections | None = None,
+    label_splitting: LabelSplitting | None = None, annotating: Annotating | None = None,
 ) -> FastAPI:
     """The app for one Project. `page` is the built front end's folder (default: the bundled one).
 
     `commands` starts and follows the commands its buttons start; `inspections` holds the Inspections
-    open in the page (ADR 0041); `api_docs` serves /docs, which
-    loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite dev server whose requests are accepted.
+    open in the page (ADR 0041); `annotating` and `label_splitting` hold Annotate and Sort Boxes on this computer
+    (ADR 0047); `api_docs` serves /docs, which loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite
+    dev server whose requests are accepted.
     """
     page = built_page() if page is None else page
     commands = Commands() if commands is None else commands
     inspections = Inspections() if inspections is None else inspections
+    label_splitting = LabelSplitting() if label_splitting is None else label_splitting
+    annotating = Annotating() if annotating is None else annotating
     origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", *([dev_page] if dev_page else [])}
     # Cookies are shared between ports, so each server's has its own name.
     cookie = f"jdas_token_{port}"
@@ -193,6 +207,14 @@ def create_app(
 
     @app.exception_handler(NoSuchInspection)
     async def no_such_inspection(request: Request, error: NoSuchInspection) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @app.exception_handler(NoLabelSplitting)
+    async def no_sorting(request: Request, error: NoLabelSplitting) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @app.exception_handler(NoAnnotating)
+    async def no_annotating(request: Request, error: NoAnnotating) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=404)
 
     @app.exception_handler(JdasError)
@@ -326,6 +348,7 @@ def create_app(
             test_reserve=TestReserveConfig(fraction=DEFAULT_RESERVE_FRACTION,
                                            background_ratio=DEFAULT_RESERVE_BACKGROUND_RATIO),
             windows=Windows(available=commands.windows_reason is None, reason=commands.windows_reason),
+            label_split=LabelSplitConfig(min_into=MIN_SPLIT_INTO, max_into=MAX_SPLIT_INTO),
         )
 
     @app.get("/api/commands", name="listCommands", dependencies=[Depends(signed_in)])
@@ -380,23 +403,39 @@ def create_app(
     @app.post("/api/commands/annotate", name="startAnnotate", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def start_annotate(request: AnnotateRequest) -> Command:
-        """Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label).
+        """Annotate on another device (annotate --remote, ADR 0036), or in its Tk window on this computer (ADR 0047).
 
-        With `remote`, annotate runs on another device (ADR 0036): it needs no display, and its
-        link and QR code come in the command's detail once it has printed them.
+        With `add_labels`, add those Labels first. A device's link and QR code come in the command's
+        detail once it has printed them. The window needs a display (409 otherwise). Annotating
+        over the Dashboard is POST /api/annotate, held by jdas serve itself.
         """
-        if commands.windows_reason and not request.remote:
-            raise Refused(f"{commands.windows_reason}; or annotate on another device")
+        if not request.remote and commands.windows_reason:
+            raise Refused(commands.windows_reason)
         check_pool_free(project)
         labels = Pool.open(project / POOL_DIR).labels if request.add_labels or request.only_labels else []
         suggest_from = find_run(request.suggest_from) if request.suggest_from else None
         return commands.start("annotate", annotate_args(project, labels, request, suggest_from),
                               window=not request.remote)
 
+    @app.post("/api/commands/split-label", name="startSplitLabel", status_code=202,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def start_split_label(request: SplitLabelRequest) -> Command:
+        """Start or continue the Label split on another device (split-label --remote) or in its Tk window, or cancel it.
+
+        A device's link and QR code come in the command's detail once it has printed them. The window
+        needs a display (409 otherwise). Sorting over the Dashboard is POST /api/label-split, held by
+        jdas serve itself (ADR 0046, ADR 0047).
+        """
+        window = request.action != "cancel" and not request.remote
+        if window and commands.windows_reason:
+            raise Refused(commands.windows_reason)
+        check_pool_free(project)
+        return commands.start("split-label", split_label_args(project, request), window=window)
+
     @app.post("/api/commands/{id}/stop", name="stopCommand", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def stop_command(id: str) -> None:
-        """End annotate on another device (annotate --remote) that this server started."""
+        """End annotate on another device (annotate --remote), or a split-label session, that this server started."""
         commands.stop(id)
 
     @app.post("/api/commands/train", name="startTrain", status_code=202,
@@ -501,6 +540,108 @@ def create_app(
     def close_inspection(id: str) -> InspectionResult:
         """Close the Inspection and free its model; its Marked images are in the answer, and nowhere else."""
         return inspections.close(id)
+
+    # --- Annotate in the page (ADR 0047, as ADR 0041) -------------------------------------------
+
+    @app.post("/api/annotate", name="openAnnotate", status_code=201, dependencies=[Depends(signed_in)],
+              responses=_REFUSALS)
+    def open_annotate(request: AnnotatingRequest) -> AnnotateState:
+        """Open annotate on the Pool's queue over the Dashboard; with `add_labels`, add those Labels first.
+
+        It holds the Pool's lock until it is closed (DELETE /api/annotate), so nothing else changes
+        the Pool meanwhile; refused at once as `jdas annotate` would refuse it.
+        """
+        labels = Pool.open(project / POOL_DIR).labels
+        suggest_from = find_run(request.suggest_from) if request.suggest_from else None
+        return annotating.open(project, annotate_options(labels, request, suggest_from))
+
+    @app.get("/api/annotate", name="getAnnotate", dependencies=[Depends(signed_in)])
+    def get_annotate() -> AnnotateState:
+        """Annotate now: the current image and its Boxes; 404 when it is not open."""
+        return annotating.state()
+
+    @app.get("/api/annotate/images/{position}", name="getAnnotateImage", dependencies=[Depends(signed_in)],
+             responses={200: {"content": {"image/jpeg": {}}}})
+    def get_annotate_image(position: int) -> Response:
+        """The image at `position` in the queue, upright, as a JPEG at most 2560 pixels on a side."""
+        # A later Annotate can have another image at this position.
+        return Response(annotating.image(position), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/annotate/save", name="saveAnnotated", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def save_annotated(request: AnnotateSaveRequest) -> AnnotateState:
+        """Save the image at `position` with these Boxes (none: a Background image), and show the next one."""
+        return annotating.save(request.position, boxes_of(request))
+
+    @app.post("/api/annotate/skip", name="skipImage", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def skip_image(request: AnnotateAt) -> AnnotateState:
+        """Leave the image at `position` for later: it stays Unannotated."""
+        return annotating.skip(request.position)
+
+    @app.post("/api/annotate/discard", name="discardImage", dependencies=[Depends(signed_in)],
+              responses=_REFUSALS)
+    def discard_image(request: AnnotateAt) -> AnnotateState:
+        """Never use the image at `position` in a Training set."""
+        return annotating.discard(request.position)
+
+    @app.post("/api/annotate/previous", name="annotatePrevious", dependencies=[Depends(signed_in)],
+              responses=_REFUSALS)
+    def annotate_previous(request: AnnotateAt) -> AnnotateState:
+        """Show the image before, with its Annotation as saved now; unsaved Boxes are dropped."""
+        return annotating.previous(request.position)
+
+    @app.delete("/api/annotate", name="closeAnnotate", dependencies=[Depends(signed_in)])
+    def close_annotate() -> AnnotateCounts:
+        """Close Annotate: its Project log line is written, and the Pool is free again. Unsaved Boxes are dropped."""
+        return annotating.close()
+
+    # --- Sort Boxes in the page (ADR 0046, ADR 0047) -------------------------------------------
+
+    @app.post("/api/label-split", name="openSortBoxes", status_code=201, dependencies=[Depends(signed_in)],
+              responses=_REFUSALS)
+    def open_sort_boxes(request: SortBoxesRequest) -> SplitState:
+        """Start the Label split, or continue it, and sort its Boxes over the Dashboard.
+
+        It holds the Pool's lock until it is closed (DELETE /api/label-split), so nothing else changes the
+        Pool meanwhile; refused at once as `jdas split-label` would refuse it.
+        """
+        return label_splitting.open(project, request)
+
+    @app.get("/api/label-split", name="getSortBoxes", dependencies=[Depends(signed_in)])
+    def get_sort_boxes() -> SplitState:
+        """Sort Boxes now: the Box to sort, and its image's other Boxes; 404 when it is not open."""
+        return label_splitting.state()
+
+    @app.get("/api/label-split/images/{position}", name="getSortBoxesImage", dependencies=[Depends(signed_in)],
+             responses={200: {"content": {"image/jpeg": {}}}})
+    def get_sort_boxes_image(position: int) -> Response:
+        """The image of the Box at `position` in the queue, upright, as a JPEG at most 2560 pixels on a side."""
+        # A later Sort Boxes can have another image at this position.
+        return Response(label_splitting.image(position), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/label-split/sort", name="sortBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def sort_box(request: SplitSortRequest) -> SplitState:
+        """Give the Box at `position` a new Label, saved at once, and show the next one."""
+        return label_splitting.sort(request.position, request.option)
+
+    @app.post("/api/label-split/delete", name="deleteSortedBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def delete_sorted_box(request: SplitAt) -> SplitState:
+        """Delete the Box at `position`: it is not one of the old Label."""
+        return label_splitting.delete(request.position)
+
+    @app.post("/api/label-split/skip", name="skipBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def skip_box(request: SplitAt) -> SplitState:
+        """Leave the Box at `position` undecided, for a later session."""
+        return label_splitting.skip(request.position)
+
+    @app.post("/api/label-split/back", name="sortBack", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def sort_back(request: SplitAt) -> SplitState:
+        """Undo the last decision, and show its Box again."""
+        return label_splitting.back(request.position)
+
+    @app.delete("/api/label-split", name="closeSortBoxes", dependencies=[Depends(signed_in)])
+    def close_sort_boxes() -> SplitCounts:
+        """Close Sort Boxes: its Project log line is written, and the Pool is free again. Every decision is saved."""
+        return label_splitting.close()
 
     @app.get("/api/reshuffle", name="planReshuffle", dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def plan_reshuffle(

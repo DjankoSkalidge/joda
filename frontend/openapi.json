@@ -202,6 +202,192 @@
         "title": "AddToPoolRequest",
         "type": "object"
       },
+      "AnnotateAt": {
+        "description": "Where the page thinks the session is: a request for another position is refused (409).",
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "AnnotateAt",
+        "type": "object"
+      },
+      "AnnotateBox": {
+        "description": "A Box, YOLO-style: centre, width and height, normalised to the upright image (0-1).",
+        "properties": {
+          "cx": {
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "title": "Cy",
+            "type": "number"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "cx",
+          "cy",
+          "w",
+          "h"
+        ],
+        "title": "AnnotateBox",
+        "type": "object"
+      },
+      "AnnotateCounts": {
+        "description": "What happened to images in this session so far.",
+        "properties": {
+          "annotated": {
+            "title": "Annotated",
+            "type": "integer"
+          },
+          "background": {
+            "title": "Background",
+            "type": "integer"
+          },
+          "discarded": {
+            "title": "Discarded",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "of those, saved as they were suggested",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "suggested": {
+            "description": "Suggestions on the images saved (ADR 0045)",
+            "title": "Suggested",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "annotated",
+          "background",
+          "skipped",
+          "discarded",
+          "suggested",
+          "kept"
+        ],
+        "title": "AnnotateCounts",
+        "type": "object"
+      },
+      "AnnotateEditableBox": {
+        "description": "A Box the page edits, as the server has it now.",
+        "properties": {
+          "cx": {
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "title": "Cy",
+            "type": "number"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "a Suggestion, as the model drew it: saved unless deleted (ADR 0045); the page sends it back as a plain Box",
+            "title": "Suggested",
+            "type": "boolean"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "cx",
+          "cy",
+          "w",
+          "h",
+          "suggested"
+        ],
+        "title": "AnnotateEditableBox",
+        "type": "object"
+      },
+      "AnnotateImage": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the image cannot be read; it can then only be Skipped or Discarded",
+            "title": "Error"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "error"
+        ],
+        "title": "AnnotateImage",
+        "type": "object"
+      },
+      "AnnotateLabel": {
+        "properties": {
+          "checking": {
+            "description": "whether this session checks it; Boxes of the others are locked",
+            "title": "Checking",
+            "type": "boolean"
+          },
+          "color": {
+            "description": "the colour it is drawn in, as in the annotate window",
+            "title": "Color",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "description": "its place in the Label set, from 1; the keyboard shortcut for 1-9",
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "number",
+          "color",
+          "checking"
+        ],
+        "title": "AnnotateLabel",
+        "type": "object"
+      },
       "AnnotateNudge": {
         "description": "Why to annotate: Unannotated or Incomplete images are left, which annotate shows (GLOSSARY).",
         "properties": {
@@ -222,7 +408,7 @@
         "type": "object"
       },
       "AnnotateRequest": {
-        "description": "`jdas annotate` on the Project's Pool.",
+        "description": "`jdas annotate` on the Project's Pool: for a phone, tablet or another computer (ADR 0036), or in its window.",
         "properties": {
           "add_labels": {
             "default": [],
@@ -253,7 +439,7 @@
           },
           "remote": {
             "default": false,
-            "description": "on a phone, tablet or another computer on this network, instead of in a window here (annotate --remote, ADR 0036)",
+            "description": "true: on another device; false: annotate's Tk window on this computer, which needs a display (ADR 0047). Over the Dashboard is POST /api/annotate",
             "title": "Remote",
             "type": "boolean"
           },
@@ -271,6 +457,187 @@
           }
         },
         "title": "AnnotateRequest",
+        "type": "object"
+      },
+      "AnnotateSaveRequest": {
+        "properties": {
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotateBox"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "boxes"
+        ],
+        "title": "AnnotateSaveRequest",
+        "type": "object"
+      },
+      "AnnotateState": {
+        "description": "The session as it is now: the current image, its Boxes, and where in the queue it is.",
+        "properties": {
+          "boxes": {
+            "description": "the current image's Boxes as saved, and its Suggestions, which the page edits",
+            "items": {
+              "$ref": "#/components/schemas/AnnotateEditableBox"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "can_go_back": {
+            "title": "Can Go Back",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "every image of the queue has been dealt with",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnnotateImage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null once done"
+          },
+          "label": {
+            "description": "the Label to draw with first: the first one this image still has to be checked for",
+            "title": "Label",
+            "type": "string"
+          },
+          "labels": {
+            "description": "the whole Label set, in order",
+            "items": {
+              "$ref": "#/components/schemas/AnnotateLabel"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "locked": {
+            "description": "Boxes of Labels this session does not check: shown, never edited",
+            "items": {
+              "$ref": "#/components/schemas/AnnotateBox"
+            },
+            "title": "Locked",
+            "type": "array"
+          },
+          "only": {
+            "description": "a session for some Labels only (annotate --only-labels, ADR 0034)",
+            "title": "Only",
+            "type": "boolean"
+          },
+          "position": {
+            "description": "the current image's place in the queue, from 1; total + 1 once done",
+            "title": "Position",
+            "type": "integer"
+          },
+          "project": {
+            "description": "the Project's folder name",
+            "title": "Project",
+            "type": "string"
+          },
+          "still_to_check": {
+            "description": "Labels an Incomplete image has not been checked for yet",
+            "items": {
+              "type": "string"
+            },
+            "title": "Still To Check",
+            "type": "array"
+          },
+          "suggesting_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Training run whose model suggests Boxes (annotate --suggest-from, ADR 0045); null: none",
+            "title": "Suggesting From"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AnnotateCounts"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "labels",
+          "only",
+          "suggesting_from",
+          "position",
+          "total",
+          "done",
+          "image",
+          "label",
+          "still_to_check",
+          "locked",
+          "boxes",
+          "can_go_back",
+          "summary"
+        ],
+        "title": "AnnotateState",
+        "type": "object"
+      },
+      "AnnotatingRequest": {
+        "description": "Annotate over the Dashboard, held by jdas serve itself (ADR 0047): what `jdas annotate` takes.",
+        "properties": {
+          "add_labels": {
+            "default": [],
+            "description": "Labels to add to the end of the Label set (Add Label)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Add Labels",
+            "type": "array"
+          },
+          "only_labels": {
+            "default": [],
+            "description": "check the images for these Labels only (annotate --only-labels, ADR 0034); empty: every Label",
+            "items": {
+              "type": "string"
+            },
+            "title": "Only Labels",
+            "type": "array"
+          },
+          "redo": {
+            "default": [],
+            "description": "only re-open these images",
+            "items": {
+              "type": "string"
+            },
+            "title": "Redo",
+            "type": "array"
+          },
+          "suggest_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Training run whose ONNX model suggests Boxes (annotate --suggest-from, ADR 0045); null: no Suggestions",
+            "title": "Suggest From"
+          }
+        },
+        "title": "AnnotatingRequest",
         "type": "object"
       },
       "Busy": {
@@ -324,7 +691,8 @@
               "train",
               "inspect",
               "test",
-              "reshuffle"
+              "reshuffle",
+              "split-label"
             ],
             "title": "Command",
             "type": "string"
@@ -420,7 +788,8 @@
               "train",
               "inspect",
               "test",
-              "reshuffle"
+              "reshuffle",
+              "split-label"
             ],
             "title": "Command",
             "type": "string"
@@ -462,7 +831,7 @@
                 "type": "null"
               }
             ],
-            "description": "annotate --remote: the link to open on the device (ADR 0036)",
+            "description": "annotate --remote and split-label --remote: the link to open on the device (ADR 0036, 0046)",
             "title": "Link"
           },
           "link_qr": {
@@ -474,7 +843,7 @@
                 "type": "null"
               }
             ],
-            "description": "annotate --remote: the link as a QR code, an SVG data URI",
+            "description": "the link as a QR code, an SVG data URI",
             "title": "Link Qr"
           },
           "marked": {
@@ -543,6 +912,9 @@
           "inspect": {
             "$ref": "#/components/schemas/InspectConfig"
           },
+          "label_split": {
+            "$ref": "#/components/schemas/LabelSplitConfig"
+          },
           "test_reserve": {
             "$ref": "#/components/schemas/TestReserveConfig"
           },
@@ -558,7 +930,8 @@
           "train",
           "inspect",
           "test_reserve",
-          "windows"
+          "windows",
+          "label_split"
         ],
         "title": "Config",
         "type": "object"
@@ -807,6 +1180,12 @@
           "incomplete": {
             "description": "annotated, but not checked for every Label",
             "title": "Incomplete",
+            "type": "integer"
+          },
+          "to_split": {
+            "default": 0,
+            "description": "annotated, with Boxes of a Label split's old Label still to sort, and otherwise checked for every Label annotate checks (ADR 0046)",
+            "title": "To Split",
             "type": "integer"
           },
           "total": {
@@ -1282,6 +1661,62 @@
         "title": "LabelCount",
         "type": "object"
       },
+      "LabelSplitConfig": {
+        "properties": {
+          "max_into": {
+            "description": "the most new Labels a Label is split into",
+            "title": "Max Into",
+            "type": "integer"
+          },
+          "min_into": {
+            "description": "the fewest new Labels a Label is split into",
+            "title": "Min Into",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_into",
+          "max_into"
+        ],
+        "title": "LabelSplitConfig",
+        "type": "object"
+      },
+      "LabelSplitSummary": {
+        "description": "The Label split in progress (ADR 0046).",
+        "properties": {
+          "boxes_left": {
+            "description": "Boxes of the old Label still to sort",
+            "title": "Boxes Left",
+            "type": "integer"
+          },
+          "images_left": {
+            "description": "images with such a Box",
+            "title": "Images Left",
+            "type": "integer"
+          },
+          "new": {
+            "description": "the new Labels, right after it in the Label set",
+            "items": {
+              "type": "string"
+            },
+            "title": "New",
+            "type": "array"
+          },
+          "old": {
+            "description": "the Label being split; it leaves the Label set when the split finishes",
+            "title": "Old",
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new",
+          "boxes_left",
+          "images_left"
+        ],
+        "title": "LabelSplitSummary",
+        "type": "object"
+      },
       "LockHolder": {
         "description": "Who holds a lock; fields are null when its file could not be read.",
         "properties": {
@@ -1330,6 +1765,23 @@
       "LogEvent": {
         "description": "One thing the Project log says happened: an annotate session, an add-to-pool run (ADR 0016), a Reshuffle,\na Training run or the deleting of one (ADR 0038). A run's start and end lines are served as one event.",
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "start",
+                  "continue",
+                  "cancel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "split-label (ADR 0046)",
+            "title": "Action"
+          },
           "added_labels": {
             "description": "annotate: Labels added to the Label set",
             "items": {
@@ -1386,7 +1838,26 @@
                 "type": "null"
               }
             ],
+            "description": "the command line; for a session held by jdas serve, the command that does the same from a terminal (ADR 0047)",
             "title": "Command"
+          },
+          "dashboard": {
+            "default": false,
+            "description": "annotate, split-label: held by jdas serve over its page, not a jdas process (ADR 0047)",
+            "title": "Dashboard",
+            "type": "boolean"
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "split-label: Boxes deleted",
+            "title": "Deleted"
           },
           "discarded": {
             "anyOf": [
@@ -1442,7 +1913,8 @@
               "add-to-pool",
               "reshuffle",
               "train",
-              "delete-run"
+              "delete-run",
+              "split-label"
             ],
             "title": "Event",
             "type": "string"
@@ -1458,6 +1930,18 @@
             ],
             "description": "train, delete-run",
             "title": "Family"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "split-label: the session sorted the last Box, which finished the split",
+            "title": "Finished"
           },
           "into": {
             "anyOf": [
@@ -1507,6 +1991,21 @@
             "description": "train, delete-run: the model it started from, as asked for",
             "title": "Model"
           },
+          "new": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "split-label: the new Labels",
+            "title": "New"
+          },
           "note": {
             "anyOf": [
               {
@@ -1518,6 +2017,18 @@
             ],
             "description": "train, delete-run: why the run was made (train --note)",
             "title": "Note"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "split-label: the Label being split",
+            "title": "Old"
           },
           "out_of": {
             "anyOf": [
@@ -1566,6 +2077,18 @@
             ],
             "description": "annotate: images Skipped",
             "title": "Skipped"
+          },
+          "sorted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "split-label: Boxes given a new Label",
+            "title": "Sorted"
           },
           "source": {
             "anyOf": [
@@ -1773,6 +2296,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AnnotateNudge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitNudge"
               },
               {
                 "type": "null"
@@ -1995,6 +2528,17 @@
             },
             "title": "Label Counts",
             "type": "array"
+          },
+          "label_split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabelSplitSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Label split in progress; null when none"
           },
           "labels": {
             "description": "the Label set, in class-ID order",
@@ -3082,6 +3626,45 @@
         "title": "ShareType",
         "type": "string"
       },
+      "SortBoxesRequest": {
+        "description": "Sort Boxes over the Dashboard, held by jdas serve itself: start the Label split, or continue it (ADR 0046).",
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "continue"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "into": {
+            "default": [],
+            "description": "start: the new Labels, 2 to 6",
+            "items": {
+              "type": "string"
+            },
+            "title": "Into",
+            "type": "array"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "start: the Label to split",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "SortBoxesRequest",
+        "type": "object"
+      },
       "SourceFolder": {
         "properties": {
           "annotated": {
@@ -3131,6 +3714,319 @@
           "left_out"
         ],
         "title": "SourceFolder",
+        "type": "object"
+      },
+      "SplitAt": {
+        "description": "Where the page thinks the session is: a request for another position is refused (409).",
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "SplitAt",
+        "type": "object"
+      },
+      "SplitBox": {
+        "description": "A Box, YOLO-style: centre, width and height, normalised to the upright image (0-1).",
+        "properties": {
+          "cx": {
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "title": "Cy",
+            "type": "number"
+          },
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "cx",
+          "cy",
+          "w",
+          "h"
+        ],
+        "title": "SplitBox",
+        "type": "object"
+      },
+      "SplitCounts": {
+        "description": "What happened to Boxes in this session so far.",
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "sorted": {
+            "description": "Boxes given a new Label",
+            "title": "Sorted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sorted",
+          "deleted",
+          "skipped"
+        ],
+        "title": "SplitCounts",
+        "type": "object"
+      },
+      "SplitLabelRequest": {
+        "description": "`jdas split-label` on the Project's Pool (ADR 0046).",
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "continue",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "into": {
+            "default": [],
+            "description": "start: the new Labels, 2 to 6",
+            "items": {
+              "type": "string"
+            },
+            "title": "Into",
+            "type": "array"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "start: the Label to split",
+            "title": "Label"
+          },
+          "remote": {
+            "default": false,
+            "description": "start, continue: true on another device; false in split-label's Tk window, which needs a display (ADR 0047). Over the Dashboard is POST /api/label-split",
+            "title": "Remote",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "SplitLabelRequest",
+        "type": "object"
+      },
+      "SplitNudge": {
+        "description": "Why to sort Boxes: a Label split is in progress, with Boxes left to sort (ADR 0046).",
+        "properties": {
+          "boxes_left": {
+            "title": "Boxes Left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "boxes_left"
+        ],
+        "title": "SplitNudge",
+        "type": "object"
+      },
+      "SplitOption": {
+        "properties": {
+          "color": {
+            "description": "the colour it is drawn in, as in annotate",
+            "title": "Color",
+            "type": "string"
+          },
+          "label": {
+            "description": "a new Label of the split",
+            "title": "Label",
+            "type": "string"
+          },
+          "number": {
+            "description": "its option number, from 1: the key that chooses it",
+            "title": "Number",
+            "type": "integer"
+          },
+          "sorted": {
+            "description": "Boxes this session gave it",
+            "title": "Sorted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "number",
+          "color",
+          "sorted"
+        ],
+        "title": "SplitOption",
+        "type": "object"
+      },
+      "SplitSortRequest": {
+        "properties": {
+          "option": {
+            "description": "the option number of the new Label, from 1",
+            "title": "Option",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "option"
+        ],
+        "title": "SplitSortRequest",
+        "type": "object"
+      },
+      "SplitState": {
+        "description": "The session as it is now: the Box to sort, its image, and where in the queue it is.",
+        "properties": {
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Box to sort; null once done"
+          },
+          "boxes_left": {
+            "description": "Boxes of the old Label left in the whole Pool, skipped ones included",
+            "title": "Boxes Left",
+            "type": "integer"
+          },
+          "can_go_back": {
+            "title": "Can Go Back",
+            "type": "boolean"
+          },
+          "colors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "the colour of every Label, to draw `others` in",
+            "title": "Colors",
+            "type": "object"
+          },
+          "done": {
+            "description": "every Box of the queue has been dealt with, or the split has finished",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "finished": {
+            "description": "the split has finished: no Box of the old Label is left in the Pool, and the old Label has left the Label set",
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the current Box's image; null once done",
+            "title": "Image"
+          },
+          "next_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the next Box's image, to fetch ahead; null at the end of the queue",
+            "title": "Next Image"
+          },
+          "old": {
+            "description": "the Label being split",
+            "title": "Old",
+            "type": "string"
+          },
+          "old_color": {
+            "title": "Old Color",
+            "type": "string"
+          },
+          "options": {
+            "description": "the new Labels, in order",
+            "items": {
+              "$ref": "#/components/schemas/SplitOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "others": {
+            "description": "the image's other Boxes, for context",
+            "items": {
+              "$ref": "#/components/schemas/SplitBox"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "position": {
+            "description": "the current Box's place in the queue, from 1; total + 1 once done",
+            "title": "Position",
+            "type": "integer"
+          },
+          "project": {
+            "description": "the Project's folder name",
+            "title": "Project",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SplitCounts"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "old",
+          "old_color",
+          "options",
+          "position",
+          "total",
+          "done",
+          "finished",
+          "image",
+          "next_image",
+          "box",
+          "others",
+          "colors",
+          "boxes_left",
+          "can_go_back",
+          "summary"
+        ],
+        "title": "SplitState",
         "type": "object"
       },
       "StopRequest": {
@@ -3664,6 +4560,664 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/annotate": {
+      "delete": {
+        "description": "Close Annotate: its Project log line is written, and the Pool is free again. Unsaved Boxes are dropped.",
+        "operationId": "closeAnnotate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Closeannotate"
+      },
+      "get": {
+        "description": "Annotate now: the current image and its Boxes; 404 when it is not open.",
+        "operationId": "getAnnotate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getannotate"
+      },
+      "post": {
+        "description": "Open annotate on the Pool's queue over the Dashboard; with `add_labels`, add those Labels first.\n\nIt holds the Pool's lock until it is closed (DELETE /api/annotate), so nothing else changes\nthe Pool meanwhile; refused at once as `jdas annotate` would refuse it.",
+        "operationId": "openAnnotate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotatingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Openannotate"
+      }
+    },
+    "/api/annotate/discard": {
+      "post": {
+        "description": "Never use the image at `position` in a Training set.",
+        "operationId": "discardImage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotateAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Discardimage"
+      }
+    },
+    "/api/annotate/images/{position}": {
+      "get": {
+        "description": "The image at `position` in the queue, upright, as a JPEG at most 2560 pixels on a side.",
+        "operationId": "getAnnotateImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "title": "Position",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getannotateimage"
+      }
+    },
+    "/api/annotate/previous": {
+      "post": {
+        "description": "Show the image before, with its Annotation as saved now; unsaved Boxes are dropped.",
+        "operationId": "annotatePrevious",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotateAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Annotateprevious"
+      }
+    },
+    "/api/annotate/save": {
+      "post": {
+        "description": "Save the image at `position` with these Boxes (none: a Background image), and show the next one.",
+        "operationId": "saveAnnotated",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotateSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Saveannotated"
+      }
+    },
+    "/api/annotate/skip": {
+      "post": {
+        "description": "Leave the image at `position` for later: it stays Unannotated.",
+        "operationId": "skipImage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotateAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Skipimage"
+      }
+    },
     "/api/commands": {
       "get": {
         "description": "The commands this server started, oldest first; forgotten when it stops (ADR 0015).",
@@ -3818,7 +5372,7 @@
     },
     "/api/commands/annotate": {
       "post": {
-        "description": "Open annotate on the Project's Pool; with `add_labels`, add those Labels first (Add Label).\n\nWith `remote`, annotate runs on another device (ADR 0036): it needs no display, and its\nlink and QR code come in the command's detail once it has printed them.",
+        "description": "Annotate on another device (annotate --remote, ADR 0036), or in its Tk window on this computer (ADR 0047).\n\nWith `add_labels`, add those Labels first. A device's link and QR code come in the command's\ndetail once it has printed them. The window needs a display (409 otherwise). Annotating\nover the Dashboard is POST /api/annotate, held by jdas serve itself.",
         "operationId": "startAnnotate",
         "requestBody": {
           "content": {
@@ -4113,6 +5667,105 @@
         "summary": "Startreshuffle"
       }
     },
+    "/api/commands/split-label": {
+      "post": {
+        "description": "Start or continue the Label split on another device (split-label --remote) or in its Tk window, or cancel it.\n\nA device's link and QR code come in the command's detail once it has printed them. The window\nneeds a display (409 otherwise). Sorting over the Dashboard is POST /api/label-split, held by\njdas serve itself (ADR 0046, ADR 0047).",
+        "operationId": "startSplitLabel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Startsplitlabel"
+      }
+    },
     "/api/commands/test": {
       "post": {
         "description": "Test Training runs again on the current Test reserve (ADR 0023).",
@@ -4383,7 +6036,7 @@
     },
     "/api/commands/{id}/stop": {
       "post": {
-        "description": "End annotate on another device (annotate --remote) that this server started.",
+        "description": "End annotate on another device (annotate --remote), or a split-label session, that this server started.",
         "operationId": "stopCommand",
         "parameters": [
           {
@@ -5646,6 +7299,664 @@
           }
         },
         "summary": "Setinspectiontiles"
+      }
+    },
+    "/api/label-split": {
+      "delete": {
+        "description": "Close Sort Boxes: its Project log line is written, and the Pool is free again. Every decision is saved.",
+        "operationId": "closeSortBoxes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Closesortboxes"
+      },
+      "get": {
+        "description": "Sort Boxes now: the Box to sort, and its image's other Boxes; 404 when it is not open.",
+        "operationId": "getSortBoxes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getsortboxes"
+      },
+      "post": {
+        "description": "Start the Label split, or continue it, and sort its Boxes over the Dashboard.\n\nIt holds the Pool's lock until it is closed (DELETE /api/label-split), so nothing else changes the\nPool meanwhile; refused at once as `jdas split-label` would refuse it.",
+        "operationId": "openSortBoxes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SortBoxesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Opensortboxes"
+      }
+    },
+    "/api/label-split/back": {
+      "post": {
+        "description": "Undo the last decision, and show its Box again.",
+        "operationId": "sortBack",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Sortback"
+      }
+    },
+    "/api/label-split/delete": {
+      "post": {
+        "description": "Delete the Box at `position`: it is not one of the old Label.",
+        "operationId": "deleteSortedBox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Deletesortedbox"
+      }
+    },
+    "/api/label-split/images/{position}": {
+      "get": {
+        "description": "The image of the Box at `position` in the queue, upright, as a JPEG at most 2560 pixels on a side.",
+        "operationId": "getSortBoxesImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "title": "Position",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getsortboxesimage"
+      }
+    },
+    "/api/label-split/skip": {
+      "post": {
+        "description": "Leave the Box at `position` undecided, for a later session.",
+        "operationId": "skipBox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Skipbox"
+      }
+    },
+    "/api/label-split/sort": {
+      "post": {
+        "description": "Give the Box at `position` a new Label, saved at once, and show the next one.",
+        "operationId": "sortBox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitSortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Sortbox"
       }
     },
     "/api/log": {

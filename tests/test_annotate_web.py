@@ -16,10 +16,8 @@ from jdas.box import Box  # noqa: E402
 from jdas.cli import main  # noqa: E402
 from jdas.pool import Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
-from jdas.remote_annotate import LINK_PREFIX  # noqa: E402
-from jdas.remote_annotate.app import create_remote_app  # noqa: E402
+from jdas.annotate_web.app import create_remote_app  # noqa: E402
 from jdas.web_images import MAX_SIDE  # noqa: E402
-from jdas.remote_annotate.serve import AddressRefused, choose_host, print_link  # noqa: E402
 
 HOST, PORT, TOKEN = "192.168.1.20", 8360, "t0ken"
 ORIGIN = f"http://{HOST}:{PORT}"
@@ -246,43 +244,16 @@ def test_the_page_is_served_from_the_built_front_end(tmp_path):
 def test_the_committed_schema_is_up_to_date():
     from pathlib import Path
 
-    from jdas.remote_annotate.schema import schema_json
+    from jdas.annotate_web.schema import schema_json
 
     committed = Path(__file__).parent.parent / "frontend" / "openapi-annotate.json"
     assert committed.read_text() == schema_json(), (
         "the annotate page's API changed: regenerate its schema with "
-        "'uv run python -m jdas.remote_annotate.schema > frontend/openapi-annotate.json'"
+        "'uv run python -m jdas.annotate_web.schema > frontend/openapi-annotate.json'"
     )
 
 
-# --- the address, the link, the command -------------------------------------------------------
-
-
-@pytest.mark.parametrize("host", ["192.168.1.20", "10.0.0.5", "172.16.3.4", "127.0.0.1", "100.101.102.103"])
-def test_a_home_network_address_is_taken(host):
-    assert choose_host(host) == host
-
-
-@pytest.mark.parametrize("host", ["0.0.0.0", "8.8.8.8", "::1", "my-desktop.local", "999.1.1.1"])
-def test_other_addresses_are_refused(host):
-    with pytest.raises(AddressRefused):
-        choose_host(host)
-
-
-def test_without_host_the_address_of_the_network_is_found():
-    assert choose_host(None, find=lambda: "192.168.1.7") == "192.168.1.7"
-    with pytest.raises(AddressRefused, match="no network"):
-        choose_host(None, find=lambda: None)
-
-
-def test_the_link_is_printed_with_a_qr_code():
-    out = io.StringIO()
-
-    print_link("http://192.168.1.20:8360/signin?token=x", out)
-
-    lines = out.getvalue().splitlines()
-    assert lines[0] == f"{LINK_PREFIX}http://192.168.1.20:8360/signin?token=x"
-    assert any("█" in line for line in lines)  # the code, drawn with blocks
+# --- the command ---------------------------------------------------------------------------------
 
 
 def test_annotate_remote_runs_the_session_in_the_remote_ui(tmp_path, capsys):

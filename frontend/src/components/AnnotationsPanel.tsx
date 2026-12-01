@@ -1,24 +1,27 @@
 import { useState } from "react";
-import { api, started, type Config, type InspectionState, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
+import { api, type AnnotateState, type Config, type InspectionState, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
 import { floatOrNull, formatPercent, usableImages } from "../numbers";
-import { CommandStatus } from "./CommandStatus";
+import { openHere, useWindows } from "../windows";
 
 /** How far each Label is annotated, the Pool's annotation numbers, Add Label, and inspecting the Pool. */
 export function AnnotationsPanel(props: {
   pool?: PoolSummary;
   runs?: RunSummary[];
   config?: Config;
-  onStarted: () => void;
+  /** Annotate opened over the Dashboard (ADR 0047): Add Label's "Add and annotate". */
+  onAnnotate: (state: AnnotateState) => void;
   onInspect: (inspection: InspectionState) => void;
+  /** Open Split Label's dialog (ADR 0046). */
+  onSplit: () => void;
 }) {
-  const { pool, runs, config, onStarted } = props;
+  const { pool, runs, config } = props;
   if (!pool || !config) return <p className="muted">…</p>;
   return (
     <div className="panel-columns three">
       <section>
         <h3>Annotated per Label</h3>
         <LabelProgress pool={pool} />
-        <AddLabel pool={pool} config={config} onStarted={onStarted} />
+        <AddLabel pool={pool} onAnnotate={props.onAnnotate} onSplit={props.onSplit} />
       </section>
       <section>
         <h3>Annotation numbers</h3>
@@ -75,14 +78,22 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
           </tr>
         </thead>
         <tbody>
-          {pool.label_counts.map((count) => (
-            <tr key={count.label}>
-              <td>{count.label}</td>
-              <td className="number">{count.boxes.toLocaleString()}</td>
-              <td className="number">{count.images.toLocaleString()}</td>
-              <td className="number">{count.to_check.toLocaleString()}</td>
-            </tr>
-          ))}
+          {pool.label_counts.map((count) => {
+            const splitting = pool.label_split?.old === count.label;
+            return (
+              <tr key={count.label}>
+                <td>
+                  {count.label}
+                  {splitting && <span className="muted small"> · being split</span>}
+                </td>
+                <td className="number">{count.boxes.toLocaleString()}</td>
+                <td className="number">{count.images.toLocaleString()}</td>
+                <td className="number" title={splitting ? "Being split: annotate checks the new Labels instead" : undefined}>
+                  {splitting ? "–" : count.to_check.toLocaleString()}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       <dl className="stat-list">
@@ -98,30 +109,46 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
           <dt>Unannotated</dt>
           <dd>{images.unannotated.toLocaleString()}</dd>
         </div>
+        {pool.label_split && (
+          <div title="Images with Boxes of the Label being split still to sort; Sort Boxes finishes them, not annotate">
+            <dt>To split</dt>
+            <dd>{images.to_split.toLocaleString()}</dd>
+          </div>
+        )}
       </dl>
     </>
   );
 }
 
-function AddLabel(props: { pool: PoolSummary; config: Config; onStarted: () => void }) {
+function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState) => void; onSplit: () => void }) {
+  const windows = useWindows();
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const [commandId, setCommandId] = useState<string | null>(null);
-  const reason = props.config.windows.reason ?? (props.pool.open_in ? "The Pool is open in another command" : null);
+  const reason = props.pool.open_in ? "The Pool is open in another command" : null;
+  const split = props.pool.label_split;
+  const splitReason = split
+    ? `${split.old} is being split already: continue or cancel it with Sort Boxes`
+    : props.pool.open_in
+      ? "The Pool is open in another command"
+      : props.pool.label_counts.some((count) => count.boxes > 0)
+        ? null
+        : "No Label has Boxes to split yet";
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [label.trim()], redo: [], only_labels: [], remote: false } }));
+    const body = { add_labels: [label.trim()], redo: [], only_labels: [] };
+    const result = await openHere(windows.inWindow, () => api.POST("/api/annotate", { body }),
+      () => api.POST("/api/commands/annotate", { body: { ...body, remote: false } }));
     if (!result.ok) {
       setProblem(result.detail);
       return;
     }
-    setCommandId(result.data.id);
     setLabel("");
     setAdding(false);
-    props.onStarted();
+    if ("window" in result.data) return windows.onWindow(result.data.window);
+    props.onAnnotate(result.data.view);
   };
 
   return (
@@ -144,9 +171,15 @@ function AddLabel(props: { pool: PoolSummary; config: Config; onStarted: () => v
           </button>
         </form>
       ) : (
-        <button type="button" onClick={() => setAdding(true)} disabled={reason !== null} title={reason ?? undefined}>
-          + Add Label
-        </button>
+        <div className="button-row">
+          <button type="button" onClick={() => setAdding(true)} disabled={reason !== null} title={reason ?? undefined}>
+            + Add Label
+          </button>
+          <button type="button" onClick={props.onSplit} disabled={splitReason !== null}
+            title={splitReason ?? "Sort the Boxes of one Label into new ones, such as hand into left_hand and right_hand"}>
+            Split Label
+          </button>
+        </div>
       )}
       {adding && (
         <p className="hint">
@@ -154,7 +187,6 @@ function AddLabel(props: { pool: PoolSummary; config: Config; onStarted: () => v
         </p>
       )}
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-      <CommandStatus id={commandId} running="Annotate is open…" done="Annotate closed." onEnd={props.onStarted} />
     </div>
   );
 }
@@ -170,6 +202,7 @@ const STATUS_WORDS: Record<StatusName, string> = {
 function InspectPool(props: { runs: RunSummary[]; config: Config; onInspect: (inspection: InspectionState) => void }) {
   const models = props.runs.filter((run) => run.onnx).reverse();
   const [run, setRun] = useState("");
+  const windows = useWindows();
   const [statuses, setStatuses] = useState<StatusName[]>(["unannotated"]);
   const [confidence, setConfidence] = useState("");
   const [mistakes, setMistakes] = useState(false);
@@ -186,14 +219,13 @@ function InspectPool(props: { runs: RunSummary[]; config: Config; onInspect: (in
     event.preventDefault();
     setProblem(null);
     setOpening(true);
-    const result = await started(
-      api.POST("/api/inspections", {
-        body: { run: chosen, on: "pool", status: statuses, min_confidence: floatOrNull(confidence), mistakes },
-      }),
-    );
+    const body = { run: chosen, on: "pool" as const, status: statuses, min_confidence: floatOrNull(confidence), mistakes };
+    const result = await openHere(windows.inWindow, () => api.POST("/api/inspections", { body }),
+      () => api.POST("/api/commands/inspect", { body }));
     setOpening(false);
     if (!result.ok) return setProblem(result.detail);
-    props.onInspect(result.data);
+    if ("window" in result.data) return windows.onWindow(result.data.window);
+    props.onInspect(result.data.view);
   };
 
   return (
@@ -256,18 +288,20 @@ export function MistakesCheck(props: { checked: boolean; onChange: (checked: boo
 }
 
 /** After an Inspection: its Marked images, and a button to re-annotate just those. */
-export function Marked(props: { marked: string[]; windowsReason: string | null; onStarted: () => void }) {
+export function Marked(props: { marked: string[]; onAnnotate: (state: AnnotateState) => void }) {
+  const windows = useWindows();
   const [problem, setProblem] = useState<string | null>(null);
-  const [redoId, setRedoId] = useState<string | null>(null);
   const { marked } = props;
   if (marked.length === 0) return null;
 
   const redo = async () => {
     setProblem(null);
-    const result = await started(api.POST("/api/commands/annotate", { body: { add_labels: [], redo: marked, only_labels: [], remote: false } }));
+    const body = { add_labels: [], redo: marked, only_labels: [] };
+    const result = await openHere(windows.inWindow, () => api.POST("/api/annotate", { body }),
+      () => api.POST("/api/commands/annotate", { body: { ...body, remote: false } }));
     if (!result.ok) return setProblem(result.detail);
-    setRedoId(result.data.id);
-    props.onStarted();
+    if ("window" in result.data) return windows.onWindow(result.data.window);
+    props.onAnnotate(result.data.view); // over the Dashboard (ADR 0047)
   };
 
   return (
@@ -275,11 +309,10 @@ export function Marked(props: { marked: string[]; windowsReason: string | null; 
       <p>
         {marked.length} marked image{marked.length === 1 ? "" : "s"}: <span className="muted">{marked.slice(0, 8).join(", ")}{marked.length > 8 ? ", …" : ""}</span>
       </p>
-      <button type="button" onClick={redo} disabled={props.windowsReason !== null} title={props.windowsReason ?? undefined}>
+      <button type="button" onClick={redo}>
         Re-annotate the marked images
       </button>
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-      <CommandStatus id={redoId} running="Annotate is open…" done="Annotate closed." onEnd={props.onStarted} />
     </div>
   );
 }

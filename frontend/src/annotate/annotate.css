@@ -1,52 +1,19 @@
-/* The annotate page (annotate --remote, ADR 0036): the Dashboard's dark look, made for touch first. */
-:root {
-  --bg: #000;
-  --surface: #0e0b0d;
-  --raised: #1a1418;
-  --fg: #f6eff2;
-  --muted: #a3979d;
-  --line: #2b2328;
-  --rose: #ff4d8f;
-  --red: #ff2e3c;
-  --failed: #ff8080;
+/* The annotate view (ADR 0036, ADR 0047): on annotate --remote's own page (with page.css), and over the
+   Dashboard. Every rule is under .annotate-view, so it never touches the Dashboard. */
+
+.annotate-view {
   --stage: #141014;
-  --radius: 10px;
   --tap: 44px; /* the smallest a finger hits reliably */
-  color-scheme: dark;
+  color: var(--fg);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 15px;
 }
-
-* { box-sizing: border-box; }
-html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
-body { overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
-h1, h2, h3 { margin: 0; font-weight: 600; }
-.muted { color: var(--muted); }
-
-button {
-  font: inherit;
-  color: inherit;
-  min-height: var(--tap);
-  padding: 0 1rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--raised);
-  cursor: pointer;
-  touch-action: manipulation; /* no double-tap zoom on a button */
-  -webkit-tap-highlight-color: transparent;
-  user-select: none;
-  -webkit-user-select: none;
-}
-button:hover:not(:disabled) { border-color: var(--muted); }
-button:active:not(:disabled) { transform: scale(0.97); }
-button:disabled { opacity: 0.4; cursor: not-allowed; }
-button.primary { background: linear-gradient(90deg, var(--rose), var(--red)); border-color: transparent; color: #fff; font-weight: 600; }
-button.danger { border-color: color-mix(in srgb, var(--failed) 55%, transparent); color: var(--failed); }
-button.ghost { background: none; border-color: transparent; color: var(--muted); }
+.annotate-view button { min-height: var(--tap); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.annotate-view .muted { color: var(--muted); }
+.annotate-view.message h1 { margin: 0; font-weight: 600; }
 
 /* --- the layout: bars around the image, the image takes what is left ---------------------- */
 
-.annotate {
+.annotate-view.annotate {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   height: 100vh;
@@ -56,19 +23,19 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
   -webkit-user-select: none;
 }
 
-.bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; min-width: 0; }
-.top-bar { justify-content: space-between; border-bottom: 1px solid var(--line); }
-.where { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; overflow: hidden; white-space: nowrap; }
-.project { font-weight: 700; background: linear-gradient(90deg, #ff7ab8, var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.position { font-variant-numeric: tabular-nums; }
-.name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.checking { color: #79c0ff; font-size: 0.85rem; }
-.top-actions { display: flex; gap: 0.4rem; flex: none; }
+.annotate-view .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; min-width: 0; }
+.annotate-view .top-bar { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.annotate-view .where { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; overflow: hidden; white-space: nowrap; }
+.annotate-view .project { font-weight: 700; background: linear-gradient(90deg, #ff7ab8, var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.annotate-view .position { font-variant-numeric: tabular-nums; }
+.annotate-view .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.annotate-view .checking { color: #79c0ff; font-size: 0.85rem; }
+.annotate-view .top-actions { display: flex; gap: 0.4rem; flex: none; }
 
-.label-bar { justify-content: space-between; }
-.labels { display: flex; gap: 0.4rem; overflow-x: auto; min-width: 0; scrollbar-width: none; padding: 2px; }
-.labels::-webkit-scrollbar { display: none; }
-.label-chip {
+.annotate-view .label-bar { justify-content: space-between; }
+.annotate-view .labels { display: flex; gap: 0.4rem; overflow-x: auto; min-width: 0; scrollbar-width: none; padding: 2px; }
+.annotate-view .labels::-webkit-scrollbar { display: none; }
+.annotate-view .label-chip {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -76,20 +43,20 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
   border-color: color-mix(in srgb, var(--chip) 50%, transparent);
   background: color-mix(in srgb, var(--chip) 12%, var(--surface));
 }
-.label-chip.is-current { background: var(--chip); color: #000; font-weight: 600; border-color: var(--chip); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--chip); }
-.chip-number { font-size: 0.75rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
-.tools { display: flex; gap: 0.4rem; flex: none; }
+.annotate-view .label-chip.is-current { background: var(--chip); color: #000; font-weight: 600; border-color: var(--chip); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--chip); }
+.annotate-view .chip-number { font-size: 0.75rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.annotate-view .tools { display: flex; gap: 0.4rem; flex: none; }
 
-.action-bar { border-top: 1px solid var(--line); gap: 0.5rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
-.action { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 5.5rem; min-height: 52px; line-height: 1.15; }
-.action.primary { min-width: 9rem; }
-.action-swipe { font-size: 0.7rem; opacity: 0.6; font-weight: 400; }
-.spacer { flex: 1; }
-.box-count { color: var(--muted); font-size: 0.85rem; text-align: right; }
+.annotate-view .action-bar { border-top: 1px solid var(--line); gap: 0.5rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.annotate-view .action { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 5.5rem; min-height: 52px; line-height: 1.15; }
+.annotate-view .action.primary { min-width: 9rem; }
+.annotate-view .action-swipe { font-size: 0.7rem; opacity: 0.6; font-weight: 400; }
+.annotate-view .spacer { flex: 1; }
+.annotate-view .box-count { color: var(--muted); font-size: 0.85rem; text-align: right; }
 
 /* --- the image ----------------------------------------------------------------------------- */
 
-.stage {
+.annotate-view .stage {
   position: relative;
   overflow: hidden;
   background: var(--stage);
@@ -97,20 +64,20 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
   -webkit-touch-callout: none;
   cursor: crosshair;
 }
-.stage img { position: absolute; max-width: none; pointer-events: none; -webkit-user-drag: none; }
-.stage-boxes { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-.box rect { fill: none; stroke-width: 2.5; }
-.box rect.tag { stroke: none; }
-.box text { font: 600 12px ui-sans-serif, system-ui, sans-serif; }
-.box.is-locked rect { stroke-dasharray: 7 5; stroke-width: 2; }
-.box.is-suggested rect:first-child { stroke-dasharray: 2 4; stroke-linecap: round; }
-.box.is-suggested rect.tag { opacity: 0.75; }
-.box.is-selected rect:first-child { stroke-width: 4; fill: rgba(255, 255, 255, 0.08); }
-.handle { fill: #fff; stroke-width: 3; }
-.band { fill: rgba(255, 255, 255, 0.06); stroke-width: 2; stroke-dasharray: 6 3; }
-.stage-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; white-space: pre-line; color: var(--muted); }
+.annotate-view .stage img { position: absolute; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+.annotate-view .stage-boxes { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.annotate-view .box rect { fill: none; stroke-width: 2.5; }
+.annotate-view .box rect.tag { stroke: none; }
+.annotate-view .box text { font: 600 12px ui-sans-serif, system-ui, sans-serif; }
+.annotate-view .box.is-locked rect { stroke-dasharray: 7 5; stroke-width: 2; }
+.annotate-view .box.is-suggested rect:first-child { stroke-dasharray: 2 4; stroke-linecap: round; }
+.annotate-view .box.is-suggested rect.tag { opacity: 0.75; }
+.annotate-view .box.is-selected rect:first-child { stroke-width: 4; fill: rgba(255, 255, 255, 0.08); }
+.annotate-view .handle { fill: #fff; stroke-width: 3; }
+.annotate-view .band { fill: rgba(255, 255, 255, 0.06); stroke-width: 2; stroke-dasharray: 6 3; }
+.annotate-view .stage-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; white-space: pre-line; color: var(--muted); }
 
-.hold-ring {
+.annotate-view .hold-ring {
   position: absolute;
   width: 64px;
   height: 64px;
@@ -122,7 +89,7 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 }
 @keyframes hold { from { transform: scale(1.6); opacity: 0; } to { transform: scale(0.6); opacity: 0.9; } }
 
-.swipe-hint {
+.annotate-view .swipe-hint {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -136,12 +103,12 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
   pointer-events: none;
   white-space: nowrap;
 }
-.swipe-hint.is-ready { border-color: #fff; }
-.swipe-hint.swipe-save.is-ready { background: linear-gradient(90deg, var(--rose), var(--red)); }
-.swipe-hint.swipe-discard.is-ready { background: #5a1418; border-color: var(--failed); }
-.swipe-arrow { font-size: 1.4rem; }
+.annotate-view .swipe-hint.is-ready { border-color: #fff; }
+.annotate-view .swipe-hint.swipe-save.is-ready { background: linear-gradient(90deg, var(--rose), var(--red)); }
+.annotate-view .swipe-hint.swipe-discard.is-ready { background: #5a1418; border-color: var(--failed); }
+.annotate-view .swipe-arrow { font-size: 1.4rem; }
 /* After the finger lifts: fully shown at once, held, then faded, over the next image. */
-.swipe-hint.is-done { animation-name: swipe-done; animation-timing-function: ease-in; animation-fill-mode: forwards; }
+.annotate-view .swipe-hint.is-done { animation-name: swipe-done; animation-timing-function: ease-in; animation-fill-mode: forwards; }
 @keyframes swipe-done {
   0% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
   20% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -151,7 +118,7 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 
 /* --- messages, toasts, help -------------------------------------------------------------- */
 
-.message {
+.annotate-view.message {
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -161,13 +128,13 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
   padding: 2rem;
   text-align: center;
 }
-.message p { max-width: 30rem; color: var(--muted); margin: 0; }
-.message-actions { display: flex; gap: 0.75rem; }
-.summary { display: grid; grid-template-columns: auto auto; gap: 0.3rem 1.5rem; margin: 0; }
-.summary dt { color: var(--muted); text-align: right; }
-.summary dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; }
+.annotate-view.message p { max-width: 30rem; color: var(--muted); margin: 0; }
+.annotate-view .message-actions { display: flex; gap: 0.75rem; }
+.annotate-view .summary { display: grid; grid-template-columns: auto auto; gap: 0.3rem 1.5rem; margin: 0; }
+.annotate-view .summary dt { color: var(--muted); text-align: right; }
+.annotate-view .summary dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; }
 
-.toast {
+.annotate-view .toast {
   position: fixed;
   left: 50%;
   bottom: calc(80px + env(safe-area-inset-bottom));
@@ -184,29 +151,29 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
 }
 
-.help { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: grid; place-items: center; padding: 1rem; z-index: 10; }
-.help-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; max-width: 46rem; width: 100%; max-height: 100%; overflow: auto; }
-.help-card h2 { margin-bottom: 1rem; }
-.help-card h3 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin-bottom: 0.5rem; }
-.help-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
-.help-card ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.4rem; line-height: 1.4; }
-.help-card button { margin-top: 0.5rem; }
+.annotate-view .help { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: grid; place-items: center; padding: 1rem; z-index: 10; }
+.annotate-view .help-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; max-width: 46rem; width: 100%; max-height: 100%; overflow: auto; }
+.annotate-view .help-card h2 { margin-bottom: 1rem; }
+.annotate-view .help-card h3 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin-bottom: 0.5rem; }
+.annotate-view .help-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+.annotate-view .help-card ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.4rem; line-height: 1.4; }
+.annotate-view .help-card button { margin-top: 0.5rem; }
 
 /* --- phones -------------------------------------------------------------------------------- */
 
 @media (max-width: 640px) {
-  .bar { padding: 0.35rem 0.5rem; gap: 0.35rem; }
-  .project, .checking { display: none; }
-  .labels { flex: 1; } /* the Labels scroll sideways; Undo and Delete stay beside them */
-  .tools button { padding: 0 0.6rem; }
-  .action { min-width: 0; flex: 1; padding: 0 0.4rem; }
-  .action.primary { flex: 1.6; min-width: 0; }
-  .spacer, .box-count { display: none; }
-  .help-columns { grid-template-columns: 1fr; }
+  .annotate-view .bar { padding: 0.35rem 0.5rem; gap: 0.35rem; }
+  .annotate-view .project, .annotate-view .checking { display: none; }
+  .annotate-view .labels { flex: 1; } /* the Labels scroll sideways; Undo and Delete stay beside them */
+  .annotate-view .tools button { padding: 0 0.6rem; }
+  .annotate-view .action { min-width: 0; flex: 1; padding: 0 0.4rem; }
+  .annotate-view .action.primary { flex: 1.6; min-width: 0; }
+  .annotate-view .spacer, .annotate-view .box-count { display: none; }
+  .annotate-view .help-columns { grid-template-columns: 1fr; }
 }
 /* A phone on its side: little height, so thinner bars. */
 @media (max-height: 500px) {
-  .top-bar { padding-top: 0.15rem; padding-bottom: 0.15rem; }
-  .action { min-height: var(--tap); }
-  .action-swipe { display: none; }
+  .annotate-view .top-bar { padding-top: 0.15rem; padding-bottom: 0.15rem; }
+  .annotate-view .action { min-height: var(--tap); }
+  .annotate-view .action-swipe { display: none; }
 }

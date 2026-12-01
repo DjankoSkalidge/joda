@@ -40,6 +40,8 @@ class ImageCounts(BaseModel):
     annotated: int = Field(description="annotated, with at least one Box, for the whole Label set")
     background: int = Field(description="Background images: annotated with zero Boxes")
     incomplete: int = Field(description="annotated, but not checked for every Label")
+    to_split: int = Field(0, description="annotated, with Boxes of a Label split's old Label still to sort, and "
+                          "otherwise checked for every Label annotate checks (ADR 0046)")
     unannotated: int
     discarded: int = Field(description="never part of a Training set")
 
@@ -83,6 +85,15 @@ class SourceFolder(BaseModel):
     left_out: bool = Field(description="the newest Training run from this Pool left it out")
 
 
+class LabelSplitSummary(BaseModel):
+    """The Label split in progress (ADR 0046)."""
+
+    old: str = Field(description="the Label being split; it leaves the Label set when the split finishes")
+    new: list[str] = Field(description="the new Labels, right after it in the Label set")
+    boxes_left: int = Field(description="Boxes of the old Label still to sort")
+    images_left: int = Field(description="images with such a Box")
+
+
 class PoolSummary(BaseModel):
     labels: list[str] = Field(description="the Label set, in class-ID order")
     open_in: LockHolder | None = Field(
@@ -92,6 +103,7 @@ class PoolSummary(BaseModel):
     missing: int = Field(description="images recorded in the Metadata file but no longer in the folder")
     label_counts: list[LabelCount]
     test_reserve: TestReserveSummary
+    label_split: LabelSplitSummary | None = Field(None, description="the Label split in progress; null when none")
     source_folders: list[SourceFolder] = Field(
         description="the Source folders, as a short list that splits the biggest first; the folders the newest "
         "run from this Pool left out are always listed, with left_out set (ADR 0028)"
@@ -161,12 +173,19 @@ class TrainNudge(BaseModel):
     draw: int | None = Field(None, description="new_draw: the Pool's Reserve draw, that no model is trained under yet")
 
 
+class SplitNudge(BaseModel):
+    """Why to sort Boxes: a Label split is in progress, with Boxes left to sort (ADR 0046)."""
+
+    boxes_left: int
+
+
 class Nudges(BaseModel):
     """The Nudge for each step, shown under its button; null when there is no reason to take that step now."""
 
     add_to_pool: AddToPoolNudge | None
     annotate: AnnotateNudge | None
     train: TrainNudge | None
+    split: SplitNudge | None = None
 
 
 class OwnScores(BaseModel):
@@ -292,10 +311,13 @@ class LogEvent(BaseModel):
     """One thing the Project log says happened: an annotate session, an add-to-pool run (ADR 0016), a Reshuffle,
     a Training run or the deleting of one (ADR 0038). A run's start and end lines are served as one event."""
 
-    event: Literal["annotate", "add-to-pool", "reshuffle", "train", "delete-run"]
+    event: Literal["annotate", "add-to-pool", "reshuffle", "train", "delete-run", "split-label"]
     started: str | None = Field(description="ISO 8601")
     ended: str | None = Field(description="ISO 8601; null for a Training run that is running or crashed")
-    command: str | None
+    command: str | None = Field(description="the command line; for a session held by jdas serve, the command "
+                                "that does the same from a terminal (ADR 0047)")
+    dashboard: bool = Field(False, description="annotate, split-label: held by jdas serve over its page, "
+                            "not a jdas process (ADR 0047)")
     annotated: int | None = Field(description="annotate: images saved with Boxes")
     background: int | None = Field(description="annotate: images saved as Background images")
     discarded: int | None = Field(description="annotate: images Discarded")
@@ -325,11 +347,18 @@ class LogEvent(BaseModel):
     map50_95: float | None = Field(None, description="train: its own test's score, when it was tested; "
                                    "delete-run: its newest test's")
     trained: str | None = Field(None, description="delete-run: when the run started training")
+    action: Literal["start", "continue", "cancel"] | None = Field(None, description="split-label (ADR 0046)")
+    old: str | None = Field(None, description="split-label: the Label being split")
+    new: list[str] | None = Field(None, description="split-label: the new Labels")
+    sorted: int | None = Field(None, description="split-label: Boxes given a new Label")
+    deleted: int | None = Field(None, description="split-label: Boxes deleted")
+    finished: bool | None = Field(None, description="split-label: the session sorted the last Box, which "
+                                  "finished the split")
 
 
 # --- starting commands (ADR 0015) --------------------------------------------------------
 
-CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test", "reshuffle"]
+CommandName = Literal["add-to-pool", "annotate", "train", "inspect", "test", "reshuffle", "split-label"]
 StatusName = Literal["annotated", "background", "incomplete", "unannotated", "discarded"]
 
 
@@ -349,8 +378,9 @@ class Command(BaseModel):
 class CommandDetail(Command):
     stdout: str = Field(description="the end of what it printed on stdout")
     stderr: str = Field(description="the end of what it printed on stderr: progress, warnings and errors")
-    link: str | None = Field(None, description="annotate --remote: the link to open on the device (ADR 0036)")
-    link_qr: str | None = Field(None, description="annotate --remote: the link as a QR code, an SVG data URI")
+    link: str | None = Field(None, description="annotate --remote and split-label --remote: the link to open on "
+                             "the device (ADR 0036, 0046)")
+    link_qr: str | None = Field(None, description="the link as a QR code, an SVG data URI")
 
 
 class AddToPoolRequest(BaseModel):
@@ -369,17 +399,40 @@ class AddToPoolRequest(BaseModel):
     ignore_folder: list[str] = []
 
 
-class AnnotateRequest(BaseModel):
-    """`jdas annotate` on the Project's Pool."""
+class AnnotatingRequest(BaseModel):
+    """Annotate over the Dashboard, held by jdas serve itself (ADR 0047): what `jdas annotate` takes."""
 
     add_labels: list[str] = Field(default=[], description="Labels to add to the end of the Label set (Add Label)")
     redo: list[str] = Field(default=[], description="only re-open these images")
     only_labels: list[str] = Field(default=[], description="check the images for these Labels only "
                                    "(annotate --only-labels, ADR 0034); empty: every Label")
-    remote: bool = Field(default=False, description="on a phone, tablet or another computer on this network, "
-                         "instead of in a window here (annotate --remote, ADR 0036)")
     suggest_from: str | None = Field(default=None, description="the Training run whose ONNX model suggests Boxes "
                                      "(annotate --suggest-from, ADR 0045); null: no Suggestions")
+
+
+class AnnotateRequest(AnnotatingRequest):
+    """`jdas annotate` on the Project's Pool: for a phone, tablet or another computer (ADR 0036), or in its window."""
+
+    remote: bool = Field(default=False, description="true: on another device; false: annotate's Tk window on this "
+                         "computer, which needs a display (ADR 0047). Over the Dashboard is POST /api/annotate")
+
+
+class SplitLabelRequest(BaseModel):
+    """`jdas split-label` on the Project's Pool (ADR 0046)."""
+
+    action: Literal["start", "continue", "cancel"]
+    label: str | None = Field(None, description="start: the Label to split")
+    into: list[str] = Field(default=[], description="start: the new Labels, 2 to 6")
+    remote: bool = Field(default=False, description="start, continue: true on another device; false in split-label's "
+                         "Tk window, which needs a display (ADR 0047). Over the Dashboard is POST /api/label-split")
+
+
+class SortBoxesRequest(BaseModel):
+    """Sort Boxes over the Dashboard, held by jdas serve itself: start the Label split, or continue it (ADR 0046)."""
+
+    action: Literal["start", "continue"]
+    label: str | None = Field(None, description="start: the Label to split")
+    into: list[str] = Field(default=[], description="start: the new Labels, 2 to 6")
 
 
 class TrainRequest(BaseModel):
@@ -661,9 +714,15 @@ class Windows(BaseModel):
     reason: str | None = Field(description="why not, when they cannot")
 
 
+class LabelSplitConfig(BaseModel):
+    min_into: int = Field(description="the fewest new Labels a Label is split into")
+    max_into: int = Field(description="the most new Labels a Label is split into")
+
+
 class Config(BaseModel):
     add_to_pool: AddToPoolConfig
     train: TrainConfig
     inspect: InspectConfig
     test_reserve: TestReserveConfig
     windows: Windows
+    label_split: LabelSplitConfig

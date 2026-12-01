@@ -1,7 +1,7 @@
 {
   "components": {
     "schemas": {
-      "At": {
+      "AnnotateAt": {
         "description": "Where the page thinks the session is: a request for another position is refused (409).",
         "properties": {
           "position": {
@@ -12,10 +12,10 @@
         "required": [
           "position"
         ],
-        "title": "At",
+        "title": "AnnotateAt",
         "type": "object"
       },
-      "BoxModel": {
+      "AnnotateBox": {
         "description": "A Box, YOLO-style: centre, width and height, normalised to the upright image (0-1).",
         "properties": {
           "cx": {
@@ -46,10 +46,51 @@
           "w",
           "h"
         ],
-        "title": "BoxModel",
+        "title": "AnnotateBox",
         "type": "object"
       },
-      "EditableBox": {
+      "AnnotateCounts": {
+        "description": "What happened to images in this session so far.",
+        "properties": {
+          "annotated": {
+            "title": "Annotated",
+            "type": "integer"
+          },
+          "background": {
+            "title": "Background",
+            "type": "integer"
+          },
+          "discarded": {
+            "title": "Discarded",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "of those, saved as they were suggested",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "suggested": {
+            "description": "Suggestions on the images saved (ADR 0045)",
+            "title": "Suggested",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "annotated",
+          "background",
+          "skipped",
+          "discarded",
+          "suggested",
+          "kept"
+        ],
+        "title": "AnnotateCounts",
+        "type": "object"
+      },
+      "AnnotateEditableBox": {
         "description": "A Box the page edits, as the server has it now.",
         "properties": {
           "cx": {
@@ -86,36 +127,10 @@
           "h",
           "suggested"
         ],
-        "title": "EditableBox",
+        "title": "AnnotateEditableBox",
         "type": "object"
       },
-      "ErrorDetail": {
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "ErrorDetail",
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
-      "ImageInfo": {
+      "AnnotateImage": {
         "properties": {
           "error": {
             "anyOf": [
@@ -138,10 +153,10 @@
           "name",
           "error"
         ],
-        "title": "ImageInfo",
+        "title": "AnnotateImage",
         "type": "object"
       },
-      "LabelInfo": {
+      "AnnotateLabel": {
         "properties": {
           "checking": {
             "description": "whether this session checks it; Boxes of the others are locked",
@@ -169,14 +184,14 @@
           "color",
           "checking"
         ],
-        "title": "LabelInfo",
+        "title": "AnnotateLabel",
         "type": "object"
       },
-      "SaveRequest": {
+      "AnnotateSaveRequest": {
         "properties": {
           "boxes": {
             "items": {
-              "$ref": "#/components/schemas/BoxModel"
+              "$ref": "#/components/schemas/AnnotateBox"
             },
             "title": "Boxes",
             "type": "array"
@@ -190,16 +205,16 @@
           "position",
           "boxes"
         ],
-        "title": "SaveRequest",
+        "title": "AnnotateSaveRequest",
         "type": "object"
       },
-      "State": {
+      "AnnotateState": {
         "description": "The session as it is now: the current image, its Boxes, and where in the queue it is.",
         "properties": {
           "boxes": {
             "description": "the current image's Boxes as saved, and its Suggestions, which the page edits",
             "items": {
-              "$ref": "#/components/schemas/EditableBox"
+              "$ref": "#/components/schemas/AnnotateEditableBox"
             },
             "title": "Boxes",
             "type": "array"
@@ -216,7 +231,7 @@
           "image": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ImageInfo"
+                "$ref": "#/components/schemas/AnnotateImage"
               },
               {
                 "type": "null"
@@ -232,7 +247,7 @@
           "labels": {
             "description": "the whole Label set, in order",
             "items": {
-              "$ref": "#/components/schemas/LabelInfo"
+              "$ref": "#/components/schemas/AnnotateLabel"
             },
             "title": "Labels",
             "type": "array"
@@ -240,7 +255,7 @@
           "locked": {
             "description": "Boxes of Labels this session does not check: shown, never edited",
             "items": {
-              "$ref": "#/components/schemas/BoxModel"
+              "$ref": "#/components/schemas/AnnotateBox"
             },
             "title": "Locked",
             "type": "array"
@@ -281,7 +296,7 @@
             "title": "Suggesting From"
           },
           "summary": {
-            "$ref": "#/components/schemas/SummaryModel"
+            "$ref": "#/components/schemas/AnnotateCounts"
           },
           "total": {
             "title": "Total",
@@ -304,48 +319,34 @@
           "can_go_back",
           "summary"
         ],
-        "title": "State",
+        "title": "AnnotateState",
         "type": "object"
       },
-      "SummaryModel": {
-        "description": "What happened to images in this session so far.",
+      "ErrorDetail": {
+        "description": "What every error answers with.",
         "properties": {
-          "annotated": {
-            "title": "Annotated",
-            "type": "integer"
-          },
-          "background": {
-            "title": "Background",
-            "type": "integer"
-          },
-          "discarded": {
-            "title": "Discarded",
-            "type": "integer"
-          },
-          "kept": {
-            "description": "of those, saved as they were suggested",
-            "title": "Kept",
-            "type": "integer"
-          },
-          "skipped": {
-            "title": "Skipped",
-            "type": "integer"
-          },
-          "suggested": {
-            "description": "Suggestions on the images saved (ADR 0045)",
-            "title": "Suggested",
-            "type": "integer"
+          "detail": {
+            "title": "Detail",
+            "type": "string"
           }
         },
         "required": [
-          "annotated",
-          "background",
-          "skipped",
-          "discarded",
-          "suggested",
-          "kept"
+          "detail"
         ],
-        "title": "SummaryModel",
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
         "type": "object"
       },
       "ValidationError": {
@@ -405,7 +406,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/AnnotateState"
                 }
               }
             },
@@ -473,7 +474,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/At"
+                "$ref": "#/components/schemas/AnnotateAt"
               }
             }
           },
@@ -484,7 +485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/AnnotateState"
                 }
               }
             },
@@ -728,7 +729,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/At"
+                "$ref": "#/components/schemas/AnnotateAt"
               }
             }
           },
@@ -739,7 +740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/AnnotateState"
                 }
               }
             },
@@ -817,7 +818,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SaveRequest"
+                "$ref": "#/components/schemas/AnnotateSaveRequest"
               }
             }
           },
@@ -828,7 +829,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/AnnotateState"
                 }
               }
             },
@@ -906,7 +907,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/At"
+                "$ref": "#/components/schemas/AnnotateAt"
               }
             }
           },
@@ -917,7 +918,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/AnnotateState"
                 }
               }
             },
@@ -996,7 +997,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/State"
+                  "$ref": "#/components/schemas/AnnotateState"
                 }
               }
             },

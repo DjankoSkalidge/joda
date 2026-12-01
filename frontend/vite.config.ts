@@ -19,9 +19,14 @@ export default defineConfig({
   build: {
     outDir: "../src/jdas/dashboard/static",
     emptyOutDir: true,
-    // Two pages: the Dashboard, and the annotate page that annotate --remote serves (ADR 0036).
+    // Three pages: the Dashboard, the annotate page that annotate --remote serves (ADR 0036), and the
+    // page split-label --remote serves to sort a Label split's Boxes (ADR 0046).
     rollupOptions: {
-      input: { index: resolve(import.meta.dirname, "index.html"), annotate: resolve(import.meta.dirname, "annotate.html") },
+      input: {
+        index: resolve(import.meta.dirname, "index.html"),
+        annotate: resolve(import.meta.dirname, "annotate.html"),
+        label_split: resolve(import.meta.dirname, "label_split.html"),
+      },
     },
   },
   test: {

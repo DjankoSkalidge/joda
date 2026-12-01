@@ -21,7 +21,7 @@ from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold, holder_of
 from jdas.pool import Pool
 from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
-from jdas.structure import Plan, test_fingerprint, test_split, write_yolo
+from jdas.structure import Plan, check_not_splitting, test_fingerprint, test_split, write_yolo
 from jdas.scoring import SCORER
 from jdas.train import Attach, Evaluation, Trainer, _write_record, evaluate, evaluation_record, format_evaluation
 from jdas.training_run import (
@@ -143,6 +143,7 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
     if missing := [label for label in labels if label not in pool.labels]:
         raise JdasError(f"Training run {name} trained on {', '.join(missing)}, which the Pool's Label set "
                         f"({', '.join(pool.labels)}) does not have")
+    check_not_splitting(pool, labels, f"test Training run {name} on")
 
     # The Labels keep the run's order: they are its class IDs.
     plan = Plan(pool, {"train": [], "val": [], "test": test_split(pool, labels)}, 0, {}, labels=list(labels))

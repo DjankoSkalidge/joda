@@ -6,7 +6,7 @@ import { ProjectLog, logEntries } from "./ProjectLog";
 
 function added(ended: string, written: number): LogEvent {
   return {
-    event: "add-to-pool", started: ended, ended, command: null, annotated: null, background: null, discarded: null,
+    event: "add-to-pool", started: ended, ended, command: null, dashboard: false, annotated: null, background: null, discarded: null,
     skipped: null, added_labels: [], checked_labels: null, source: "/photos/garden", wanted: written, written,
     seed: 1, error: null, draw: null, into: null, out_of: null, run: null, family: null, model: null, note: null,
     state: null, stopped_during: null, split: null, map50_95: null, trained: null,

@@ -72,6 +72,7 @@ def plan_training_set(
     folders are left out of train and val, but stay in test (ADR 0028).
     """
     labels = _chosen_labels(pool, only_labels)
+    check_not_splitting(pool, labels, "train on")
     if count is not None and count < 1:
         raise JdasError(f"--count must be at least 1, got {count}")
     if not 0.0 <= val < 1.0:
@@ -149,6 +150,17 @@ def plan_training_set(
     if without_folders:
         options["without_folders"] = without_folders
     return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings, labels)
+
+
+def check_not_splitting(pool: Pool, labels: list[str], to: str) -> None:
+    """Refuse `labels` while a Label split of some of them is in progress: their Boxes are half sorted (ADR 0046)."""
+    split = pool.label_split
+    if split is None or not (involved := [label for label in labels if label in split.labels]):
+        return
+    others = [label for label in pool.labels if label not in split.labels]
+    hint = f"; leave them out with --only-labels {','.join(others)}" if others else ""
+    raise JdasError(f"a Label split of {split.old!r} into {', '.join(split.new)} is in progress, so its Boxes are "
+                    f"half sorted: cannot {to} {', '.join(involved)} until it is finished or cancelled{hint}")
 
 
 def _chosen_labels(pool: Pool, only_labels: list[str] | None) -> list[str]:

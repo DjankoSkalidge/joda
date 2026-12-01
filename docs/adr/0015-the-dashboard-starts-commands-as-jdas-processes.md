@@ -53,3 +53,7 @@ GET requests never change anything. The API's interactive docs (`/docs`) load Sw
 - A Pool's summary changes when its lock does, not only its Metadata file.
 - The page sends `X-Jdas: 1` with every request; tools such as `curl` must too, for anything but GET.
 - `jdas serve` from SSH serves a Dashboard without annotate, inspect or the folder dialog; add-to-pool and train still work, with paths typed in.
+
+## Amended
+
+ADR 0041 and ADR 0047 take the interactive sessions on this computer out of this ADR: an Inspection, annotate and Sort Boxes opened from the Dashboard are held by `jdas serve` and shown over its page, not run as `jdas` processes. They keep its point: the command's own session classes and refusals, the Pool's lock, and a Project log line with the equivalent command line. Commands that run to an end, and the `--remote` sessions, are still `jdas` processes as above; the *Windows* section now covers the folder dialog and `POST /api/commands/inspect` only.

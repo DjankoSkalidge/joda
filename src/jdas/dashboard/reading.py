@@ -24,6 +24,7 @@ from jdas.dashboard.models import (
     Epoch,
     ImageCounts,
     LabelCount,
+    LabelSplitSummary,
     LockHolder,
     LogEvent,
     OwnScores,
@@ -35,6 +36,7 @@ from jdas.dashboard.models import (
     RunTest,
     Scores,
     SourceFolder,
+    SplitNudge,
     TestReserveSummary,
     TrainNudge,
 )
@@ -117,12 +119,22 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
     checked: dict[str, int] = {label: 0 for label in pool.labels}
     with_annotation = 0  # images with an Annotation, whatever it was checked for
     reserved_with_boxes = reserved_backgrounds = 0
+    to_split = 0  # images whose new Labels wait for their Boxes of a Label split's old Label (ADR 0046)
+    waiting: dict[str, int] = {}  # of those, per new Label, the ones not checked for it: the split's, not annotate's
     names = pool.images()
     reserved = pool.reserved()
+    split = pool.label_split
     for name in names:
         status, image_boxes = lookup(name)
-        counts[status] += 1
         checked_labels = pool.checked_labels(name)
+        splitting = split is not None and pool.to_split(name)
+        if splitting and status is GroundTruthStatus.INCOMPLETE and not pool.is_incomplete(name):
+            to_split += 1  # annotate leaves it alone: it is the split's to finish
+        else:
+            counts[status] += 1
+        if split is not None and splitting:
+            for label in split.new:
+                waiting[label] = waiting.get(label, 0) + (label not in (checked_labels or ()))
         with_annotation += checked_labels is not None
         for label in checked_labels or ():
             checked[label] += 1
@@ -145,13 +157,18 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
             incomplete=counts[GroundTruthStatus.INCOMPLETE],
             unannotated=counts[GroundTruthStatus.UNANNOTATED],
             discarded=counts[GroundTruthStatus.DISCARDED],
+            to_split=to_split,
         ),
         missing=len(pool.missing_images(names)),
         label_counts=[
             LabelCount(label=label, boxes=boxes[label], images=images_with[label], checked=checked.get(label, 0),
-                       to_check=with_annotation - checked.get(label, 0))
+                       to_check=with_annotation - checked.get(label, 0) - waiting.get(label, 0))
             for label in boxes
         ],
+        label_split=None if split is None else LabelSplitSummary(
+            old=split.old, new=list(split.new), boxes_left=len(pool.split_queue()),
+            images_left=len({name for name, _ in pool.split_queue()}),
+        ),
         test_reserve=TestReserveSummary(
             fraction=pool.reserve_fraction,
             background_ratio=pool.reserve_background_ratio,
@@ -393,7 +410,7 @@ def _str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-LOG_EVENTS = ("annotate", "add-to-pool", "reshuffle", "train-started", "train", "delete-run")
+LOG_EVENTS = ("annotate", "add-to-pool", "reshuffle", "train-started", "train", "delete-run", "split-label")
 
 
 def log_events(project: Path) -> list[LogEvent]:
@@ -419,6 +436,7 @@ def log_events(project: Path) -> list[LogEvent]:
             started=_str(raw.get("started")),
             ended=_str(raw.get("ended")),
             command=_str(raw.get("command")),
+            dashboard=raw.get("dashboard") is True,
             annotated=_int(raw.get("annotated")),
             background=_int(raw.get("background")),
             discarded=_int(raw.get("discarded")),
@@ -444,6 +462,12 @@ def log_events(project: Path) -> list[LogEvent]:
             split=_str(raw.get("split")),
             map50_95=_score(raw.get("map50_95")),
             trained=_str(raw.get("trained")),
+            action=action if (action := raw.get("action")) in ("start", "continue", "cancel") else None,
+            old=_str(raw.get("old")),
+            new=_labels(raw.get("new")),
+            sorted=_int(raw.get("sorted")),
+            deleted=_int(raw.get("deleted")),
+            finished=finished if isinstance(finished := raw.get("finished"), bool) else None,
         ))
     return events
 
@@ -460,11 +484,13 @@ def nudges(
     pool: Callable[[], PoolSummary],
 ) -> Nudges:
     """The Nudge for each step: Add to Pool, Annotate and Train (see the functions below)."""
-    images = pool().images
+    summary = pool()
+    images = summary.images
     return Nudges(
         add_to_pool=add_to_pool_nudge(images),
         annotate=annotate_nudge(images),
         train=train_nudge(project, test_fingerprint, pool),
+        split=SplitNudge(boxes_left=summary.label_split.boxes_left) if summary.label_split else None,
     )
 
 

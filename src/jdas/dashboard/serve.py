@@ -14,6 +14,8 @@ import uvicorn
 
 from jdas.dashboard.app import create_app
 from jdas.dashboard.commands import Commands
+from jdas.dashboard.annotating import Annotating
+from jdas.dashboard.label_splitting import LabelSplitting
 from jdas.errors import JdasError
 from jdas.project import PROJECT_FILENAME
 
@@ -47,12 +49,18 @@ def serve(
     if open_browser:
         webbrowser.open(url)  # the socket already listens, so the browser's request waits for the server
     commands = Commands()
-    app = create_app(project, token, port, commands=commands, api_docs=api_docs, dev_page=page)
+    label_splitting = LabelSplitting()
+    annotating = Annotating()
+    app = create_app(project, token, port, commands=commands, api_docs=api_docs, dev_page=page,
+                     label_splitting=label_splitting, annotating=annotating)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     try:
         server.run(sockets=[sock])
     finally:
         commands.close()  # the commands it started keep running (ADR 0015)
+        # Annotate and Sort Boxes write their log lines, and let go of the Pool (ADR 0047)
+        annotating.close_all()
+        label_splitting.close_all()
 
 
 def check_dev_page(url: str) -> str:

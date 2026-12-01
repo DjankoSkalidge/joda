@@ -25,23 +25,28 @@ from pathlib import Path
 from jdas.dashboard.models import (
     AddToPoolRequest,
     AnnotateRequest,
+    AnnotatingRequest,
     Command,
     CommandDetail,
     CommandName,
     InspectRequest,
     ReshufflePreview,
     ReshuffleRequest,
+    SplitLabelRequest,
     TrainRequest,
 )
 from jdas.dashboard.reading import run_tests, trained_from_pool
 from jdas.errors import JdasError
+from jdas.annotate_setup import AnnotateOptions
+from jdas.annotate_setup import annotate_args as annotate_command_args
 from jdas.inspect_setup import InspectOptions
+from jdas.label_split import split_label_args as split_command_args
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
-from jdas.pool import Pool
+from jdas.pool import Pool, check_label_split
 from jdas.project import POOL_DIR, RUNS_DIR
 from jdas.project_log import append_run_event, now
-from jdas.remote_annotate import LINK_PREFIX
+from jdas.device.serve import LINK_PREFIX
 from jdas.reshuffle import scored_runs
 from jdas.training_run import (
     FAMILIES,
@@ -158,25 +163,30 @@ class Commands:
         if started is None:
             return None
         link = None
-        if is_remote_annotate(started.record) and started.record.exit_code is None:
+        if serves_a_page(started.record) and started.record.exit_code is None:
             link = remote_link(_read(started.stdout))
         return CommandDetail(**started.record.model_dump(), stdout=_tail(started.stdout), stderr=_tail(started.stderr),
                              link=link, link_qr=qr_data_uri(link) if link else None)
 
     def stop(self, id: str) -> None:
-        """End a running annotate --remote, as Ctrl+C does in a terminal: unsaved Boxes are dropped (ADR 0036)."""
+        """End a running annotate --remote or split-label, as Ctrl+C does in a terminal (ADR 0036, 0046).
+
+        Annotate drops unsaved Boxes; split-label has saved every decision already.
+        """
         with self._lock:
             started = self._started.get(id)
         if started is None:
             raise Refused(f"no command {id} was started here")
-        if not is_remote_annotate(started.record):
-            raise Refused("only annotate on another device can be stopped here; close the window to end annotate")
+        if not serves_a_page(started.record):
+            raise Refused("only annotate on another device, and split-label, can be stopped here; close the window "
+                          "to end annotate")
+        what = started.record.command
         if started.record.exit_code is not None or started.process.poll() is not None:
-            raise Refused("annotate has ended already")
+            raise Refused(f"{what} has ended already")
         try:
             os.killpg(started.process.pid, signal.SIGINT)  # its own group (start_new_session)
         except ProcessLookupError:
-            raise Refused("annotate has ended already") from None
+            raise Refused(f"{what} has ended already") from None
 
     def wait(self, id: str, timeout: float | None = None) -> Command:
         """Wait for a command to end (for the tests)."""
@@ -304,42 +314,71 @@ def upload_args(project: Path, file: Path) -> list[str]:
     return ["--count=1", f"--recorded-source=upload:{file.name}", "--", str(file), str(project / POOL_DIR)]
 
 
-def annotate_args(project: Path, labels: list[str], request: AnnotateRequest,
-                  suggest_from: Path | None = None) -> list[str]:
-    """`labels` is the Pool's Label set now; Add Label passes it with the new Labels at the end.
+def annotate_options(labels: list[str], request: AnnotatingRequest,
+                     suggest_from: Path | None = None) -> AnnotateOptions:
+    """What `jdas annotate` would be given; refused at once as it would refuse it.
 
+    `labels` is the Pool's Label set now; Add Label passes it with the new Labels at the end.
     `suggest_from` is the folder of the Training run `request.suggest_from` names (ADR 0045).
     """
-    args: list[str] = []
     new = [label.strip() for label in request.add_labels]
-    if new:
-        for label in new:
-            if not label or "," in label:
-                raise BadRequest(f"a Label must be a non-empty name without commas, not {label!r}")
-            if label in labels:
-                raise BadRequest(f"{label!r} is in the Label set already")
-        if len(set(new)) != len(new):
-            raise BadRequest("the same new Label is given twice")
-        args.append(f"--labels={','.join([*labels, *new])}")
-    if request.redo:
-        bad = [name for name in request.redo if not name or name.startswith("-")]
-        if bad:
-            raise BadRequest(f"not an image name: {bad[0]!r}")
-        args += ["--redo", *request.redo]
-    if request.only_labels:
-        unknown = [label for label in request.only_labels if label not in [*labels, *new]]
-        if unknown:
-            raise BadRequest(f"not in the Label set: {', '.join(map(repr, unknown))}")
-        args.append(f"--only-labels={','.join(request.only_labels)}")
-    if suggest_from is not None:
-        args.append(f"--suggest-from={run_onnx(suggest_from, 'suggest Boxes')}")
-    if request.remote:
-        args.append("--remote")
-    return [*args, "--", str(project / POOL_DIR)]
+    for label in new:
+        if not label or "," in label:
+            raise BadRequest(f"a Label must be a non-empty name without commas, not {label!r}")
+        if label in labels:
+            raise BadRequest(f"{label!r} is in the Label set already")
+    if len(set(new)) != len(new):
+        raise BadRequest("the same new Label is given twice")
+    if bad := [name for name in request.redo if not name or name.startswith("-")]:
+        raise BadRequest(f"not an image name: {bad[0]!r}")
+    if unknown := [label for label in request.only_labels if label not in [*labels, *new]]:
+        raise BadRequest(f"not in the Label set: {', '.join(map(repr, unknown))}")
+    return AnnotateOptions(
+        labels=[*labels, *new] if new else None, redo=request.redo or None, only=request.only_labels or None,
+        suggest_from=None if suggest_from is None else run_onnx(suggest_from, "suggest Boxes"),
+    )
 
 
-def is_remote_annotate(record: Command) -> bool:
-    return record.command == "annotate" and "--remote" in record.args
+def annotate_args(project: Path, labels: list[str], request: AnnotateRequest,
+                  suggest_from: Path | None = None) -> list[str]:
+    """`jdas annotate`: with `remote`, on another device (ADR 0036); without, its Tk window on this
+    computer, for those who prefer windows (ADR 0047). Refused at once as it would be.
+
+    Annotating over the Dashboard is held by jdas serve itself (jdas.dashboard.annotating), not a command.
+    """
+    options = annotate_options(labels, request, suggest_from)
+    return annotate_command_args(project / POOL_DIR, options, remote=request.remote)
+
+
+def serves_a_page(record: Command) -> bool:
+    """annotate --remote or split-label --remote: a command that prints a link to its page and stops on SIGINT."""
+    return record.command in ("annotate", "split-label") and "--remote" in record.args
+
+
+def split_label_args(project: Path, request: SplitLabelRequest) -> list[str]:
+    """`jdas split-label`: sort on another device (`remote`) or in its Tk window, or cancel the Label split
+    (ADR 0046, ADR 0047); refused at once as it would be.
+
+    Sorting over the Dashboard is held by jdas serve itself (jdas.dashboard.label_splitting), not a command.
+    """
+    pool = Pool.open(project / POOL_DIR)
+    split = pool.label_split
+    if request.action == "start":
+        if request.label is None:
+            raise BadRequest("starting a Label split needs the Label to split")
+        into = [label.strip() for label in request.into]
+        try:
+            check_label_split(pool.labels, request.label, into, split)
+        except JdasError as e:
+            raise (Refused if split is not None else BadRequest)(str(e)) from None
+        if not any(box.label == request.label for name in pool.images() for box in pool.annotation(name) or []):
+            raise Refused(f"no Box has the Label {request.label!r}, so there is nothing to split")
+        return split_command_args(project / POOL_DIR, request.label, into, remote=request.remote)
+    if split is None:
+        raise Refused("no Label split is in progress")
+    if request.action == "continue":
+        return split_command_args(project / POOL_DIR, remote=request.remote)
+    return ["--cancel", "--", str(project / POOL_DIR)]
 
 
 def remote_link(stdout: str) -> str | None:

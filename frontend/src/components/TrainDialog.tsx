@@ -11,6 +11,8 @@ export function TrainDialog(props: {
   open: boolean;
   config?: Config;
   labels?: string[];
+  /** The Labels of a Label split in progress: never trained on until it finishes (ADR 0046). */
+  splitting?: string[];
   withoutFolders: string[] | null; // Source folders switched off in the Pool panel (ADR 0028)
   folderCount: number;
   onShowFolders: () => void;
@@ -32,7 +34,9 @@ export function TrainDialog(props: {
   const [typed, setTyped] = useState<Record<string, string>>({}); // the training settings' fields, by key
   const [leftOut, setLeftOut] = useState<string[]>([]); // Labels not trained on (ADR 0017)
   const labels = props.labels ?? [];
-  const trained = labels.filter((label) => !leftOut.includes(label));
+  const splitting = props.splitting ?? [];
+  const trained = labels.filter((label) => !leftOut.includes(label) && !splitting.includes(label));
+  const narrowed = trained.length < labels.length;
   const toggleLabel = (label: string) =>
     setLeftOut((now) => (now.includes(label) ? now.filter((l) => l !== label) : [...now, label]));
   const [problem, setProblem] = useState<string | null>(null);
@@ -67,7 +71,7 @@ export function TrainDialog(props: {
       backgrounds: floatOrNull(backgrounds),
       count: intOrNull(count),
       seed: intOrNull(seed),
-      only_labels: leftOut.length > 0 ? trained : null,
+      only_labels: narrowed ? trained : null,
       without_folders: props.withoutFolders,
       options: Object.fromEntries(
         options
@@ -157,21 +161,26 @@ export function TrainDialog(props: {
           <label htmlFor="train-note">Why this run</label>
           <input id="train-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. fixed loose Boxes" />
         </div>
-        <details className="advanced" open={leftOut.length > 0 || undefined}>
+        <details className="advanced" open={narrowed || undefined}>
           <summary>Advanced</summary>
           {labels.length > 1 && (
             <fieldset className="field">
               <legend>Labels to train on</legend>
               <div className="checks">
-                {labels.map((label) => (
-                  <label key={label} className="check">
-                    <input type="checkbox" checked={!leftOut.includes(label)} onChange={() => toggleLabel(label)} />
-                    {label}
-                  </label>
-                ))}
+                {labels.map((label) => {
+                  const split = splitting.includes(label);
+                  return (
+                    <label key={label} className="check" title={split ? "Being split: left out until the Label split is finished" : undefined}>
+                      <input type="checkbox" checked={!split && !leftOut.includes(label)} disabled={split}
+                        onChange={() => toggleLabel(label)} />
+                      {label}
+                    </label>
+                  );
+                })}
               </div>
               <p className="hint">
-                {leftOut.length === 0
+                {splitting.length > 0 && `${splitting.join(", ")} are left out while their Label split is in progress. `}
+                {!narrowed
                   ? "All of them. Untick one to leave its Boxes out: images with only those become Background images."
                   : "Boxes of unticked Labels are left out, and images need only be checked for the ticked ones. Scores compare only with runs on the same Labels."}
               </p>

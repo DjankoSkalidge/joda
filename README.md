@@ -269,12 +269,47 @@ never waits for the Wi-Fi.
 - **One device at a time:** opening the link on a second device moves the session there, and
   the first one can take it back ("Use it here").
 - **On the Dashboard:** switch on *Annotate on a phone or tablet* in Annotate's dialog. The QR code shows
-  under the hexagons, with Stop. It also works when `jdas serve` has no display.
+  under the hexagons, with Stop. Switched off, annotate opens right over the Dashboard, the same
+  page with the Dashboard's sign-in; it holds the Pool until you Close it or leave the page, and
+  needs no display (ADR 0047). Tick *Prefer Tk windows* under Project details, and annotate,
+  inspect and Sort Boxes open in their window on this computer instead, as from the terminal; the
+  choice is kept in that browser.
 
 It listens on this computer's address on the home network (or `--host`), never on every address,
 and refuses public ones. Only the printed link signs in. It is plain HTTP, so anyone who can see
 the Wi-Fi's traffic could see the link and the images: use it on your own network. A firewall may
 need port 8360 opened. It needs the `dashboard` extras, and the page built (`npm run build`).
+
+### Split a Label
+
+```bash
+jdas split-label ~/projects/hands --label hand --into left_hand,right_hand   # start, and sort in a window
+jdas split-label ~/projects/hands                                            # continue where you left off
+jdas split-label ~/projects/hands --remote                                   # on a phone or tablet
+jdas split-label ~/projects/hands --cancel                                   # every Box back to hand
+```
+
+A Label split sorts the Boxes of one Label into 2 to 6 new ones, a Box at a time (ADR 0046): a
+`hand` detector's Boxes into `left_hand` and `right_hand`, say. The new Labels join the Label set
+right after the old one. Each Box is shown in a window, as annotate's images are, on its whole
+image and in a crop around it; press its new Label's number or button, or Skip it, Delete it (not
+a hand at all) or go Back. Every decision is saved at once, so a split can take several sessions,
+and it finishes on its own when the last Box is sorted: the old Label then leaves the Label set.
+
+- **Checked Labels carry over:** an image checked for `hand` with no `hand` Box left is checked
+  for the new Labels too, so a split never makes the Pool Incomplete.
+- **While it runs:** annotate shows the old Label's Boxes locked and draws the new Labels instead,
+  and leaves images with Boxes still to sort to the split. `train` and `test` refuse the split's
+  Labels; `--only-labels` the others still trains.
+- **Cancel** turns every Box of the new Labels back into the old Label. Boxes deleted while sorting
+  stay deleted.
+- **On the Dashboard:** *Split Label* in the Annotations panel starts one; while it runs, *Sort
+  Boxes* loops on the Annotations hexagon, to continue or cancel it. Boxes are sorted right over
+  the Dashboard (it holds the Pool until you Close, or leave the page), or, with *Sort on a phone
+  or tablet*, on a device by QR code, as annotate is (ADR 0047).
+
+The new names must be new: not the old Label, and not one in the Label set already. Runs trained
+on the old Label keep their scores, but cannot be tested again once it has left the Label set.
 
 ## Train
 
@@ -547,14 +582,16 @@ as `name` in `jdas_project.json`, and an empty name goes back to the folder's (A
 
 `annotate` and `add-to-pool` append a line to the Project log, `jdas_log.jsonl` in the Project's
 folder, when they end: how many images a session annotated, Discarded or Skipped, which Labels it added,
-and how many pictures add-to-pool added from where (ADR 0016). `reshuffle` logs the new Reserve draw;
+and how many pictures add-to-pool added from where (ADR 0016). A session annotated or sorted over the
+Dashboard logs the command that does the same from a terminal, with `"dashboard": true` (ADR 0047). `reshuffle` logs the new Reserve draw;
 `train` logs a line when a run starts and one when it ends, with how it ended and its score; and deleting
 a run from the Dashboard logs what the run was (ADR 0038). Pools outside a Project have none.
 
-Its API can also start commands: `add-to-pool`, `annotate` (also to add a Label), `train` and
-`inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
-stopped, with or without testing. Annotate, inspect and the folder dialog open their windows on
-this machine, so they need a display: not when `jdas serve` runs over SSH. The commands started
+Its API can also start commands: `add-to-pool`, `annotate --remote`, `split-label --remote`, `train`
+and `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
+stopped, with or without testing. Annotating, inspecting and sorting a Label split's Boxes on this
+computer are held by `jdas serve` itself and shown over the page, so they need no display (ADR 0041,
+ADR 0047); only the folder dialog opens a window on this machine, and not when `jdas serve` runs over SSH. The commands started
 are remembered until `jdas serve` stops (ADR 0015). `jdas serve --api-docs` adds `/docs`, where
 every endpoint can be tried; it loads Swagger UI from a CDN, so it is off by default.
 
@@ -600,5 +637,6 @@ from; a test fails until you do:
 
 ```bash
 uv run python -m jdas.dashboard.schema > frontend/openapi.json
-uv run python -m jdas.remote_annotate.schema > frontend/openapi-annotate.json   # annotate --remote's page
+uv run python -m jdas.annotate_web.schema > frontend/openapi-annotate.json   # annotate --remote's page
+uv run python -m jdas.label_split_web.schema > frontend/openapi-label_split.json         # split-label's page
 ```

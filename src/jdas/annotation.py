@@ -11,6 +11,8 @@ from PIL import Image, ImageOps
 from jdas.box import Box
 from jdas.orientation import normalize_orientation
 from jdas.pool import Pool
+from jdas.project_log import append_event
+from jdas.project_log import now as log_now
 
 # Normalised coordinates are stored with this many decimals (sub-pixel for any
 # realistic image size, and keeps the Metadata file readable).
@@ -69,8 +71,12 @@ class AnnotationSession:
         self.suggesting_from = suggesting_from
         if only is not None and (unknown := [label for label in only if label not in pool.labels]):
             raise ValueError(f"not in the Label set: {', '.join(unknown)}")
-        # The Labels this session checks, in Label set order; every Label without `only`.
-        self.checking = [label for label in pool.labels if only is None or label in only]
+        split = pool.label_split
+        if only is not None and split is not None and split.old in only:
+            raise ValueError(f"{split.old!r} is being split, so its Boxes are sorted with split-label, not annotated")
+        # The Labels this session checks, in Label set order; every Label without `only`. During a
+        # Label split, never the old Label: its Boxes are locked, and sorted with split-label (ADR 0046).
+        self.checking = [label for label in pool.annotated_labels() if only is None or label in only]
         self.only = only is not None
         self._queue = list(queue)
         self._index = 0
@@ -97,10 +103,10 @@ class AnnotationSession:
         """Labels the current Incomplete image has not been checked for yet."""
         if self.done:
             return []
-        checked = self.pool.checked_labels(self._current())
-        if checked is None:
+        name = self._current()
+        if self.pool.checked_labels(name) is None:
             return []
-        return [label for label in self.pool.labels if label not in checked]
+        return self.pool.still_to_check(name, self.pool.annotated_labels())
 
     @property
     def image_path(self) -> Path | None:
@@ -151,6 +157,13 @@ class AnnotationSession:
                 raise ValueError(f"a {box.label} Box that reaches past the image's edge")
             checked.append(box_from_corners(box.label, max(left, 0), max(top, 0), min(right, 1), min(bottom, 1)))
         self.boxes = checked
+
+    def save_with(self, boxes: list[Box]) -> None:
+        """Save the image with these Boxes, as edited on a page (none: a Background image), and go on."""
+        if self.error is not None:
+            raise ValueError(f"{self._current()} cannot be read, so it cannot be saved; Skip or Discard it")
+        self.set_boxes(boxes)
+        self.save_next()
 
     def path_at(self, position: int) -> Path | None:
         """The image at `position` (1 for the first) in this session's queue, or None outside it."""
@@ -271,3 +284,23 @@ def read_upright(path: Path) -> tuple[Image.Image | None, str | None]:
             return ImageOps.exif_transpose(raw).convert("RGB"), None
     except (OSError, Image.DecompressionBombError) as e:
         return None, f"cannot read this image: {e}"
+
+
+def log_annotate(folder: Path, started: str, command_line: str, summary: Summary, added: list[str],
+                 only: list[str] | None, suggesting_from: str | None, dashboard: bool = False) -> None:
+    """One line in the Project log, unless the session changed nothing (ADR 0016).
+
+    `dashboard`: the session was held by `jdas serve` over its page, and `command_line` is the
+    command that does the same from a terminal (ADR 0047).
+    """
+    if not (summary.annotated or summary.background or summary.discarded or added):
+        return
+    append_event(folder, {
+        "event": "annotate", "started": started, "ended": log_now(), "command": command_line,
+        **({"dashboard": True} if dashboard else {}),
+        "annotated": summary.annotated, "background": summary.background, "discarded": summary.discarded,
+        "skipped": summary.skipped, "added_labels": added,
+        "checked_labels": only,  # null: every Label (ADR 0034)
+        **({"run": suggesting_from, "suggested": summary.suggested, "kept": summary.kept}
+           if suggesting_from is not None else {}),  # ADR 0045
+    })
