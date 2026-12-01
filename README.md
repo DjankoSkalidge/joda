@@ -607,8 +607,8 @@ Dashboard logs the command that does the same from a terminal, with `"dashboard"
 `train` logs a line when a run starts and one when it ends, with how it ended and its score; and deleting
 a run from the Dashboard logs what the run was (ADR 0038). Pools outside a Project have none.
 
-Its API can also start commands: `add-to-pool`, `annotate --remote`, `split-label --remote`, `train`
-and `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
+Its API can also start commands: `add-to-pool`, `annotate --remote`, `split-label --remote`, `train`,
+`quantize` and `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
 stopped, with or without testing. Annotating, inspecting and sorting a Label split's Boxes on this
 computer are held by `jdas serve` itself and shown over the page, so they need no display (ADR 0041,
 ADR 0047); only the folder dialog opens a window on this machine, and not when `jdas serve` runs over SSH. The commands started
@@ -617,7 +617,12 @@ every endpoint can be tried; it loads Swagger UI from a CDN, so it is off by def
 
 One photo or video dropped on the Pool panel (or chosen with a click) is uploaded and added as it
 is, with `add-to-pool --count 1`; the Manifest records it as `upload:<name>`. One file at a time:
-a folder is added with the form (ADR 0019).
+a folder is added with the **Add to Pool** dialog (ADR 0019). Like **Train** and **Annotate**, the
+**Add to Pool** button opens a dialog: the folder and how many up front, every other option under
+Advanced. It starts from the values of the last Add to Pool from this browser (kept in its local
+storage), else from the newest add-to-pool in the Project log, which has only its folder and count.
+**Export**, under the Models hexagon, opens a dialog to quantize a run's ONNX export (ADR 0048) and
+then opens that run in the Models panel.
 
 It listens on `127.0.0.1` only. The link it prints holds a token that is new every time; the
 first visit swaps it for a cookie, and requests without it, or for another host name, are

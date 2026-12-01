@@ -7,6 +7,29 @@ export type TermGroup = { title: string; terms: Term[] };
 
 export const TERM_GROUPS: TermGroup[] = [
   {
+    title: "Annotating",
+    terms: [
+      {
+        term: "Suggestion",
+        also: "suggest from",
+        text: "A Box a Training run's model draws on an image before you annotate it, each Label at its own Confidence threshold. Delete the wrong ones, draw the missing ones; those left are saved as Boxes.",
+      },
+      {
+        term: "Checked Labels",
+        text: "The Labels an image has been looked at for. An image is Incomplete until it is checked for every Label, such as after a Label is added.",
+      },
+      {
+        term: "Split Label",
+        also: "Label split",
+        text: "Turning one Label into two to six new ones, such as hand into left_hand and right_hand. Its Boxes keep their place; only their Label is decided anew.",
+      },
+      {
+        term: "Sort Boxes",
+        text: "Going through the Boxes of a Label being split, one at a time, and giving each a new Label. The split finishes when none of the old Label is left; until then, no run trains on those Labels.",
+      },
+    ],
+  },
+  {
     title: "Training",
     terms: [
       {
@@ -33,7 +56,7 @@ export const TERM_GROUPS: TermGroup[] = [
       },
       {
         term: "Model family",
-        text: "The kind of detection model: YOLO or RT-DETR (a transformer). It decides the models to pick from and some training settings.",
+        text: "The kind of detection model: YOLO, RT-DETR or RF-DETR (the last two are transformers). It decides the models to pick from and some training settings.",
       },
       {
         term: "Optimizer",
@@ -69,6 +92,11 @@ export const TERM_GROUPS: TermGroup[] = [
       {
         term: "Share to val",
         text: "The fraction of the annotated images (outside the Test reserve) that goes to val rather than train.",
+      },
+      {
+        term: "Reshuffle",
+        also: "Reserve draw",
+        text: "Drawing a new Test reserve from the annotated images not reserved now, when the old one has been looked at too closely to trust. Each draw is numbered; runs trained under an earlier draw can no longer be tested.",
       },
       {
         term: "Background ratio",
@@ -135,9 +163,19 @@ export const TERM_GROUPS: TermGroup[] = [
         text: "The weights from the last epoch trained, which YOLO and RT-DETR runs keep beside best.pt.",
       },
       {
-        term: "Export",
-        also: "ONNX",
-        text: "Saving the best weights as an ONNX file, a standard model format that Inspect runs without the training tools.",
+        term: "ONNX export",
+        also: "best.onnx",
+        text: "The best weights saved as an ONNX file, a standard model format that Inspect and Suggestions run without the training tools. Training saves it when it ends.",
+      },
+      {
+        term: "Quantizing",
+        also: "Quantized model, Export",
+        text: "Making a smaller copy of a run's ONNX export, its numbers stored at a lower precision, to run elsewhere. It is scored once, next to the export, so you see what it costs, and keeps Confidence thresholds of its own. The Export button makes one.",
+      },
+      {
+        term: "FP32, FP16, INT8",
+        also: "precision of the numbers",
+        text: "How many bits each number of a model takes. FP32 is the export as trained; FP16 halves the file with about the same scores; INT8 quarters it and is fastest on a CPU, but can lose more. jdas makes FP16 so far.",
       },
       {
         term: "GPU",

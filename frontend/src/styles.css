@@ -150,6 +150,11 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .step-link-loop .lead-arrow { width: 7rem; height: 4rem; margin-bottom: -3.4rem; }
 .step-link-loop .lead-what { align-items: center; padding-top: 0.6rem; }
 .step-link-loop .lead-note { transform: none; text-align: center; }
+/* Export: out of the Models hexagon's bottom and away to the right, the button under the arrow (ADR 0048) */
+.step-link-out { flex-direction: column-reverse; align-self: flex-end; align-items: flex-end; margin-top: -0.4rem; margin-right: clamp(0rem, 2vw, 2rem); }
+.step-link-out .lead-arrow { width: 7rem; height: 4rem; align-self: flex-start; }
+.step-link-out .lead-what { align-items: flex-end; }
+.step-link-out .lead-note { text-align: right; }
 
 .hex {
   --tone: var(--pool);
@@ -651,7 +656,7 @@ button.ghost:hover { color: var(--fg); }
 
 /* --- the train and annotate popups (ADR 0044) ----------------------------------------- */
 
-.train-dialog, .annotate-dialog {
+.train-dialog, .annotate-dialog, .pool-dialog {
   width: min(34rem, 94vw);
   max-height: 92vh;
   padding: 0 0 1.4rem;
@@ -661,12 +666,14 @@ button.ghost:hover { color: var(--fg); }
   border-radius: 14px;
   box-shadow: 0 0 60px color-mix(in srgb, var(--models) 35%, transparent);
 }
-.train-dialog::backdrop, .annotate-dialog::backdrop { background: rgb(0 0 0 / 0.5); backdrop-filter: blur(7px); }
-.train-dialog .form, .annotate-dialog .form { padding: 0 1.6rem; }
-.train-dialog .overlay-head, .annotate-dialog .overlay-head { padding: 1.2rem 0 0.2rem; }
+.train-dialog::backdrop, .annotate-dialog::backdrop, .pool-dialog::backdrop { background: rgb(0 0 0 / 0.5); backdrop-filter: blur(7px); }
+.train-dialog .form, .annotate-dialog .form, .pool-dialog .form { padding: 0 1.6rem; }
+.train-dialog .overlay-head, .annotate-dialog .overlay-head, .pool-dialog .overlay-head { padding: 1.2rem 0 0.2rem; }
 .train-dialog .overlay-head h2 { color: var(--models); font-size: 1.2rem; }
 .annotate-dialog { width: min(28rem, 94vw); border-color: var(--annotations); box-shadow: 0 0 60px color-mix(in srgb, var(--annotations) 35%, transparent); }
 .annotate-dialog .overlay-head h2 { color: var(--annotations); font-size: 1.2rem; }
+.pool-dialog { border-color: var(--pool); box-shadow: 0 0 60px color-mix(in srgb, var(--pool) 35%, transparent); }
+.pool-dialog .overlay-head h2 { color: var(--pool); font-size: 1.2rem; }
 /* Where to annotate stands out as a card of its own, lit while it is on */
 .remote-card {
   display: flex; align-items: center; gap: 1rem;
@@ -799,6 +806,7 @@ button.ghost:hover { color: var(--fg); }
   .slice-name { font-size: 0.72rem; }
   .cell-pool, .cell-annotations, .cell-models, .step-link-down, .step-link-up { padding-top: 0; }
   .step-link-into { margin-left: 0; }
+  .step-link-out { align-self: center; align-items: center; margin-right: 0; }
   .step-link-down .lead-arrow, .step-link-up .lead-arrow { width: 4.5rem; height: 2.6rem; margin-top: 1.4rem; }
   .step-link-down .lead-arrow { transform: rotate(60deg); }
   .step-link-up .lead-arrow { transform: rotate(120deg); }

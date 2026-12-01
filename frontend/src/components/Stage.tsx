@@ -17,7 +17,8 @@ type Lead = {
 /**
  * The three hexagons, Pool → Annotations → Models, with Annotations lower than the other two.
  * Between two hexagons is the button that starts the step into the next one, with an arrow from
- * one to the other; Add to Pool, which has nothing before it, points into the Pool from above.
+ * one to the other; Add to Pool, which has nothing before it, points into the Pool from above, and
+ * Export, which has nothing after it, points out of Models to the right.
  */
 export function Stage(props: {
   pool?: PoolSummary;
@@ -28,6 +29,8 @@ export function Stage(props: {
   train: Lead;
   /** Sort Boxes, from Annotations back into Annotations: only while a Label split is in progress (ADR 0046). */
   split?: Lead | null;
+  /** Export, out of Models to the right: a Quantized model of a run (ADR 0048). */
+  export?: Lead | null;
 }) {
   const { pool, runs, onOpen } = props;
   const share = pool ? annotatedShare(pool) : null;
@@ -92,6 +95,7 @@ export function Stage(props: {
             </span>
           )}
         </Hexagon>
+        {props.export && <Link lead={props.export} tone="models" direction="out" />}
       </div>
     </section>
   );
@@ -187,13 +191,15 @@ function HexPie({ tone, pie }: { tone: Circle; pie: Pie }) {
 }
 
 // Arrows from one hexagon to the next: down into Annotations, up into Models; `into` points
-// down-right into the Pool from the button above it.
+// down-right into the Pool from the button above it, and `out` out of Models to the right.
 const ARROWS = {
   down: { body: "M6 10 C 46 8, 84 26, 112 60", head: "M99 56 L112 61 L113 47" },
   up: { body: "M6 60 C 46 62, 84 44, 112 10", head: "M99 12 L112 9 L111 23" },
   into: { body: "M6 8 C 50 6, 92 22, 108 58", head: "M96 52 L108 60 L111 45" },
   // out of the hexagon's bottom on the left, round under the button, and back in on the right
   loop: { body: "M34 4 C 4 34, 26 66, 60 66 C 94 66, 116 34, 86 4", head: "M80 15 L86 4 L97 9" },
+  // out of the hexagon's bottom and away to the right, over the button below it
+  out: { body: "M14 4 C 16 36, 52 58, 110 60", head: "M97 52 L110 60 L98 68" },
 };
 
 function Link(props: { lead: Lead; tone: Circle; direction: keyof typeof ARROWS }) {

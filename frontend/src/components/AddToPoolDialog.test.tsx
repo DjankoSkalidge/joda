@@ -1,19 +1,23 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { LogEvent } from "../api/client";
 import { answer, bodyOf, requests } from "../test/fakeApi";
 import { config } from "../test/fixtures";
-import { AddForm } from "./PoolPanel";
+import { AddToPoolDialog, lastAddFromLog } from "./AddToPoolDialog";
 
 const ADD = "/api/commands/add-to-pool";
+const PROJECT = "/home/someone/cats";
 
 function startable() {
   answer((r) => (r.method === "POST" && r.path === ADD ? { status: 202, body: { id: "c1" } } : undefined));
-  answer((r) => (r.path === "/api/commands/c1" ? { body: { id: "c1", exit_code: null, stdout: "", stderr: "" } } : undefined));
 }
 
-function form(advanced: boolean, onAdvanced = vi.fn()) {
-  return <AddForm config={config} advanced={advanced} onAdvanced={onAdvanced} onStarted={vi.fn()} />;
+function dialog(props: { events?: LogEvent[]; onStarted?: (id: string) => void } = {}) {
+  return (
+    <AddToPoolDialog open config={config} project={PROJECT} events={props.events} onClose={vi.fn()}
+      onStarted={props.onStarted ?? vi.fn()} />
+  );
 }
 
 async function fillSimple(user: ReturnType<typeof userEvent.setup>) {
@@ -21,11 +25,16 @@ async function fillSimple(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("How many pictures"), "200");
 }
 
-describe("the narrow form", () => {
-  test("sends the simple fields and leaves every other option to the command", async () => {
+const added = (source: string, wanted: number) => ({ event: "add-to-pool", source, wanted }) as LogEvent;
+
+beforeEach(() => window.localStorage.clear());
+
+describe("the Add to Pool dialog", () => {
+  test("sends the folder and how many, and leaves every option at its default to the command", async () => {
     const user = userEvent.setup();
     startable();
-    render(form(false));
+    const onStarted = vi.fn();
+    render(dialog({ onStarted }));
     await fillSimple(user);
     await user.click(screen.getByRole("button", { name: "Add to Pool" }));
 
@@ -33,12 +42,13 @@ describe("the narrow form", () => {
       source: "/photos", count: 200, types: null, share_type: null, seed: null, min_size: null, filter_blur: null,
       frame_gap: null, max_frames_per_video: null, ignore: [], ignore_folder: [],
     });
+    expect(onStarted).toHaveBeenCalledWith("c1");
   });
 
   test("a choice other than the default is sent; the default is left to the command", async () => {
     const user = userEvent.setup();
     startable();
-    render(form(false));
+    render(dialog());
     await fillSimple(user);
     await user.selectOptions(screen.getByLabelText("Divide the picks among folders"), "square");
     await user.click(screen.getByRole("button", { name: "Add to Pool" }));
@@ -46,23 +56,12 @@ describe("the narrow form", () => {
     expect(bodyOf("POST", ADD)).toMatchObject({ share_type: "square", types: null });
   });
 
-  test("shows no advanced field, and Advanced settings pulls the panel out", async () => {
-    const user = userEvent.setup();
-    const onAdvanced = vi.fn();
-    render(form(false, onAdvanced));
-
-    expect(screen.queryByLabelText("Seed")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Advanced settings" }));
-    expect(onAdvanced).toHaveBeenCalledOnce();
-  });
-});
-
-describe("the advanced form", () => {
-  test("sends every option typed", async () => {
+  test("sends every advanced option typed", async () => {
     const user = userEvent.setup();
     startable();
-    render(form(true));
+    render(dialog());
     await fillSimple(user);
+    await user.click(screen.getByText("Advanced"));
     await user.type(screen.getByLabelText("Seed"), "7");
     await user.type(screen.getByLabelText("Smallest side, px"), "200");
     await user.type(screen.getByLabelText("Seconds between frames of a video"), "30");
@@ -78,16 +77,12 @@ describe("the advanced form", () => {
     });
   });
 
-  test("has no Advanced settings button; it is already pulled out", () => {
-    render(form(true));
-    expect(screen.queryByRole("button", { name: "Advanced settings" })).not.toBeInTheDocument();
-  });
-
   test("with images only, the video fields are greyed out and not sent", async () => {
     const user = userEvent.setup();
     startable();
-    render(form(true));
+    render(dialog());
     await fillSimple(user);
+    await user.click(screen.getByText("Advanced"));
     await user.type(screen.getByLabelText("Seconds between frames of a video"), "30");
     await user.selectOptions(screen.getByLabelText("Pick from"), "images");
 
@@ -98,62 +93,70 @@ describe("the advanced form", () => {
   });
 
   test("every field explains itself in a tip", () => {
-    render(form(true));
+    render(dialog());
     expect(screen.getByLabelText("Seed")).toHaveAccessibleDescription(/seed from its Manifest/);
-  });
-});
-
-describe("switching between the two", () => {
-  test("advanced values are cleared when the panel is pushed back; simple ones are kept", async () => {
-    const user = userEvent.setup();
-    startable();
-    const { rerender } = render(form(true));
-    await fillSimple(user);
-    await user.type(screen.getByLabelText("Seed"), "7");
-    await user.click(screen.getByLabelText("Skip blurry pictures"));
-
-    rerender(form(false));
-    rerender(form(true));
-    expect(screen.getByLabelText("Seed")).toHaveValue(null);
-    expect(screen.getByLabelText("Skip blurry pictures")).not.toBeChecked();
-    expect(screen.getByLabelText("How many pictures")).toHaveValue(200);
-
-    await user.click(screen.getByRole("button", { name: "Add to Pool" }));
-    expect(bodyOf("POST", ADD)).toMatchObject({ source: "/photos", count: 200, seed: null, filter_blur: null });
+    expect(screen.getByLabelText("How many pictures")).toHaveAccessibleDescription(/The most pictures to add/);
   });
 
-  test("after adding, the advanced values stay for another run", async () => {
-    const user = userEvent.setup();
-    startable();
-    render(form(true));
-    await fillSimple(user);
-    await user.type(screen.getByLabelText("Seed"), "7");
-    await user.click(screen.getByRole("button", { name: "Add to Pool" }));
-
-    expect(await screen.findByRole("status")).toHaveTextContent("Adding pictures…");
-    expect(screen.getByLabelText("Seed")).toHaveValue(7);
-  });
-
-  test("the run's status stays when the panel is pushed back", async () => {
-    const user = userEvent.setup();
-    startable();
-    const { rerender } = render(form(true));
-    await fillSimple(user);
-    await user.click(screen.getByRole("button", { name: "Add to Pool" }));
-    await screen.findByRole("status");
-
-    rerender(form(false));
-    expect(screen.getByRole("status")).toHaveTextContent("Adding pictures…");
-  });
-
-  test("a refused request shows why, and nothing is followed", async () => {
+  test("a refused request shows why, and nothing starts", async () => {
     const user = userEvent.setup();
     answer((r) => (r.path === ADD ? { status: 409, body: { detail: "the Pool is open in annotate" } } : undefined));
-    render(form(false));
+    const onStarted = vi.fn();
+    render(dialog({ onStarted }));
     await fillSimple(user);
     await user.click(screen.getByRole("button", { name: "Add to Pool" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("the Pool is open in annotate");
+    expect(onStarted).not.toHaveBeenCalled();
     expect(requests("GET")).toEqual([]);
+  });
+});
+
+describe("remembering the last Add to Pool", () => {
+  test("a dialog opened later starts with the last values added from this browser, but not the seed", async () => {
+    const user = userEvent.setup();
+    startable();
+    const { unmount } = render(dialog());
+    await fillSimple(user);
+    await user.selectOptions(screen.getByLabelText("Pick from"), "images");
+    await user.click(screen.getByText("Advanced"));
+    await user.type(screen.getByLabelText("Seed"), "7");
+    await user.type(screen.getByLabelText("Skip folders named"), "screens*");
+    await user.click(screen.getByRole("button", { name: "Add to Pool" }));
+    unmount();
+
+    render(dialog({ events: [added("/elsewhere", 50)] }));
+
+    expect(screen.getByLabelText("Source folder: the photos and videos to pick from")).toHaveValue("/photos");
+    expect(screen.getByLabelText("How many pictures")).toHaveValue(200);
+    expect(screen.getByLabelText("Pick from")).toHaveValue("images");
+    expect(screen.getByLabelText("Skip folders named")).toHaveValue("screens*");
+    expect(screen.getByLabelText("Seed")).toHaveValue(null);
+  });
+
+  test("a refused request is not remembered", async () => {
+    const user = userEvent.setup();
+    answer((r) => (r.path === ADD ? { status: 409, body: { detail: "busy" } } : undefined));
+    const { unmount } = render(dialog());
+    await fillSimple(user);
+    await user.click(screen.getByRole("button", { name: "Add to Pool" }));
+    await screen.findByRole("alert");
+    unmount();
+
+    render(dialog());
+    expect(screen.getByLabelText("How many pictures")).toHaveValue(null);
+  });
+
+  test("with nothing from this browser, it starts from the newest add-to-pool in the Project log", () => {
+    render(dialog({ events: [added("/old", 10), added("/photos/2026", 300)] }));
+
+    expect(screen.getByLabelText("Source folder: the photos and videos to pick from")).toHaveValue("/photos/2026");
+    expect(screen.getByLabelText("How many pictures")).toHaveValue(300);
+  });
+
+  test("the Project log gives the source folder and count only", () => {
+    expect(lastAddFromLog([])).toBeNull();
+    expect(lastAddFromLog([added("/photos", 0)])).toEqual({ source: "/photos", count: "" });
+    expect(lastAddFromLog([{ event: "train" } as LogEvent])).toBeNull();
   });
 });

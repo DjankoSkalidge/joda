@@ -2,7 +2,10 @@
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useEffect, useState } from "react";
 import { api, problemOf, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type InspectionResult, type InspectionState, type InspectionSummary, type LogEvent, type Nudges, type Problem, type SplitCounts, type SplitNudge, type SplitState, type AnnotateCounts, type AnnotateState, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { AddToPoolDialog } from "./components/AddToPoolDialog";
 import { AnnotateDialog } from "./components/AnnotateDialog";
+import { CommandStatus } from "./components/CommandStatus";
+import { ExportDialog, exportReason } from "./components/ExportDialog";
 import { AnnotateOverlay } from "./components/AnnotateOverlay";
 import { AnnotationsPanel, Marked } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
@@ -82,6 +85,11 @@ export function App() {
   const [open, setOpen] = useState<Circle | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [training, setTraining] = useState(false);
+  const [adding, setAdding] = useState(false); // Add to Pool's config popup
+  const [addId, setAddId] = useState<string | null>(null); // the add-to-pool it started
+  const [exporting, setExporting] = useState(false); // Export's config popup (ADR 0048)
+  const [exportId, setExportId] = useState<string | null>(null); // the quantize it started
+  const [focusRun, setFocusRun] = useState<{ run: string; at: number } | null>(null); // a run to open in Models
   const [terms, setTerms] = useState(false);
   const [annotatingDialog, setAnnotatingDialog] = useState(false); // Annotate's config popup (ADR 0044)
   // Annotate (ADR 0047): annotate --remote started here, Annotate over this page, one open in another tab,
@@ -220,6 +228,8 @@ export function App() {
   const resetFolders = () => switchFolders(runChoice);
   const running = (runs.data ?? []).find((run) => run.state === "running");
   const annotating = (commands.data ?? []).find((c) => c.command === "annotate" && c.exit_code === null);
+  const addingNow = (commands.data ?? []).find((c) => c.command === "add-to-pool" && c.exit_code === null);
+  const quantizing = (runs.data ?? []).find((run) => run.quantizing);
   const sorting = (commands.data ?? []).find((c) => c.command === "split-label" && c.exit_code === null);
   const annotatingInWindow = annotating !== undefined && isWindowCommand(annotating);
   const sortingInWindow = sorting !== undefined && isWindowCommand(sorting);
@@ -321,7 +331,7 @@ export function App() {
 
   return (
     <WindowsContext.Provider value={{ inWindow, onWindow: windowStarted }}>
-      <div className={`page ${open || training || annotatingDialog || splittingDialog || sortingDialog || terms ? "is-behind" : ""}`}>
+      <div className={`page ${open || training || adding || exporting || annotatingDialog || splittingDialog || sortingDialog || terms ? "is-behind" : ""}`}>
         <header className="top">
           <h1>{project.data ? project.data.name : "jdas"}</h1>
           <LabelCloud pool={pool} />
@@ -335,10 +345,10 @@ export function App() {
           onOpen={openCircle}
           addToPool={{
             label: "Add to Pool",
-            onClick: () => openCircle("pool", true), // straight to every add-to-pool option
+            onClick: () => setAdding(true),
             invite: nudge.data?.add_to_pool ? addToPoolInvitation(nudge.data.add_to_pool) : null,
-            busy: null,
-            disabled: null,
+            busy: addingNow ? "Adding pictures…" : null,
+            disabled: addingNow ? "Pictures are being added to the Pool" : poolBusy,
           }}
           annotate={{
             label: "Annotate",
@@ -363,8 +373,17 @@ export function App() {
               : null,
             disabled: sorting ? "split-label is running" : poolBusy,
           } : null}
+          export={{
+            label: "Export",
+            onClick: () => setExporting(true),
+            busy: quantizing ? `Quantizing ${quantizing.name}…` : null,
+            disabled: quantizing ? `${quantizing.name} is being quantized; open Models to follow it` : exportReason(runs.data),
+          }}
         />
         <div className="stage-status">
+          <CommandStatus id={addId} running="Adding pictures to the Pool…" done="Added to the Pool." onEnd={refresh} />
+          <CommandStatus id={exportId} running="Quantizing: converting, then scoring the export and the copy…"
+            done="Quantized: the Quantized model is in the run's fold-out in Models." onEnd={refresh} />
           {/* split-label started here (on a device, or a cancel), or one still running from before the page was loaded again. */}
           <SplitStatus id={splitId ?? (sorting && !sortingInWindow ? sorting.id : null)} onEnd={refresh} />
           {/* A tool open in its window ("Prefer Tk windows"), started here or before the page was loaded again. */}
@@ -449,14 +468,12 @@ export function App() {
           {circle === "pool" && (
             <PoolPanel
               pool={pool}
-              config={config.data}
               onStarted={refresh}
               switchedOff={off}
               changed={changed}
               onSwitch={switchFolders}
               onReset={resetFolders}
-              advanced={expanded && open === "pool"}
-              onAdvanced={() => setExpanded(true)}
+              onAddToPool={() => setAdding(true)}
             />
           )}
           {circle === "annotations" && (
@@ -464,7 +481,7 @@ export function App() {
               onSplit={() => setSplittingDialog(true)} />
           )}
           {circle === "models" && (
-            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setTraining(true)} onStarted={refresh} onInspect={showInspection} />
+            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setTraining(true)} onStarted={refresh} onInspect={showInspection} focus={focusRun} />
           )}
         </Overlay>
       ))}
@@ -514,6 +531,33 @@ export function App() {
         onOpened={splitOpened}
         onStarted={splitStarted}
         onCancelled={splitCancelled}
+      />
+
+      <AddToPoolDialog
+        open={adding}
+        config={config.data}
+        pool={pool}
+        project={projectPath}
+        events={projectLog.data}
+        onClose={() => setAdding(false)}
+        onStarted={(id) => {
+          setAdding(false);
+          setAddId(id);
+          refresh();
+        }}
+      />
+
+      <ExportDialog
+        open={exporting}
+        runs={runs.data ?? []}
+        onClose={() => setExporting(false)}
+        onStarted={(run, id) => {
+          setExporting(false);
+          setExportId(id);
+          refresh();
+          openCircle("models");
+          setFocusRun({ run, at: Date.now() });
+        }}
       />
 
       <AnnotateDialog

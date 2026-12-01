@@ -63,4 +63,13 @@ describe("Sort Boxes", () => {
       split={{ label: "Sort Boxes", onClick: () => {} }} />);
     expect(container.querySelector(".cell-annotations .step-link-loop button")?.textContent).toBe("Sort Boxes");
   });
+
+  test("Export points out of the Models hexagon, below it, and says why when it cannot start", () => {
+    const { container } = render(<Stage pool={pool} runs={[]} onOpen={() => {}} addToPool={lead} annotate={lead}
+      train={lead} export={{ label: "Export", onClick: () => {}, disabled: "No Training run has an ONNX export yet" }} />);
+    const button = container.querySelector<HTMLButtonElement>(".cell-models .step-link-out button");
+    expect(button?.textContent).toBe("Export");
+    expect(button).toBeDisabled();
+    expect(button?.title).toBe("No Training run has an ONNX export yet");
+  });
 });

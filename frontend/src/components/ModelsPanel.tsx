@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, problemOf, started, type Config, type InspectionState, type Precision, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
@@ -26,6 +26,8 @@ export function ModelsPanel(props: {
   onTrain: () => void;
   onStarted: () => void;
   onInspect: (inspection: InspectionState) => void;
+  /** A run to open and scroll to, such as the one Export just started on; `at` tells two asks for one run apart. */
+  focus?: { run: string; at: number } | null;
 }) {
   const runs = [...(props.runs ?? [])].reverse();
   const busy = gpuBusy(props.runs);
@@ -38,6 +40,15 @@ export function ModelsPanel(props: {
     if (!next.delete(name)) next.add(name);
     setOpened(next);
   };
+  const { focus } = props;
+  useEffect(() => {
+    if (!focus) return;
+    setOpened((now) => new Set([...(now ?? (newest ? [newest] : [])), focus.run]));
+    // once the overlay has slid in and the run's body is there
+    const timer = window.setTimeout(() => document.getElementById(runId(focus.run))?.scrollIntoView?.({ block: "start", behavior: "smooth" }), 350);
+    return () => window.clearTimeout(timer);
+    // only when asked again, not whenever the newest run changes
+  }, [focus]);
 
   return (
     <>
@@ -51,7 +62,7 @@ export function ModelsPanel(props: {
         {runs.map((run) => {
           const isOpen = shown.has(run.name);
           return (
-            <li key={run.name} className={`run ${isOpen ? "is-open" : ""}`}>
+            <li key={run.name} id={runId(run.name)} className={`run ${isOpen ? "is-open" : ""}`}>
               <button type="button" className="run-bar" onClick={() => toggle(run.name)} aria-expanded={isOpen}>
                 <span className="chevron" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
                 <span className="run-name">{run.name}</span>
@@ -89,6 +100,11 @@ export function ModelsPanel(props: {
       {runs.length > 0 && <CompareRuns runs={runs} poolLabels={props.poolLabels} />}
     </>
   );
+}
+
+/** The element id of a run's bar and body, to scroll to. */
+function runId(name: string): string {
+  return `run-${name}`;
 }
 
 function RunBody(props: {

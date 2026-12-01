@@ -24,13 +24,17 @@ export function scoreChange(model: QuantizedModel): string {
   return `${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(3)}`;
 }
 
-/** Why no Quantized model can be made now; null when one can. */
-export function quantizeReason(summary: RunSummary, runs: RunSummary[] | undefined): string | null {
-  if (!summary.onnx) return "This run has no ONNX export to quantize";
+/** Why quantizing waits: a run trains, is tested or is quantized, and each uses the GPU; null when none does. */
+export function gpuInUse(runs: RunSummary[] | undefined): string | null {
   const busy = runs?.find((r) => r.state === "running" || r.testing);
   if (!busy) return null;
   const doing = busy.state === "running" ? "training" : busy.quantizing ? "being quantized" : "being tested";
   return `${busy.name} is ${doing}, and uses the GPU; wait until it has finished`;
+}
+
+/** Why no Quantized model can be made now; null when one can. */
+export function quantizeReason(summary: RunSummary, runs: RunSummary[] | undefined): string | null {
+  return summary.onnx ? gpuInUse(runs) : "This run has no ONNX export to quantize";
 }
 
 /** The run's Quantized models, a row per precision, and a button per precision to make (or remake) one (ADR 0048). */
