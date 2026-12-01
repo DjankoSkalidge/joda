@@ -30,6 +30,11 @@ if ! "$project/.venv/bin/python" -c "import onnxruntime" 2>/dev/null; then
     echo "note: 'jdas inspect' needs ONNX Runtime; install it with: $0 --extra inspect" >&2
 fi
 
+# 'jdas quantize' converts models with onnx, an optional extra (ADR 0048).
+if ! "$project/.venv/bin/python" -c "import onnx, onnxruntime" 2>/dev/null; then
+    echo "note: 'jdas quantize' needs onnx and ONNX Runtime; install them with: $0 --extra quantize" >&2
+fi
+
 # 'jdas serve' runs the Dashboard on FastAPI and uvicorn, an optional extra (ADR 0012).
 if ! "$project/.venv/bin/python" -c "import fastapi, uvicorn" 2>/dev/null; then
     echo "note: 'jdas serve' needs FastAPI and uvicorn; install them with: $0 --extra dashboard" >&2

@@ -126,6 +126,10 @@ _Avoid_: Experiment, job, training (for the result)
 A kind of detection model that `jdas train` can train, such as YOLO or RT-DETR. It decides the default model, the training tool and what a Training set must look like.
 _Avoid_: Architecture, backend, framework
 
+**Quantized model** (`jdas quantize`):
+A copy of a Training run's ONNX export with its numbers stored at a lower precision, such as FP16, to be smaller and faster where it runs. It belongs to its run, keeps its own Confidence thresholds, and is scored once, when it is made, against the export it came from (ADR 0048).
+_Avoid_: Compressed model, optimized model, variant, export (for the copy)
+
 **Weights cache**:
 The folder (`~/.cache/jdas/weights/` by default) where pretrained weights named by a bare model name, such as `yolo26m`, are downloaded once and shared by every Project on the machine. Not part of any Project; deleting it only costs downloading again. See ADR 0018.
 _Avoid_: Model cache, model store, weights folder

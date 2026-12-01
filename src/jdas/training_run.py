@@ -19,6 +19,9 @@ from jdas.errors import JdasError
 from jdas.lock import Holder, holder_of
 
 RECORD_FILENAME = "jdas_train.json"
+MODELS_DIR = "models"  # in a run's folder: one folder per Quantized model, named by its precision (ADR 0048)
+MODEL_FILENAME = "model.onnx"  # a Quantized model, in its folder
+MODEL_RECORD_FILENAME = "jdas_model.json"  # beside it: how it was made, its test and its thresholds
 LOCK_FILENAME = "jdas_train.lock"  # locked while the run is running (ADR 0013)
 TEST_LOCK_FILENAME = "jdas_test.lock"  # locked while `jdas test` tests the run (ADR 0023)
 LOG_FILENAME = "jdas_train.log"  # the run's output, when it has no terminal
@@ -350,7 +353,7 @@ def ended_state(record: dict | None) -> RunState:
 
 
 def best_confidence(model: Path) -> float | None:
-    """The Confidence threshold where F1 was best, when `model` is a Training run's ONNX export (ADR 0022).
+    """The Confidence threshold where F1 was best, for a run's ONNX export or a Quantized model (ADR 0022, 0048).
 
     The newest test that has one wins: a later `jdas test` on a bigger Test reserve (ADR 0023).
     """
@@ -362,7 +365,7 @@ def best_confidence(model: Path) -> float | None:
 
 
 def label_thresholds(model: Path) -> dict[str, float]:
-    """Each Label's own Confidence threshold (ADR 0033), when `model` is a Training run's ONNX export.
+    """Each Label's own Confidence threshold (ADR 0033), for a run's ONNX export or a Quantized model.
 
     For each Label the newest test that chose one wins; a Label no test chose one for is left out.
     """
@@ -380,17 +383,41 @@ def label_thresholds(model: Path) -> dict[str, float]:
 
 
 def _tests_newest_first(model: Path) -> list[dict]:
-    """The tests of the run `model` is the ONNX export of, newest first; none when it is not one.
+    """The tests of `model`, newest first: a run's ONNX export's, or a Quantized model's one test (ADR 0048).
 
     A run keeps its export in weights/, so its record is two folders up; it must name this file.
+    None when `model` is neither.
     """
     model = model.resolve()
+    if is_quantized_model(model):
+        test = (read_model_record(model.parent) or {}).get("test")
+        return [test] if isinstance(test, dict) else []
     record = read_record(model.parent.parent) or {}
     onnx = record.get("onnx")
     if not isinstance(onnx, str) or Path(onnx).resolve() != model:
         return []
     metrics = record.get("metrics")
     return [*reversed(list(tests_of(record))), *([metrics] if isinstance(metrics, dict) else [])]
+
+
+def is_quantized_model(model: Path) -> bool:
+    """Whether `model` is where a run keeps a Quantized model: `models/<precision>/model.onnx`."""
+    return model.name == MODEL_FILENAME and model.parent.parent.name == MODELS_DIR
+
+
+def run_of_model(model: Path) -> Path:
+    """The run folder a model file belongs to: two folders up from its export, three from a Quantized model."""
+    model = model.resolve()
+    return model.parent.parent.parent if is_quantized_model(model) else model.parent.parent
+
+
+def read_model_record(folder: Path) -> dict | None:
+    """A Quantized model's `jdas_model.json`, or None when there is none or it cannot be read."""
+    try:
+        record = json.loads((folder / MODEL_RECORD_FILENAME).read_text())
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
 
 
 def read_record(run_dir: Path) -> dict | None:

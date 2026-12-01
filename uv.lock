@@ -229,6 +229,10 @@ dashboard = [
 inspect = [
     { name = "onnxruntime" },
 ]
+quantize = [
+    { name = "onnx" },
+    { name = "onnxruntime" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -247,12 +251,14 @@ dev = [
 requires-dist = [
     { name = "fastapi", marker = "extra == 'dashboard'", specifier = ">=0.115" },
     { name = "numpy", specifier = ">=2.5.5" },
+    { name = "onnx", marker = "extra == 'quantize'", specifier = ">=1.17" },
     { name = "onnxruntime", marker = "extra == 'inspect'", specifier = ">=1.20" },
+    { name = "onnxruntime", marker = "extra == 'quantize'", specifier = ">=1.20" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "segno", marker = "extra == 'dashboard'", specifier = ">=1.6" },
     { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.32" },
 ]
-provides-extras = ["inspect", "dashboard"]
+provides-extras = ["inspect", "quantize", "dashboard"]
 
 [package.metadata.requires-dev]
 dev = [

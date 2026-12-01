@@ -19,6 +19,7 @@ The workflow: **init** a Project → **add-to-pool** → **annotate** → **trai
 pass `--extra inspect` again on every later run, or `uv sync` removes it (ADR 0006).
 `serve` needs FastAPI and uvicorn, the `dashboard` extra: `./install.sh --extra dashboard`
 (both at once: `./install.sh --extra inspect --extra dashboard`).
+`quantize` needs onnx and ONNX Runtime, the `quantize` extra: `./install.sh --extra quantize`.
 
 ## Start a Project
 
@@ -431,7 +432,8 @@ need Linux or macOS and a local disk. Without a terminal (output to a file or an
 Each Training run's folder holds the training tool's results (`weights/best.pt`, `results.png`, ...; for RF-DETR, see above),
 `best.onnx` when exported, `jdas_train.log` when there was no terminal, and `jdas_train.json`: the
 command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
-the training tool's version, scores and ONNX path; and `predictions/val.json` once tested. It is written before training starts and updated
+the training tool's version, scores and ONNX path; `predictions/val.json` once tested; and
+`models/<precision>/` for each Quantized model (see Quantize). It is written before training starts and updated
 after every step, with when the run started (`date`) and ended (`ended`), and why it failed
 (`error`), when it did.
 
@@ -455,6 +457,24 @@ Dashboard shows a run's newest test, lists the others, and inspect starts at the
 threshold. It refuses while a run trains or is tested, since both use the GPU, and train
 refuses while a run is tested. A run trained under an earlier Reserve draw, before a reshuffle,
 is refused, and `--all` skips it and says so (see below).
+
+## Quantize
+
+```bash
+jdas quantize ~/projects/cats 004-yolo26m                    # FP16, the default
+jdas quantize ~/projects/cats 004-yolo26m --precision fp16
+```
+
+Makes a Quantized model of a run's ONNX export: a copy with its numbers stored at a lower
+precision, smaller and faster where it runs (ADR 0048). FP16 halves the file and costs about
+nothing in scores. It is made with ONNX Runtime's own converter, its input and output staying
+FP32, into the run's `models/fp16/`: `model.onnx`, and `jdas_model.json` with how it was made
+and its scores. Making it again replaces it. It is scored once, as it is made, next to the export:
+both run by ONNX Runtime and scored by jdas on the run's own test Split, each Label at a threshold
+of its own chosen on val, so the difference is only what quantizing cost, and the command prints
+it. `jdas inspect` and `annotate --suggest-from` take `models/fp16/model.onnx` and use its own
+thresholds; `jdas test` does not test it again. It refuses a run without an ONNX export or whose
+Training set is gone, and, like `jdas test`, waits while a run trains or is tested.
 
 ## Reshuffle the Test reserve
 

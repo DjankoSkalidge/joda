@@ -163,6 +163,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_train(sub)
     _add_serve(sub)
     _add_test(sub)
+    _add_quantize(sub)
     _add_reshuffle(sub)
     return parser
 
@@ -277,6 +278,26 @@ def _add_test(sub: argparse._SubParsersAction) -> None:
     test.add_argument("runs", nargs="*", metavar="RUN",
                       help="the Training runs to test, by folder name (e.g. 003-rtdetr-l)")
     test.add_argument("--all", action="store_true", help="test every run that has best weights")
+
+
+def _add_quantize(sub: argparse._SubParsersAction) -> None:
+    from jdas.quantize import PRECISIONS
+
+    quantize = sub.add_parser(
+        "quantize",
+        help="make a smaller copy of a Training run's ONNX model, at a lower precision, and score it",
+        description="Make a Quantized model of RUN's ONNX export (weights/best.onnx) at a lower precision, "
+        "into the run's models/<precision>/ (model.onnx and jdas_model.json), replacing one made before. "
+        "It is scored once, next to the export, on the run's own test Split, each Label at a threshold "
+        "of its own chosen on val; inspect and annotate --suggest-from use those thresholds for it. "
+        "jdas test does not test it again (ADR 0048). Refuses while a run trains. "
+        "Needs ONNX Runtime and onnx: ./install.sh --extra quantize",
+    )
+    quantize.add_argument("project", type=Path, help="the Project, made with 'jdas init'")
+    quantize.add_argument("run", help="the Training run, by folder name (e.g. 003-yolo26m)")
+    quantize.add_argument("--precision", choices=PRECISIONS, default=PRECISIONS[0],
+                          help=f"the precision to store the model's numbers in (default {PRECISIONS[0]}: "
+                          "half the size, about the same scores)")
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:
@@ -585,6 +606,8 @@ def main(
             return _serve(args)
         if args.command == "test":
             return _test(args, command_line, trainer)
+        if args.command == "quantize":
+            return _quantize(args, command_line)
         if args.command == "reshuffle":
             return _reshuffle(args, command_line, ask)
         if args.command == "split-label":
@@ -858,6 +881,23 @@ def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) 
             skipped.setdefault(t.skipped, []).append(t.run)
     print(f"\nTested {len(done)} {'run' if len(done) == 1 else 'runs'}"
           + "".join(f"; {len(runs)} {why} ({', '.join(runs)})" for why, runs in skipped.items()), file=sys.stderr)
+    return 0
+
+
+def _quantize(args: argparse.Namespace, command_line: str) -> int:
+    from jdas.quantize import quantize_run
+    from jdas.train import format_evaluation
+
+    made = quantize_run(args.project.expanduser().resolve(), args.run, args.precision, command_line)
+    model = made.folder / "model.onnx"
+    before, after = made.baseline.overall, made.evaluation.overall
+    print("\n" + format_evaluation(made.evaluation, model).replace(
+        "model.onnx on", f"{args.run}'s {args.precision.upper()} model on", 1), file=sys.stderr)
+    print(f"\nAgainst the export, scored the same way: mAP50-95 {before.map50_95:.3f} -> {after.map50_95:.3f} "
+          f"({after.map50_95 - before.map50_95:+.3f}), mAP50 {before.map50:.3f} -> {after.map50:.3f} "
+          f"({after.map50 - before.map50:+.3f}); {made.baseline_size / 1e6:.1f} MB -> {made.size / 1e6:.1f} MB",
+          file=sys.stderr)
+    print(f"Quantized model: {model}", file=sys.stderr)
     return 0
 
 

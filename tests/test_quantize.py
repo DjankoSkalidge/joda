@@ -1,0 +1,184 @@
+"""`jdas quantize`: a Quantized model of a run's ONNX export, scored as it is made (ADR 0048)."""
+
+import json
+
+import numpy as np
+import pytest
+
+from conftest import make_image
+from jdas.cli import main
+from jdas.errors import JdasError
+from jdas.lock import hold
+from jdas.training_run import best_confidence, label_thresholds, run_of_model
+
+onnx = pytest.importorskip("onnx")
+pytest.importorskip("onnxruntime")
+
+from onnx import TensorProto, helper, numpy_helper  # noqa: E402
+
+from jdas.quantize import quantize_run  # noqa: E402
+
+NAMES = {"names": "{0: 'cat', 1: 'dog'}", "task": "detect", "imgsz": "[64, 64]"}
+RUN = "001-yolo26n"
+
+
+def a_model(path, metadata=NAMES):
+    """A YOLO-shaped detect model with a Conv to convert: one dog Box at 0.5 0.5 0.2 0.2 on every image, at 0.9."""
+    bias = np.array([32, 32, 12.8, 12.8, 0.05, 0.9], np.float32)  # cx, cy, w, h in pixels of 64x64; cat, dog
+    weights = np.zeros((6, 3, 1, 1), np.float32)
+    nodes = [
+        helper.make_node("Conv", ["images", "W", "B"], ["conv"], name="/model.0/conv/Conv"),
+        helper.make_node("AveragePool", ["conv"], ["pooled"], kernel_shape=[8, 8], strides=[8, 8],
+                         name="/model.0/pool"),
+        helper.make_node("Reshape", ["pooled", "shape"], ["output0"], name="/model.1/Reshape"),
+    ]
+    graph = helper.make_graph(
+        nodes, "fake",
+        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, 64, 64])],
+        [helper.make_tensor_value_info("output0", TensorProto.FLOAT, [1, 6, 64])],
+        [numpy_helper.from_array(weights, "W"), numpy_helper.from_array(bias, "B"),
+         numpy_helper.from_array(np.array([1, 6, 64], np.int64), "shape")],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 8
+    for key, value in metadata.items():
+        model.metadata_props.add(key=key, value=value)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    onnx.save(model, str(path))
+    return path
+
+
+def a_project(tmp_path, exported=True):
+    """A Project with one finished run: its own Training set (3 images per Split, one dog Box each) and its export."""
+    project = tmp_path / "birds"
+    project.mkdir()
+    (project / "jdas_project.json").write_text(json.dumps({"version": 1}))
+    run = project / "runs" / RUN
+    training_set = run / "training_set"
+    for split in ("train", "val", "test"):
+        for n in range(3):
+            make_image(training_set / "images" / split, f"{n}.jpg", size=(64, 64))
+            labels = training_set / "labels" / split
+            labels.mkdir(parents=True, exist_ok=True)
+            (labels / f"{n}.txt").write_text("1 0.5 0.5 0.2 0.2\n")
+    (training_set / "data.yaml").write_text(
+        'train: images/train\nval: images/val\ntest: images/test\nnames:\n  0: "cat"\n  1: "dog"\n')
+    export = a_model(run / "weights" / "best.onnx") if exported else None
+    (run / "jdas_train.json").write_text(json.dumps({
+        "family": "yolo", "trainer": "ultralytics", "labels": ["cat", "dog"], "settings": {"imgsz": 64},
+        "training_set": str(training_set), "test_fingerprint": "abc123", "onnx": str(export) if export else None,
+    }))
+    return project
+
+
+def quantized(project, said=None):
+    return quantize_run(project, RUN, "fp16", "jdas quantize birds 001-yolo26n",
+                        say=(said.append if said is not None else lambda _: None))
+
+
+def test_the_fp16_model_is_kept_in_the_runs_models_folder_with_its_record(tmp_path):
+    project = a_project(tmp_path)
+    made = quantized(project)
+
+    folder = project / "runs" / RUN / "models" / "fp16"
+    assert made.folder == folder
+    assert sorted(p.name for p in folder.iterdir()) == ["jdas_model.json", "model.onnx"]
+    record = json.loads((folder / "jdas_model.json").read_text())
+    assert record["version"] == 1
+    assert record["precision"] == "fp16"
+    assert record["from"] == "weights/best.onnx"
+    assert record["method"]["tool"] == "onnxruntime.transformers.float16"
+    assert record["labels"] == ["cat", "dog"]
+    assert record["imgsz"] == 64
+    assert record["test"]["split"] == "test"
+    assert record["test"]["test_fingerprint"] == "abc123"
+    assert record["test"]["images"] == 3
+    assert record["test"]["scorer"] == "jdas"
+    assert record["test"]["overall"]["map50"] == pytest.approx(1.0)
+    assert record["baseline"]["overall"]["map50"] == pytest.approx(1.0)
+    # Nothing half made is left behind.
+    assert [p.name for p in (project / "runs" / RUN / "models").iterdir()] == ["fp16"]
+
+
+def test_the_weights_are_fp16_but_the_input_and_output_stay_fp32_and_the_metadata_is_kept(tmp_path):
+    made = quantized(a_project(tmp_path))
+
+    model = onnx.load(str(made.folder / "model.onnx"))
+    assert TensorProto.FLOAT16 in {t.data_type for t in model.graph.initializer}
+    assert model.graph.input[0].type.tensor_type.elem_type == TensorProto.FLOAT
+    assert model.graph.output[0].type.tensor_type.elem_type == TensorProto.FLOAT
+    assert {p.key: p.value for p in model.metadata_props} == NAMES
+
+
+def test_inspect_and_suggestions_find_the_quantized_models_own_thresholds_and_its_run(tmp_path):
+    project = a_project(tmp_path)
+    made = quantized(project)
+    model = made.folder / "model.onnx"
+    record = json.loads((made.folder / "jdas_model.json").read_text())
+
+    dog = next(row for row in record["test"]["labels"] if row["label"] == "dog")
+    assert label_thresholds(model) == {"dog": dog["own"]["confidence"]}
+    assert best_confidence(model) == record["test"]["confidence"]
+    assert run_of_model(model) == project / "runs" / RUN
+    assert run_of_model(project / "runs" / RUN / "weights" / "best.onnx") == project / "runs" / RUN
+
+
+def test_making_it_again_replaces_the_one_before(tmp_path):
+    project = a_project(tmp_path)
+    first = json.loads((quantized(project).folder / "jdas_model.json").read_text())
+    (project / "runs" / RUN / "models" / "fp16" / "stale.txt").write_text("from before")
+
+    second = json.loads((quantized(project).folder / "jdas_model.json").read_text())
+
+    folder = project / "runs" / RUN / "models" / "fp16"
+    assert not (folder / "stale.txt").exists()
+    assert second["sha256"] == first["sha256"]
+    assert [p.name for p in folder.parent.iterdir()] == ["fp16"]
+
+
+def test_a_run_without_an_onnx_export_is_refused(tmp_path):
+    project = a_project(tmp_path, exported=False)
+    with pytest.raises(JdasError, match="no ONNX export"):
+        quantized(project)
+    assert not (project / "runs" / RUN / "models").exists()
+
+
+def test_a_run_whose_training_set_is_gone_is_refused(tmp_path):
+    import shutil
+
+    project = a_project(tmp_path)
+    shutil.rmtree(project / "runs" / RUN / "training_set")
+    with pytest.raises(JdasError, match="Training set is gone"):
+        quantized(project)
+
+
+def test_it_waits_while_a_run_trains(tmp_path):
+    project = a_project(tmp_path)
+    other = project / "runs" / "002-yolo26m"
+    other.mkdir()
+    with hold(other / "jdas_train.lock", "jdas train yolo birds", "{holder}"):
+        with pytest.raises(JdasError, match="training, testing or quantizing"):
+            quantized(project)
+
+
+def test_it_waits_while_a_run_is_tested_or_quantized(tmp_path):
+    project = a_project(tmp_path)
+    with hold(project / "runs" / RUN / "jdas_test.lock", "jdas test birds 001-yolo26n", "{holder}"):
+        with pytest.raises(JdasError, match="jdas test birds 001-yolo26n.*training, testing or quantizing"):
+            quantized(project)
+
+
+def test_an_unknown_run_is_refused(tmp_path):
+    with pytest.raises(JdasError, match="no Training run '009-yolo26x'"):
+        quantize_run(a_project(tmp_path), "009-yolo26x", "fp16", "jdas quantize")
+
+
+def test_the_command_says_what_quantizing_cost(tmp_path, capsys):
+    project = a_project(tmp_path)
+
+    assert main(["quantize", str(project), RUN]) == 0
+
+    err = capsys.readouterr().err
+    assert f"{RUN}'s FP16 model on the test Split" in err
+    assert "Against the export, scored the same way: mAP50-95 1.000 -> 1.000 (+0.000)" in err
+    assert f"Quantized model: {project / 'runs' / RUN / 'models' / 'fp16' / 'model.onnx'}" in err

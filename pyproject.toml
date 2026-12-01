@@ -17,6 +17,11 @@ dependencies = [
 inspect = [
     "onnxruntime>=1.20",
 ]
+# jdas quantize converts models with onnx and scores them with ONNX Runtime (ADR 0048).
+quantize = [
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
+]
 # jdas serve: the Dashboard's API (ADR 0012).
 dashboard = [
     "fastapi>=0.115",

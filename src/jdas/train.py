@@ -606,8 +606,13 @@ def evaluate(trainer: Trainer, weights: Path, training_set: YoloFolder, split: s
         reuse = predictions if split == "val" and val_set.root == training_set.root else None
         val_predictions = _val_predictions(trainer, weights, val_set, labels, family, imgsz, device, cwd, attach,
                                            run_dir, reuse)
-        own = own_thresholds(val_predictions, _boxes(val_set, "val"), labels)
-    scored = score(predictions, _boxes(training_set, split), labels, own)
+        own = own_thresholds(val_predictions, split_boxes(val_set, "val"), labels)
+    scored = score(predictions, split_boxes(training_set, split), labels, own)
+    return evaluation_of(split, version, scored, note)
+
+
+def evaluation_of(split: str, version: str, scored: dict, note: str | None = None) -> Evaluation:
+    """An Evaluation from what `scoring.score` gave for `split`; `version` names what made the Predictions."""
 
     def scores(d: dict) -> Scores:
         own = d.get("own")
@@ -630,7 +635,8 @@ def _predict(trainer: Trainer, weights: Path, images: list[Path], labels: list[s
                                for image, found in predicted.predictions.items()}
 
 
-def _boxes(training_set: YoloFolder, split: str) -> dict[str, list[Box]]:
+def split_boxes(training_set: YoloFolder, split: str) -> dict[str, list[Box]]:
+    """The Ground Truth of a Split: each of its images, by path, with its Boxes (none for a Background image)."""
     return {str(image): label_boxes(image, training_set.names) for image in images_of(training_set.splits[split])}
 
 
