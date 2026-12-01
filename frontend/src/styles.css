@@ -145,7 +145,8 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .lead-arrow { width: 5.5rem; height: 3.2rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .step-link-into .lead-arrow { margin-top: 0.8rem; }
 /* Sort Boxes: a loop out of the Annotations hexagon and back into it, the button inside the loop (ADR 0046) */
-.step-link-loop { flex-direction: column-reverse; margin-top: -1.2rem; }
+/* below the hexagon even when it grows into its pie on hover (scale 1.12 drops its edge by ~1.4rem) */
+.step-link-loop { flex-direction: column-reverse; margin-top: 1.8rem; }
 .step-link-loop .lead-arrow { width: 7rem; height: 4rem; margin-bottom: -3.4rem; }
 .step-link-loop .lead-what { align-items: center; padding-top: 0.6rem; }
 .step-link-loop .lead-note { transform: none; text-align: center; }
