@@ -7,7 +7,7 @@ import pytest
 from helpers import DATA_YAML, a_run, training_set
 
 from jdas.errors import JdasError
-from jdas.train import evaluate
+from jdas.evaluation import evaluate
 from jdas.trainers import trainer_for
 from jdas.trainers.rfdetr import RFDETR, RFDETR_VERSION, model_class, train_settings
 from jdas.trainers.ultralytics import SIDE, Ultralytics, train_args

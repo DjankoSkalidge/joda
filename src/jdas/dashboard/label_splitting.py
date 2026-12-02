@@ -27,7 +27,7 @@ from jdas.label_split_web.models import SplitCounts, SplitState, split_state, wh
 from jdas.label_split import SplitSession, log_split, split_label_args
 from jdas.lock import LockHeld, hold_pool
 from jdas.pool import Pool, check_label_split
-from jdas.project import POOL_DIR
+from jdas.project_layout import POOL_DIR
 from jdas.project_log import now as log_now
 from jdas.web_images import Images, Unreadable
 

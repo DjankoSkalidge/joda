@@ -25,9 +25,9 @@ from jdas.atomic import atomic_replace
 from jdas.detector import Prediction, load_detector
 from jdas.errors import JdasError
 from jdas.lock import LockHeld, hold, holder_of
-from jdas.project import PROJECT_FILENAME, RUNS_DIR
+from jdas.project_layout import PROJECT_FILENAME, RUNS_DIR
 from jdas.scoring import MIN_CONFIDENCE, SCORER, own_thresholds, score
-from jdas.train import Evaluation, evaluation_of, evaluation_record, sha256_of, split_boxes
+from jdas.evaluation import Evaluation, evaluation_of, evaluation_record, split_boxes
 from jdas.training_run import (
     LOCK_FILENAME,
     MODEL_FILENAME,
@@ -37,6 +37,7 @@ from jdas.training_run import (
     imgsz_of,
     read_record,
     running_in,
+    sha256_of,
 )
 from jdas.yolo_folder import YoloFolder, check_yolo_folder, images_of
 

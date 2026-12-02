@@ -9,7 +9,7 @@ from helpers import run as train
 from jdas.cli import main
 from jdas.lock import hold, hold_pool
 from jdas.pool import Pool
-from jdas.project import PROJECT_FILENAME
+from jdas.project_layout import PROJECT_FILENAME
 from jdas.project_log import read_events
 from jdas.training_run import LOCK_FILENAME, TEST_LOCK_FILENAME
 

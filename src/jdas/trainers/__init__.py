@@ -1,11 +1,11 @@
-"""The training tools jdas trains with, each a `jdas.train.Trainer`."""
+"""The training tools jdas trains with, each a `jdas.trainers.base.Trainer`."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from jdas.train import Trainer
+    from jdas.trainers.base import Trainer
     from jdas.training_run import Family
 
 

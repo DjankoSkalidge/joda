@@ -9,7 +9,7 @@ from jdas.cli import main
 from jdas.detector import Prediction
 from jdas.pool import Pool, TestReserve
 from jdas.scoring import label_boxes
-from jdas.train import Predicted, StopWithoutTesting
+from jdas.trainers.base import Predicted, StopWithoutTesting
 
 DATA_YAML = 'train: images/train\nval: images/val\ntest: images/test\nnames:\n  0: "cat"\n  1: "dog"\n'
 

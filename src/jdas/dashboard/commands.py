@@ -45,7 +45,7 @@ from jdas.label_split import split_label_args as split_command_args
 from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from jdas.pool import Pool, check_label_split
-from jdas.project import POOL_DIR, RUNS_DIR
+from jdas.project_layout import POOL_DIR, RUNS_DIR
 from jdas.project_log import append_run_event, now
 from jdas.device.serve import LINK_PREFIX
 from jdas.reshuffle import scored_runs

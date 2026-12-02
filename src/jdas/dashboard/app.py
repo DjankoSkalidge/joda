@@ -110,10 +110,12 @@ from jdas.dashboard.reading import (
     run_summary,
 )
 from jdas.errors import JdasError
-from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD, STATUSES
+from jdas.inspection import DEFAULT_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
 from jdas.pool import DEFAULT_RESERVE_BACKGROUND_RATIO, DEFAULT_RESERVE_FRACTION, MAX_SPLIT_INTO, MIN_SPLIT_INTO, Pool
-from jdas.project import POOL_DIR, project_name, set_project_name
+from jdas.project import project_name, set_project_name
+from jdas.project_layout import POOL_DIR
+from jdas.scoring import MAX_THRESHOLD, MIN_THRESHOLD
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.training_run import FAMILIES, OPTIONS, SETTINGS, family_options
 

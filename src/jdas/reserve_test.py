@@ -20,10 +20,11 @@ from pathlib import Path
 from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold, holder_of
 from jdas.pool import Pool
-from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
+from jdas.project_layout import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.structure import Plan, check_not_splitting, test_fingerprint, test_split, write_yolo
 from jdas.scoring import SCORER
-from jdas.train import Attach, Evaluation, Trainer, _write_record, evaluate, evaluation_record, format_evaluation
+from jdas.evaluation import Evaluation, evaluate, evaluation_record, format_evaluation
+from jdas.trainers.base import Attach, Trainer
 from jdas.training_run import (
     FAMILIES,
     LOCK_FILENAME,
@@ -35,6 +36,7 @@ from jdas.training_run import (
     reserve_draw_of,
     running_in,
     tests_of,
+    write_record,
 )
 from jdas.yolo_folder import DATA_YAML, YoloFolder, check_yolo_folder
 
@@ -184,7 +186,7 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
                 **evaluation_record(evaluation),
                 "folder": str(folder),
             })
-            _write_record(run_dir, record)
+            write_record(run_dir, record)
     except LockHeld as held:
         raise JdasError(f"Training run {name} is being tested already: {held.holder.describe()}") from None
     say(format_evaluation(evaluation, best).replace(

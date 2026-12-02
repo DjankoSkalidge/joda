@@ -14,7 +14,7 @@ from pathlib import Path
 from jdas.errors import JdasError
 from jdas.lock import hold_pool
 from jdas.pool import BackgroundRatio, Pool, ReshufflePlan, describe_background_ratio
-from jdas.project import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
+from jdas.project_layout import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
 from jdas.project_log import append_event, now
 from jdas.training_run import best_weights, read_record, reserve_draw_of, running_in
 

@@ -17,6 +17,15 @@ DATA_YAML = "data.yaml"
 SPLIT_KEYS = ("train", "val", "test")
 
 
+def yolo_label_path(image: Path) -> Path | None:
+    """Where Ultralytics looks for an image's label file: its last `images` folder becomes `labels`."""
+    parts = image.parts
+    for i in range(len(parts) - 2, -1, -1):
+        if parts[i] == "images":
+            return Path(*parts[:i], "labels", *parts[i + 1 :]).with_suffix(".txt")
+    return None
+
+
 def _unquote(text: str) -> str:
     text = text.strip()
     if len(text) >= 2 and text[0] == text[-1] == '"':

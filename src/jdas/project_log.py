@@ -14,7 +14,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from jdas.project import PROJECT_FILENAME, RUNS_DIR
+from jdas.project_layout import RUNS_DIR, project_of
 
 LOG_FILENAME = "jdas_log.jsonl"
 log = logging.getLogger(__name__)
@@ -22,12 +22,6 @@ log = logging.getLogger(__name__)
 
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
-
-
-def project_of(pool_dir: Path) -> Path | None:
-    """The Project a Pool is in, or None for a Pool outside a Project."""
-    project = pool_dir.resolve().parent
-    return project if (project / PROJECT_FILENAME).is_file() else None
 
 
 def append_event(pool_dir: Path, event: dict) -> None:

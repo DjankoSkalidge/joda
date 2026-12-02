@@ -33,7 +33,7 @@ from jdas.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
     from jdas.detector import Detector
-    from jdas.train import Trainer
+    from jdas.trainers.base import Trainer
 
 def _parse_background_ratio(value: str) -> BackgroundRatio:
     """--reserve-backgrounds: a share, or PROPORTIONAL (ADR 0037); the share's range is checked by the Pool."""
@@ -417,7 +417,8 @@ def _option(key: str, kind: str) -> Callable[[str], int | float | str]:
 
 
 def _add_inspect(sub: argparse._SubParsersAction) -> None:
-    from jdas.inspection import DEFAULT_THRESHOLD, MAX_THRESHOLD, MIN_THRESHOLD
+    from jdas.inspection import DEFAULT_THRESHOLD
+    from jdas.scoring import MAX_THRESHOLD, MIN_THRESHOLD
 
     parser = sub.add_parser(
         "inspect",
@@ -886,7 +887,7 @@ def _test(args: argparse.Namespace, command_line: str, trainer: Trainer | None) 
 
 def _quantize(args: argparse.Namespace, command_line: str) -> int:
     from jdas.quantize import quantize_run
-    from jdas.train import format_evaluation
+    from jdas.evaluation import format_evaluation
 
     made = quantize_run(args.project.expanduser().resolve(), args.run, args.precision, command_line)
     model = made.folder / "model.onnx"

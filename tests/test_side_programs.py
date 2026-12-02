@@ -153,7 +153,7 @@ def test_rfdetr_side_fails_when_a_batch_comes_back_short(tmp_path, monkeypatch):
 def test_training_fails_instead_of_scoring_when_the_tool_leaves_an_image_out(tmp_path, capsys):
     from helpers import FakeTrainer, run, training_set
 
-    from jdas.train import Predicted
+    from jdas.trainers.base import Predicted
 
     class ShortTrainer(FakeTrainer):
         def predict(self, weights, images, *rest, **options):

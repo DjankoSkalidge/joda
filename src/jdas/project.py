@@ -18,6 +18,8 @@ from pathlib import Path
 from jdas.atomic import atomic_replace
 from jdas.errors import JdasError
 from jdas.lock import hold_pool
+from jdas.project_layout import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
+from jdas.project_log import append_event
 from jdas.pool import (
     DEFAULT_RESERVE_FRACTION,
     DEFAULT_RESERVE_BACKGROUND_RATIO,
@@ -28,10 +30,7 @@ from jdas.pool import (
     check_reserve_settings,
 )
 
-PROJECT_FILENAME = "jdas_project.json"
 PROJECT_VERSION = 1
-POOL_DIR = "pool"
-RUNS_DIR = "runs"
 MAX_NAME_LENGTH = 80
 
 
@@ -170,7 +169,6 @@ def init_from_dataset(
     The dataset's test Split becomes the Test reserve, unless `draw_reserve` or it has none.
     """
     from jdas.dataset_import import import_into_pool, read_dataset
-    from jdas.project_log import append_event
 
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         raise JdasError(f"--from needs a new or empty PROJECT folder; {folder} is not one")

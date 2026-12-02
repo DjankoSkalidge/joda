@@ -13,7 +13,8 @@ from functools import partial
 from PIL import Image, ImageTk
 
 from jdas.box import Box
-from jdas.inspection import MAX_THRESHOLD, MIN_THRESHOLD, InspectionSession, Scan
+from jdas.inspection import InspectionSession, Scan
+from jdas.scoring import MAX_THRESHOLD, MIN_THRESHOLD
 from jdas.palette import CANVAS_BG, PALETTE
 from jdas.viewport import Viewport
 

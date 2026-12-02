@@ -5,7 +5,8 @@ import json
 import pytest
 
 from jdas.errors import JdasError
-from jdas.project import MAX_NAME_LENGTH, PROJECT_FILENAME, init_project, project_name, set_project_name
+from jdas.project import MAX_NAME_LENGTH, init_project, project_name, set_project_name
+from jdas.project_layout import PROJECT_FILENAME
 
 
 @pytest.fixture

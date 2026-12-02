@@ -13,15 +13,14 @@ from typing import Protocol
 
 from PIL import Image, ImageOps
 
-from jdas.box import Box
+from jdas.box import Box, iou
 from jdas.detector import Prediction
 from jdas.media import SOURCE_IMAGE_EXTENSIONS
 from jdas.pool import METADATA_FILENAME, Pool
+from jdas.scoring import MATCH_IOU, MAX_THRESHOLD, MIN_THRESHOLD
 from jdas.tiling import merge
-from jdas.yolo_folder import DATA_YAML, read_data_yaml_names
+from jdas.yolo_folder import DATA_YAML, read_data_yaml_names, yolo_label_path
 
-MIN_THRESHOLD = 0.05
-MAX_THRESHOLD = 0.95
 THRESHOLD_STEP = 0.05
 DEFAULT_THRESHOLD = 0.25  # as in Ultralytics
 
@@ -106,15 +105,6 @@ class PoolBoxes:
         return self.pool.is_reserved(name)
 
 
-def yolo_label_path(image: Path) -> Path | None:
-    """Where Ultralytics looks for an image's label file: its last `images` folder becomes `labels`."""
-    parts = image.parts
-    for i in range(len(parts) - 2, -1, -1):
-        if parts[i] == "images":
-            return Path(*parts[:i], "labels", *parts[i + 1 :]).with_suffix(".txt")
-    return None
-
-
 class YoloLabelBoxes:
     """Ground Truth from the YOLO label files of a Training set.
 
@@ -173,9 +163,6 @@ def ground_truth_for(folder: Path, images: list[str], model_labels: list[str]) -
 
 # --- Mistakes (ADR 0025) ---------------------------------------------------------------
 
-MATCH_IOU = 0.5  # as mAP50
-
-
 @dataclass(frozen=True)
 class Disagreement:
     """How an image's Predictions differ from its Ground Truth."""
@@ -186,16 +173,6 @@ class Disagreement:
     @property
     def is_mistake(self) -> bool:
         return bool(self.missed or self.extra)
-
-
-def iou(a: Box, b: Box) -> float:
-    """Intersection over union of two Boxes."""
-    w = min(a.cx + a.w / 2, b.cx + b.w / 2) - max(a.cx - a.w / 2, b.cx - b.w / 2)
-    h = min(a.cy + a.h / 2, b.cy + b.h / 2) - max(a.cy - a.h / 2, b.cy - b.h / 2)
-    if w <= 0 or h <= 0:
-        return 0.0
-    overlap = w * h
-    return overlap / (a.w * a.h + b.w * b.h - overlap)
 
 
 def compare(predictions: list[Prediction], ground_truth: list[Box]) -> Disagreement:

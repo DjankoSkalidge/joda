@@ -23,10 +23,13 @@ from typing import TypedDict
 
 import numpy as np
 
-from jdas.box import Box
+from jdas.box import Box, iou
 from jdas.detector import Prediction
-from jdas.inspection import MATCH_IOU, MAX_THRESHOLD, MIN_THRESHOLD, iou, yolo_label_path
+from jdas.yolo_folder import yolo_label_path
 
+MATCH_IOU = 0.5  # a Prediction matches a Box it overlaps this much, as in mAP50; inspect's Mistakes too
+MIN_THRESHOLD = 0.05  # the Confidence thresholds scored, and the ones inspect can show
+MAX_THRESHOLD = 0.95
 SCORER = "jdas"  # recorded with every test scored here; a test without it has Ultralytics' scores (ADR 0032)
 MIN_CONFIDENCE = 0.01  # the least confident Prediction a Trainer reports: AP needs the unconfident ones too
 IOUS = tuple(round(MATCH_IOU + 0.05 * i, 2) for i in range(10))  # 0.5, 0.55, ... 0.95: mAP50-95

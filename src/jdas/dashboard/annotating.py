@@ -29,7 +29,7 @@ from jdas.box import Box
 from jdas.dashboard.commands import BadRequest, Refused
 from jdas.errors import JdasError
 from jdas.lock import LockHeld, hold_pool
-from jdas.project import POOL_DIR
+from jdas.project_layout import POOL_DIR
 from jdas.project_log import now as log_now
 from jdas.suggestions import LoadModel
 from jdas.web_images import Images, Unreadable

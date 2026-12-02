@@ -17,7 +17,7 @@ from jdas.dashboard.commands import Commands
 from jdas.dashboard.annotating import Annotating
 from jdas.dashboard.label_splitting import LabelSplitting
 from jdas.errors import JdasError
-from jdas.project import PROJECT_FILENAME
+from jdas.project_layout import PROJECT_FILENAME
 
 DEFAULT_PORT = 8359
 MAX_PORT = 65535

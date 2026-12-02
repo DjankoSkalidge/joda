@@ -46,7 +46,8 @@ from jdas.errors import JdasError
 from jdas.inspection import GroundTruthStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
 from jdas.pool import METADATA_FILENAME, Pool
-from jdas.project import POOL_DIR, RUNS_DIR, project_name
+from jdas.project import project_name
+from jdas.project_layout import POOL_DIR, RUNS_DIR
 from jdas.project_log import read_events
 from jdas.source_folders import folder_list
 from jdas.structure import STRUCTURE_RECORD

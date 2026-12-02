@@ -19,7 +19,7 @@ from pathlib import Path
 from jdas.box import Box
 from jdas.detector import Prediction
 from jdas.errors import JdasError
-from jdas.train import Attach, Predicted, run_process
+from jdas.trainers.base import Attach, Predicted, run_process
 
 
 def run_side(python: list[str], side: Path, args: dict, cwd: Path, attach: Attach) -> int:

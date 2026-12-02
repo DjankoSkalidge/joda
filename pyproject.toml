@@ -65,7 +65,7 @@ ignore = ["SIM108"]  # its one-line ternaries read worse than the if/else they r
 
 [tool.ruff.lint.flake8-bugbear]
 # Safe as defaults: FastAPI's way to declare a parameter, and a frozen dataclass.
-extend-immutable-calls = ["fastapi.Query", "jdas.train.Attach"]
+extend-immutable-calls = ["fastapi.Query", "jdas.trainers.base.Attach"]
 
 [tool.ruff.lint.per-file-ignores]
 # B018: reading a property on its own is how a test makes it compute. SIM117: a nested

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from jdas.errors import JdasError
 from jdas.scoring import MIN_CONFIDENCE
-from jdas.train import Attach, Predicted, Trainer, nvidia_gpu, weights_cache
+from jdas.trainers.base import Attach, Predicted, Trainer, nvidia_gpu, weights_cache
 from jdas.trainers.sides import predicted, run_side, side_result
 from jdas.training_run import Family
 

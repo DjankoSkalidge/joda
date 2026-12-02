@@ -16,10 +16,9 @@ from jdas.inspection import (
     compare,
     find_images,
     ground_truth_for,
-    read_data_yaml_names,
-    yolo_label_path,
 )
 from jdas.pool import Pool, TestReserve
+from jdas.yolo_folder import read_data_yaml_names, yolo_label_path
 
 
 def prediction(confidence, label="cat"):

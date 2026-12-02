@@ -7,6 +7,7 @@ read and check runs with this, and never import the training itself (ADR 0013, 0
 from __future__ import annotations
 
 import enum
+import hashlib
 import json
 import math
 import re
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from jdas.atomic import atomic_replace
 from jdas.errors import JdasError
 from jdas.lock import Holder, holder_of
 
@@ -453,3 +455,18 @@ def tests_of(record: dict) -> Iterator[dict]:
 def testing(run_dir: Path) -> Holder | None:
     """Who is testing the run now, if anyone."""
     return holder_of(run_dir / TEST_LOCK_FILENAME)
+
+
+def write_record(run_dir: Path, record: dict) -> None:
+    """Replace the run's record in one step: the Dashboard may read it at any moment."""
+    with atomic_replace(run_dir / RECORD_FILENAME) as tmp:
+        tmp.write_text(json.dumps(record, indent=2) + "\n")
+
+
+def sha256_of(path: Path) -> str:
+    """Which file this is, by content: a run records it for its pretrained weights and models (ADR 0018)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()

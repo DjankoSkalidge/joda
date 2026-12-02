@@ -10,7 +10,8 @@ from jdas.cli import main
 from jdas.detector import Prediction
 from jdas.errors import JdasError
 from jdas.pool import Pool
-from jdas.train import Predicted, StopWithoutTesting, pretrained_weights, sha256_of, weights_cache
+from jdas.trainers.base import Predicted, StopWithoutTesting, pretrained_weights, weights_cache
+from jdas.training_run import sha256_of
 from jdas.training_run import FAMILIES, SETTINGS
 
 
@@ -547,7 +548,7 @@ def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
     import threading
     import time
 
-    from jdas.train import run_process
+    from jdas.trainers.base import run_process
 
     ready, stopped = tmp_path / "ready", tmp_path / "stopped"
     child = (
