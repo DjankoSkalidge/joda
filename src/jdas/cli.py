@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from jdas.errors import JdasError
+from jdas.examples import EXAMPLES
+from jdas.project import ANNOTATED_SHARE, DEFAULT_EXAMPLE_IMAGES
 from jdas.inspect_setup import InspectOptions, InvalidOption, open_inspection
 from jdas.inspection import STATUSES, InspectionSession
 from jdas.pool import (
@@ -80,6 +82,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "their Boxes; a YOLO image without a label file is Unannotated, a polygon becomes the Box around "
         "it, and the dataset's test Split becomes the Test reserve (ADR 0040)",
     )
+    init.add_argument(
+        "--example", metavar="NAME", choices=sorted(EXAMPLES),
+        help="fill the new Pool with drawn pictures to try jdas on, most of them annotated: "
+        + "; ".join(f"{name}: {example.description}" for name, example in sorted(EXAMPLES.items()))
+        + " (ADR 0049)",
+    )
+    init.add_argument("--images", type=int, metavar="N",
+                      help=f"with --example: how many pictures to draw (default {DEFAULT_EXAMPLE_IMAGES})")
+    init.add_argument("--annotated", type=int, metavar="N",
+                      help="with --example: how many of them are annotated; the rest are Unannotated, for "
+                      f"'jdas annotate' (default {ANNOTATED_SHARE:.0%} of --images)")
+    init.add_argument("--seed", type=int, help="with --example: the same seed draws the same Project")
     init.add_argument("--format", choices=["auto", "yolo", "coco"], default="auto",
                       help="the dataset's format, with --from (default: auto, told from its files)")
     init.add_argument("--hardlink", action="store_true",
@@ -638,6 +652,18 @@ def _require_pool(folder: Path) -> None:
 def _init(args: argparse.Namespace, command_line: str) -> int:
     from jdas.project import init_project
 
+    example_only = [flag for flag, value in (("--images", args.images), ("--annotated", args.annotated),
+                                             ("--seed", args.seed)) if value is not None]
+    if args.example is not None:
+        if conflicting := [flag for flag, given in (("--from", args.source is not None),
+                                                     ("--labels", args.labels is not None),
+                                                     ("--format", args.format != "auto"),
+                                                     ("--hardlink", args.hardlink),
+                                                     ("--draw-reserve", args.draw_reserve)) if given]:
+            raise JdasError(f"--example brings its own pictures and Labels; leave out {', '.join(conflicting)}")
+        return _init_example(args, command_line)
+    if example_only:
+        raise JdasError(f"{', '.join(example_only)} {'goes' if len(example_only) == 1 else 'go'} with --example")
     if args.source is not None:
         return _init_from(args, command_line)
     if args.hardlink or args.draw_reserve or args.format != "auto":
@@ -670,6 +696,26 @@ def _init_from(args: argparse.Namespace, command_line: str) -> int:
     source = "the dataset's test Split" if report.reserve_from_test_split else "drawn"
     reserved = len(pool.reserved())
     print(f"  Test reserve: {reserved} {'image' if reserved == 1 else 'images'}, {source}; later images "
+          f"{pool.reserve_fraction:.0%} of those with Boxes, "
+          f"{describe_background_ratio(pool.reserve_background_ratio)}")
+    print(f"Next: jdas annotate {report.folder}" if report.unannotated else f"Next: jdas train yolo {report.folder}")
+    return 0
+
+
+def _init_example(args: argparse.Namespace, command_line: str) -> int:
+    from jdas.project import init_example
+
+    images = DEFAULT_EXAMPLE_IMAGES if args.images is None else args.images
+    print(f"Drawing {images} {'picture' if images == 1 else 'pictures'} of {args.example}...")
+    report = init_example(args.project, args.example, images, args.annotated, args.seed, args.reserve,
+                          args.reserve_backgrounds, command=command_line)
+    pool = report.pool
+    print(f"Started a Project in {report.folder} from the example {report.example}: {report.images} images")
+    background = f"{report.background} Background {'image' if report.background == 1 else 'images'}"
+    print(f"  {report.annotated} with Boxes, {background}, {report.unannotated} Unannotated")
+    print(f"  Labels: {', '.join(pool.labels)}")
+    reserved = len(pool.reserved())
+    print(f"  Test reserve: {reserved} {'image' if reserved == 1 else 'images'}, drawn; later images "
           f"{pool.reserve_fraction:.0%} of those with Boxes, "
           f"{describe_background_ratio(pool.reserve_background_ratio)}")
     print(f"Next: jdas annotate {report.folder}" if report.unannotated else f"Next: jdas train yolo {report.folder}")

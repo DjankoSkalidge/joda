@@ -90,6 +90,29 @@ never changed (ADR 0040).
 | `--hardlink` | Hard-link the images instead of copying them; where that cannot be done (another filesystem), they are copied |
 | `--draw-reserve` | Draw a new Test reserve instead of using the dataset's `test` Split |
 
+### From an example
+
+```bash
+jdas init ~/projects/food --example pizza_hotdog                          # 300 pictures, 240 annotated
+jdas init ~/projects/food --example pizza_hotdog --images 50 --seed 1     # smaller, and the same every time
+```
+
+`--example NAME` fills the new Pool with pictures jdas draws itself, to try the whole cycle without
+photos of your own (ADR 0049). `pizza_hotdog` draws pizzas and hotdogs on a table, seen from above,
+with the Label set `hotdog,pizza`. Most pictures are saved with their exact Ground Truth (about a
+tenth hold neither Label: Background images); the rest are Unannotated, for `jdas annotate`. The Test
+reserve is drawn for the annotated ones.
+
+| Option | Effect |
+|---|---|
+| `--example NAME` | The Example to draw: `pizza_hotdog` |
+| `--images N` | How many pictures (default 300) |
+| `--annotated N` | How many of them are annotated (default 80% of `--images`) |
+| `--seed N` | The same seed draws the same Project |
+
+A new Example is a class with a `name`, its `labels`, a `description` and `draw(rng)`, which returns
+a picture and its Boxes; see `src/jdas/examples/`.
+
 ## Add to a Pool
 
 Picks a random selection of images and video frames from your Source Media (subfolders

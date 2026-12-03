@@ -11,11 +11,13 @@ Everything else about a Project is read from the Pool and its runs, never stored
 from __future__ import annotations
 
 import json
+import random
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from jdas.atomic import atomic_replace
+from jdas.box import Box
 from jdas.errors import JdasError
 from jdas.lock import hold_pool
 from jdas.project_layout import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
@@ -214,6 +216,86 @@ def init_from_dataset(
         "command": command, "source": str(source.resolve()), "format": dataset.format, "images": report.images,
         "annotated": report.annotated, "background": background, "unannotated": report.unannotated,
         "labels": chosen, "reserve_from_test_split": report.reserve_from_test_split,
+    })
+    return report
+
+
+DEFAULT_EXAMPLE_IMAGES = 300
+ANNOTATED_SHARE = 0.8  # of an example's pictures, when --annotated is not given: 240 of 300
+
+
+@dataclass
+class ExampleReport:
+    """What `init --example` made: the Project, and its drawn pictures by what they are (ADR 0049)."""
+
+    folder: Path
+    pool: Pool
+    example: str
+    images: int
+    annotated: int  # with Boxes
+    background: int
+    unannotated: int
+
+
+def init_example(
+    folder: Path,
+    name: str,
+    images: int = DEFAULT_EXAMPLE_IMAGES,
+    annotated: int | None = None,
+    seed: int | None = None,
+    fraction: float | None = None,
+    background_ratio: BackgroundRatio | None = None,
+    command: str | None = None,
+) -> ExampleReport:
+    """Make `folder`, new or empty, a Project whose Pool holds `images` pictures drawn by the
+    Example `name`, `annotated` of them with their Ground Truth saved (ADR 0049).
+
+    The rest are Unannotated, for annotate; `annotated` None is ANNOTATED_SHARE of them.
+    The same `seed` makes the same Project.
+    """
+    from jdas.examples import example as find_example
+
+    example = find_example(name)
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise JdasError(f"--example needs a new or empty PROJECT folder; {folder} is not one")
+    if images < 1:
+        raise JdasError(f"--images {images}: an example needs at least 1 image")
+    if annotated is None:
+        annotated = round(images * ANNOTATED_SHARE)
+    if not 0 <= annotated <= images:
+        raise JdasError(f"--annotated {annotated}: must be between 0 and --images ({images})")
+    ratio = DEFAULT_RESERVE_BACKGROUND_RATIO if background_ratio is None else background_ratio
+    reserve = TestReserve(fraction=DEFAULT_RESERVE_FRACTION if fraction is None else fraction, background_ratio=ratio)
+    check_reserve_settings(reserve.fraction, ratio)
+
+    rng = random.Random(seed)
+    saved = set(rng.sample(range(images), annotated))  # which pictures are annotated
+    digits = max(4, len(str(images)))
+    started = datetime.now().isoformat(timespec="seconds")
+    pool_dir = folder / POOL_DIR
+    pool_dir.mkdir(parents=True)
+    annotations: dict[str, list[Box]] = {}
+    with hold_pool(pool_dir, command):  # one command changes a Pool at a time (ADR 0014)
+        for index in range(images):
+            drawn = example.draw(rng)
+            image_name = f"{index + 1:0{digits}d}.jpg"
+            drawn.image.convert("RGB").save(pool_dir / image_name, "JPEG", quality=92)
+            if index in saved:
+                annotations[image_name] = list(drawn.boxes)
+        pool = Pool.create(pool_dir, list(example.labels), annotations, reserve=reserve,
+                           rng=random.Random(rng.random()))
+        pool.decide_undecided()
+    (folder / RUNS_DIR).mkdir()
+    # Written last: a Project record means everything above is in place.
+    record = {"version": PROJECT_VERSION, "created": started}
+    (folder / PROJECT_FILENAME).write_text(json.dumps(record, indent=2) + "\n")
+
+    background = sum(1 for boxes in annotations.values() if not boxes)
+    report = ExampleReport(folder, pool, name, images, annotated - background, background, images - annotated)
+    append_event(pool_dir, {
+        "event": "init", "started": started, "ended": datetime.now().isoformat(timespec="seconds"),
+        "command": command, "example": name, "seed": seed, "images": images, "annotated": report.annotated,
+        "background": background, "unannotated": report.unannotated, "labels": list(example.labels),
     })
     return report
 

@@ -1,6 +1,6 @@
 # `jdas init` is the only way to start a Pool, inside a Project
 
-Amended by ADR 0040: init can fill the new Pool from an existing dataset (`--from`).
+Amended by ADR 0040: init can fill the new Pool from an existing dataset (`--from`), and by ADR 0049: init can fill it with drawn pictures (`--example`).
 
 A Pool used to start wherever `add-to-pool` first wrote images, or wherever `annotate --labels` was first run. Now `jdas init PROJECT --labels …` is the only way to start one: it makes a Project folder holding `pool/` (the Pool), `runs/` (its Training runs) and `jdas_project.json`. Two things have to be decided before the first image is annotated, and init is where that happens: the Label set, and the Test reserve settings (ADR 0008), which only affect images not decided yet. A single entrance also gives a Dashboard something to find: a folder holding `jdas_project.json`, laid out the same way every time.
 

@@ -1,0 +1,23 @@
+"""Examples: Projects of drawn pictures to try jdas on, made with `jdas init --example NAME` (ADR 0049).
+
+To add one, write a class that satisfies `Example` (see `pizza_hotdog.py`, and the helpers in
+`drawing.py`) and add it to EXAMPLES.
+"""
+
+from __future__ import annotations
+
+from jdas.errors import JdasError
+from jdas.examples.base import Drawing, Example
+from jdas.examples.pizza_hotdog import PizzaHotdog
+
+EXAMPLES: dict[str, Example] = {example.name: example for example in (PizzaHotdog(),)}
+
+__all__ = ["EXAMPLES", "Drawing", "Example", "example"]
+
+
+def example(name: str) -> Example:
+    """The Example called `name`; an error naming the ones there are."""
+    try:
+        return EXAMPLES[name]
+    except KeyError:
+        raise JdasError(f"no example called {name!r}; the examples are {', '.join(sorted(EXAMPLES))}") from None
