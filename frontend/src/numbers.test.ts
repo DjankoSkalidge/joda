@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { floatOrNull, formatDuration, formatPercent, formatScore, intOrNull, listOf } from "./numbers";
+import type { PoolSummary, RunSummary } from "./api/client";
+import { busyRun, count, exportedRuns, floatOrNull, formatDuration, formatPercent, formatScore, formatTook, intOrNull, listOf, plannedEpochs, poolBusy } from "./numbers";
 
 describe("form fields", () => {
   test("an empty field is null, so the command keeps its default", () => {
@@ -40,5 +41,51 @@ describe("shown numbers", () => {
     expect(formatDuration("2026-11-26T10:00:00Z", "2026-11-26T12:05:00Z")).toBe("2 h 5 min");
     expect(formatDuration("2026-11-26T10:00:00Z", "2026-11-26T09:00:00Z")).toBe(""); // ends before it starts
     expect(formatDuration(null, null)).toBe("");
+  });
+});
+
+describe("words", () => {
+  test("a count takes its noun, one or many", () => {
+    expect(count(1, "image")).toBe("1 image");
+    expect(count(0, "image")).toBe("0 images");
+    expect(count(1204, "Box", "Boxes")).toBe("1,204 Boxes");
+  });
+
+  test("a duration still running says so", () => {
+    expect(formatTook("2026-01-01T10:00:00Z", "2026-01-01T10:30:00Z")).toBe("30 min");
+    expect(formatTook(new Date(Date.now() - 5 * 60000).toISOString(), null)).toBe("5 min so far");
+    expect(formatTook(null, null)).toBe("");
+  });
+});
+
+const summary = (name: string, more: Partial<RunSummary> = {}) =>
+  ({ name, state: "finished", testing: false, quantizing: false, onnx: false, ...more }) as RunSummary;
+
+describe("runs", () => {
+  test("the runs with an export, newest first", () => {
+    const runs = [summary("001", { onnx: true }), summary("002"), summary("003", { onnx: true })];
+    expect(exportedRuns(runs).map((r) => r.name)).toEqual(["003", "001"]);
+  });
+
+  test("the run using the GPU, and what it does", () => {
+    expect(busyRun([summary("001")])).toBeNull();
+    expect(busyRun([summary("001", { state: "running" })])?.doing).toBe("training");
+    expect(busyRun([summary("001", { testing: true })])?.doing).toBe("testing");
+    expect(busyRun([summary("001", { testing: true, quantizing: true })])?.doing).toBe("quantizing");
+  });
+
+  test("planned epochs come from the settings when they say", () => {
+    expect(plannedEpochs({ settings: { epochs: 150 } })).toBe(150);
+    expect(plannedEpochs({ settings: {} })).toBeNull();
+    expect(plannedEpochs(undefined)).toBeNull();
+  });
+});
+
+describe("the Pool", () => {
+  test("is busy while another command holds it, named when known", () => {
+    expect(poolBusy(undefined)).toBeNull();
+    expect(poolBusy({ open_in: null } as unknown as PoolSummary)).toBeNull();
+    expect(poolBusy({ open_in: { command: "jdas annotate cats" } } as unknown as PoolSummary)).toBe("The Pool is open in jdas annotate cats");
+    expect(poolBusy({ open_in: { command: null } } as unknown as PoolSummary)).toBe("The Pool is open in another jdas command");
   });
 });

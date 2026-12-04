@@ -1,36 +1,11 @@
-/* The annotate view (ADR 0036, ADR 0047): on annotate --remote's own page (with page.css), and over the
-   Dashboard. Every rule is under .annotate-view, so it never touches the Dashboard. */
+/* The annotate view's own rules (ADR 0036, ADR 0047); what it shares with Sort Boxes is in
+   session/session.css. Every rule is under .annotate-view, so it never touches the Dashboard. */
 
-.annotate-view {
-  --stage: #141014;
-  --tap: 44px; /* the smallest a finger hits reliably */
-  color: var(--fg);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-.annotate-view button { min-height: var(--tap); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.annotate-view .muted { color: var(--muted); }
-.annotate-view.message h1 { margin: 0; font-weight: 600; }
+/* --- the layout: a top bar, the Label bar, the image, the action bar ------------------------- */
 
-/* --- the layout: bars around the image, the image takes what is left ---------------------- */
+.annotate-view.is-framed { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 
-.annotate-view.annotate {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  height: 100vh;
-  height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.annotate-view .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; min-width: 0; }
-.annotate-view .top-bar { justify-content: space-between; border-bottom: 1px solid var(--line); }
-.annotate-view .where { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; overflow: hidden; white-space: nowrap; }
-.annotate-view .project { font-weight: 700; background: linear-gradient(90deg, #ff7ab8, var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.annotate-view .position { font-variant-numeric: tabular-nums; }
-.annotate-view .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .annotate-view .checking { color: #79c0ff; font-size: 0.85rem; }
-.annotate-view .top-actions { display: flex; gap: 0.4rem; flex: none; }
 
 .annotate-view .label-bar { justify-content: space-between; }
 .annotate-view .labels { display: flex; gap: 0.4rem; overflow-x: auto; min-width: 0; scrollbar-width: none; padding: 2px; }
@@ -51,12 +26,11 @@
 .annotate-view .action { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 5.5rem; min-height: 52px; line-height: 1.15; }
 .annotate-view .action.primary { min-width: 9rem; }
 .annotate-view .action-swipe { font-size: 0.7rem; opacity: 0.6; font-weight: 400; }
-.annotate-view .spacer { flex: 1; }
 .annotate-view .box-count { color: var(--muted); font-size: 0.85rem; text-align: right; }
 
 /* --- the image ----------------------------------------------------------------------------- */
 
-.annotate-view .stage {
+.annotate-view .image-stage {
   position: relative;
   overflow: hidden;
   background: var(--stage);
@@ -64,7 +38,7 @@
   -webkit-touch-callout: none;
   cursor: crosshair;
 }
-.annotate-view .stage img { position: absolute; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+.annotate-view .image-stage img { position: absolute; max-width: none; pointer-events: none; -webkit-user-drag: none; }
 .annotate-view .stage-boxes { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .annotate-view .box rect { fill: none; stroke-width: 2.5; }
 .annotate-view .box rect.tag { stroke: none; }
@@ -75,7 +49,6 @@
 .annotate-view .box.is-selected rect:first-child { stroke-width: 4; fill: rgba(255, 255, 255, 0.08); }
 .annotate-view .handle { fill: #fff; stroke-width: 3; }
 .annotate-view .band { fill: rgba(255, 255, 255, 0.06); stroke-width: 2; stroke-dasharray: 6 3; }
-.annotate-view .stage-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; white-space: pre-line; color: var(--muted); }
 
 .annotate-view .hold-ring {
   position: absolute;
@@ -116,40 +89,7 @@
   100% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); }
 }
 
-/* --- messages, toasts, help -------------------------------------------------------------- */
-
-.annotate-view.message {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  padding: 2rem;
-  text-align: center;
-}
-.annotate-view.message p { max-width: 30rem; color: var(--muted); margin: 0; }
-.annotate-view .message-actions { display: flex; gap: 0.75rem; }
-.annotate-view .summary { display: grid; grid-template-columns: auto auto; gap: 0.3rem 1.5rem; margin: 0; }
-.annotate-view .summary dt { color: var(--muted); text-align: right; }
-.annotate-view .summary dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; }
-
-.annotate-view .toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(80px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100vw - 2rem);
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.6rem 0.5rem 1rem;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
-}
+/* --- help -------------------------------------------------------------------------------- */
 
 .annotate-view .help { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: grid; place-items: center; padding: 1rem; z-index: 10; }
 .annotate-view .help-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; max-width: 46rem; width: 100%; max-height: 100%; overflow: auto; }
@@ -162,8 +102,7 @@
 /* --- phones -------------------------------------------------------------------------------- */
 
 @media (max-width: 640px) {
-  .annotate-view .bar { padding: 0.35rem 0.5rem; gap: 0.35rem; }
-  .annotate-view .project, .annotate-view .checking { display: none; }
+  .annotate-view .checking { display: none; }
   .annotate-view .labels { flex: 1; } /* the Labels scroll sideways; Undo and Delete stay beside them */
   .annotate-view .tools button { padding: 0 0.6rem; }
   .annotate-view .action { min-width: 0; flex: 1; padding: 0 0.4rem; }
@@ -173,7 +112,6 @@
 }
 /* A phone on its side: little height, so thinner bars. */
 @media (max-height: 500px) {
-  .annotate-view .top-bar { padding-top: 0.15rem; padding-bottom: 0.15rem; }
   .annotate-view .action { min-height: var(--tap); }
   .annotate-view .action-swipe { display: none; }
 }

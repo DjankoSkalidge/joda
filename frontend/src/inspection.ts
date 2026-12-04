@@ -1,6 +1,15 @@
 // What an Inspection in the page shows, apart from React (ADR 0041): the status line, the busy
 // text, and where a box and its tag sit on the image. Boxes are normalised to the upright image.
-import type { InspectionState, InspectionView, GroundTruthBox } from "./api/client";
+import type { InspectionState, InspectionView, GroundTruthBox, RunDetail } from "./api/client";
+import { count as countOf } from "./numbers";
+
+/**
+ * An Inspection request's `on` for the Test reserve: as it is now for a run trained from the Pool (ADR 0027);
+ * otherwise the run's own test Split, the only test images it has.
+ */
+export function reserveOn(detail: RunDetail | undefined): "test_reserve" | "test" {
+  return detail?.from_pool ? "test_reserve" : "test";
+}
 
 /** The Confidence threshold's step for + and −, as in the inspect window. */
 export const THRESHOLD_STEP = 0.05;
@@ -23,7 +32,7 @@ export function statusParts(state: InspectionState, view: InspectionView | null)
   const parts = [`${state.position} / ${state.total}`, state.image, `threshold ${state.threshold.toFixed(2)}`];
   if (view) {
     const count = view.predictions.length;
-    parts.push(`${count} Prediction${count === 1 ? "" : "s"}`);
+    parts.push(countOf(count, "Prediction"));
     if (state.tiled) parts.push(`tiles on: ${view.predictions.filter((p) => p.from_tiles).length} from tiles`);
     if (view.ground_truth_status) parts.push(`[${view.ground_truth_status}]`);
     if (state.only_mistakes) parts.push(mistakeText(view, state.threshold));

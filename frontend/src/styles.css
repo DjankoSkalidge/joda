@@ -796,9 +796,6 @@ button.ghost:hover { color: var(--fg); }
 .advanced[open] > h4 + .field-row { border-top: none; padding-top: 0; margin-top: 0.4rem; }
 .advanced[open] > div.field + .hint { margin-top: 0.4rem; }
 /* The pulled-out add-to-pool form: the same lines between rows; its grid gives the room above them */
-.form.ruled > :is(.field-row, div.field) + :is(.field-row, div.field) { border-top: 1px solid var(--line); padding-top: 0.9rem; }
-.form.ruled > h4 { margin: 0.6rem 0 0; color: var(--muted); }
-.form.ruled > h4 + :is(.field-row, div.field) { padding-top: 0; }
 
 /* --- comparing runs ------------------------------------------------------------------- */
 
@@ -840,7 +837,7 @@ button.ghost:hover { color: var(--fg); }
 .compare-dialog::backdrop, .pick-dialog::backdrop { background: rgb(0 0 0 / 0.5); backdrop-filter: blur(7px); }
 .compare-head { border-bottom: 1px solid var(--line); padding-bottom: 0.9rem; }
 .compare-head h2 { color: var(--models); font-size: 1.2rem; }
-.compare-close { font-size: 1.2rem; }
+.compare-head .ghost { font-size: 1.2rem; }
 .compare-body { flex: 1; overflow-y: auto; padding: 1.2rem clamp(1rem, 3vw, 2rem) 2rem; display: grid; gap: 2rem; align-content: start; }
 .compare-body section { min-width: 0; }
 .compare-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; }
@@ -925,7 +922,6 @@ button.ghost:hover { color: var(--fg); }
 .model-path { display: flex; align-items: center; gap: 0.5rem; }
 .model-path label { color: var(--muted); font-size: 0.85rem; min-width: 2.6rem; }
 .model-path input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.8rem; }
-.model-choice { color: var(--muted); font-size: 0.9rem; }
 
 /* Source folders in the Pool panel (ADR 0028) */
 .source-folders { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.3rem; }
@@ -1040,7 +1036,7 @@ button.ghost:hover { color: var(--fg); }
 /* --- Annotate and Sort Boxes over the Dashboard (ADR 0047): their views, over everything ---------- */
 
 .view-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); color: var(--fg); overflow: hidden; }
-.view-overlay > .sort-view.sorting, .view-overlay > .annotate-view.annotate { height: 100%; }
+.view-overlay > .tool-view.is-framed { height: 100%; }
 .view-overlay > .sort-view.message, .view-overlay > .annotate-view.message { height: 100%; overflow: auto; }
 html:has(.view-overlay) { overflow: hidden; } /* the page behind does not scroll meanwhile */
 

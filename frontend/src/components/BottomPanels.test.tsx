@@ -8,7 +8,7 @@ const PROJECT = { name: "pets", path: "/home/me/pets", pool: { labels: ["cat", "
 
 function panels(props: { prefer?: boolean; reason?: string | null } = {}) {
   const onPreferWindows = vi.fn();
-  render(<BottomPanels project={PROJECT} runs={[]} preferWindows={props.prefer ?? false} onPreferWindows={onPreferWindows}
+  render(<BottomPanels project={PROJECT} runs={[]} onRenamed={vi.fn()} preferWindows={props.prefer ?? false} onPreferWindows={onPreferWindows}
     windowsReason={props.reason ?? null} />);
   return { user: userEvent.setup(), onPreferWindows, box: screen.getByRole("checkbox", { name: "Prefer Tk windows" }) };
 }

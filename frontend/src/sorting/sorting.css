@@ -1,68 +1,7 @@
-/* The Sort Boxes view (ADR 0050): on sort-boxes' own page (with annotate.css), and over the Dashboard.
-   Every rule is under .sort-view, so it never touches the Dashboard; the few annotate.css rules it
-   needs are repeated here, scoped the same way. */
+/* The Sort Boxes view's own rules (ADR 0050); what it shares with Annotate is in session/session.css.
+   Every rule is under .sort-view, so it never touches the Dashboard. */
 
-.sort-view {
-  --stage: #141014;
-  --tap: 44px;
-  color: var(--fg);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-.sort-view button { min-height: var(--tap); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.sort-view .muted { color: var(--muted); }
-.sort-view .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; min-width: 0; }
-.sort-view .top-bar { justify-content: space-between; border-bottom: 1px solid var(--line); }
-.sort-view .where { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; overflow: hidden; white-space: nowrap; }
-.sort-view .project { font-weight: 700; background: linear-gradient(90deg, #ff7ab8, var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.sort-view .position { font-variant-numeric: tabular-nums; }
-.sort-view .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sort-view .top-actions { display: flex; gap: 0.4rem; flex: none; }
-.sort-view .spacer { flex: 1; }
-.sort-view .stage-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; white-space: pre-line; color: var(--muted); }
-.sort-view.message {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  padding: 2rem;
-  text-align: center;
-}
-.sort-view.message h1 { margin: 0; font-weight: 600; }
-.sort-view.message p { max-width: 30rem; color: var(--muted); margin: 0; }
-.sort-view .message-actions { display: flex; gap: 0.75rem; }
-.sort-view .summary { display: grid; grid-template-columns: auto auto; gap: 0.3rem 1.5rem; margin: 0; }
-.sort-view .summary dt { color: var(--muted); text-align: right; }
-.sort-view .summary dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; }
-.sort-view .toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(80px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100vw - 2rem);
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.6rem 0.5rem 1rem;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
-  z-index: 1;
-}
-
-.sort-view.sorting {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  height: 100vh;
-  height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.sort-view .small { font-size: 0.85rem; }
+.sort-view.is-framed { grid-template-rows: auto minmax(0, 1fr) auto; }
 .sort-view .sort-what { color: var(--chip); white-space: nowrap; }
 
 /* --- the two views: the whole image and the crop, side by side; one above the other when tall -- */
@@ -117,8 +56,6 @@
 }
 .sort-view .option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sort-view .sort-actions { padding-left: 0; padding-right: 0; }
-
-.sort-view .summary-row { display: contents; }
 
 @media (max-width: 640px) {
   .sort-view .sort-what, .sort-view .keys { display: none; }

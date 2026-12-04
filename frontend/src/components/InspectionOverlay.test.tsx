@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import type { InspectionState, InspectionView as View } from "../api/client";
 import { answer, bodyOf, requests } from "../test/fakeApi";
-import { InspectionView } from "./InspectionView";
+import { InspectionOverlay } from "./InspectionOverlay";
 
 const BASE = "/api/inspections/1";
 const LIMITS = { lowest: 0.05, highest: 0.95 };
@@ -30,14 +30,14 @@ beforeAll(() => {
 });
 
 function show(initial: InspectionState, onClosed = vi.fn()) {
-  render(<InspectionView initial={initial} limits={LIMITS} onClosed={onClosed} />);
+  render(<InspectionOverlay initial={initial} limits={LIMITS} onClosed={onClosed} />);
   fireEvent.load(screen.getByRole("img"));
   return onClosed;
 }
 
 describe("an Inspection in the page", () => {
   test("draws no boxes until the image they belong on has loaded", () => {
-    render(<InspectionView initial={state()} limits={LIMITS} onClosed={vi.fn()} />);
+    render(<InspectionOverlay initial={state()} limits={LIMITS} onClosed={vi.fn()} />);
     expect(screen.queryByText("cat 0.80")).not.toBeInTheDocument();
 
     fireEvent.load(screen.getByRole("img"));

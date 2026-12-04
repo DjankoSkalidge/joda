@@ -52,7 +52,7 @@ export const config: Config = {
   attributes: { min_choices: 2, max_choices: 6 },
 };
 
-export function scores(map50_95: number): Scores {
+function scores(map50_95: number): Scores {
   return { label: "all", images: 10, instances: 20, precision: 0.8, recall: 0.7, map50: 0.9, map50_95, f1: 0.75 };
 }
 

@@ -1,43 +1,16 @@
 // "Prefer Tk windows" (ADR 0047): annotate, inspect and Sort Boxes open in their Tkinter window on
 // this computer, as `jdas` commands, instead of over the Dashboard. A preference of whoever sits at
 // this browser, so it is kept here, not in the Project; it applies only while windows can open.
-import { createContext, useContext, useEffect, useState } from "react";
-import { started, type Command, type Started } from "./api/client";
-
-const PREFER_WINDOWS = "jdas-prefer-windows";
-
-function loadPreferWindows(): boolean {
-  try {
-    return window.localStorage.getItem(PREFER_WINDOWS) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function savePreferWindows(on: boolean) {
-  try {
-    if (on) window.localStorage.setItem(PREFER_WINDOWS, "1");
-    else window.localStorage.removeItem(PREFER_WINDOWS);
-  } catch {
-    // Private browsing: the choice lasts until the page is loaded again.
-  }
-}
+import { createContext, useCallback, useContext } from "react";
+import {
+  api, started, type AnnotateRequest, type AnnotateState, type Command, type InspectionState, type InspectRequest,
+  type SortState, type Started,
+} from "./api/client";
+import { useStored } from "./storage";
 
 /** The preference, kept in this browser and followed across its tabs. */
 export function usePreferWindows(): [boolean, (on: boolean) => void] {
-  const [prefer, setPrefer] = useState(loadPreferWindows);
-  useEffect(() => {
-    const follow = (event: StorageEvent) => {
-      if (event.key === PREFER_WINDOWS || event.key === null) setPrefer(loadPreferWindows());
-    };
-    window.addEventListener("storage", follow);
-    return () => window.removeEventListener("storage", follow);
-  }, []);
-  const choose = (on: boolean) => {
-    savePreferWindows(on);
-    setPrefer(on);
-  };
-  return [prefer, choose];
+  return useStored("jdas-prefer-windows", (stored) => stored === "1", (on) => (on ? "1" : null));
 }
 
 /** Whether the tools open in their window now, and what to call once one has started. */
@@ -77,4 +50,52 @@ export function isWindowCommand(command: Command): boolean {
 
 export function toolName(command: Command): string {
   return TOOLS[command.command] ?? command.command;
+}
+
+/**
+ * Open a tool on this computer as the page prefers: its view's state, to show over the Dashboard; or,
+ * with windows preferred, null once its window has started (WindowsContext has been told).
+ */
+function useOpenTool<Body, State>(
+  view: (body: Body) => Answer<State>,
+  asWindow: (body: Body) => Answer<Command>,
+): (body: Body) => Promise<Started<State | null>> {
+  const { inWindow, onWindow } = useWindows();
+  return useCallback(async (body: Body) => {
+    const result = await openHere(inWindow, () => view(body), () => asWindow(body));
+    if (!result.ok) return result;
+    if ("window" in result.data) {
+      onWindow(result.data.window);
+      return { ok: true, data: null };
+    }
+    return { ok: true, data: result.data.view };
+  }, [inWindow, onWindow, view, asWindow]);
+}
+
+/** Annotate here: over the Dashboard (ADR 0047), or in annotate's window. */
+export type AnnotateBody = Omit<AnnotateRequest, "remote">;
+const annotateView = (body: AnnotateBody) => api.POST("/api/annotate", { body });
+const annotateWindow = (body: AnnotateBody) => api.POST("/api/commands/annotate", { body: { ...body, remote: false } });
+export function useOpenAnnotate(): (body: AnnotateBody) => Promise<Started<AnnotateState | null>> {
+  return useOpenTool(annotateView, annotateWindow);
+}
+
+/** Annotate just these images again: Marked ones, or those with outlying Boxes. */
+export function redoBody(images: string[]): AnnotateBody {
+  return { add_labels: [], redo: images, only_labels: [] };
+}
+
+/** Inspect: over the Dashboard (ADR 0041), or in inspect's window. */
+const inspectView = (body: InspectRequest) => api.POST("/api/inspections", { body });
+const inspectWindow = (body: InspectRequest) => api.POST("/api/commands/inspect", { body });
+export function useOpenInspect(): (body: InspectRequest) => Promise<Started<InspectionState | null>> {
+  return useOpenTool(inspectView, inspectWindow);
+}
+
+/** Sort Boxes here (ADR 0050): over the Dashboard, or in sort-boxes' window. */
+type SortBody = { label: string; attribute: string };
+const sortView = (body: SortBody) => api.POST("/api/sort-boxes", { body });
+const sortWindow = (body: SortBody) => api.POST("/api/commands/sort-boxes", { body: { ...body, remote: false } });
+export function useOpenSort(): (body: SortBody) => Promise<Started<SortState | null>> {
+  return useOpenTool(sortView, sortWindow);
 }

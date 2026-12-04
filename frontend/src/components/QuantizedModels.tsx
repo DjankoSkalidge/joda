@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { api, started, type Precision, type QuantizedModel, type RunDetail, type RunSummary } from "../api/client";
-import { formatScore, formatWhen } from "../numbers";
+import { busyRun, formatScore, formatWhen } from "../numbers";
 import { CommandStatus } from "./CommandStatus";
+import { CopyButton } from "./CopyButton";
+import { ProblemLine } from "./Modal";
+import { useSubmit } from "../useSubmit";
 
 /** What jdas quantize makes, in the order the table shows them (ADR 0048). */
 export const PRECISIONS: Precision[] = ["fp16"];
 
 /** "111.6 MB" */
-export function formatSize(bytes: number | null | undefined): string {
+function formatSize(bytes: number | null | undefined): string {
   return bytes === null || bytes === undefined ? "–" : `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
@@ -26,10 +29,10 @@ export function scoreChange(model: QuantizedModel): string {
 
 /** Why quantizing waits: a run trains, is tested or is quantized, and each uses the GPU; null when none does. */
 export function gpuInUse(runs: RunSummary[] | undefined): string | null {
-  const busy = runs?.find((r) => r.state === "running" || r.testing);
+  const busy = busyRun(runs);
   if (!busy) return null;
-  const doing = busy.state === "running" ? "training" : busy.quantizing ? "being quantized" : "being tested";
-  return `${busy.name} is ${doing}, and uses the GPU; wait until it has finished`;
+  const doing = { training: "training", quantizing: "being quantized", testing: "being tested" }[busy.doing];
+  return `${busy.run.name} is ${doing}, and uses the GPU; wait until it has finished`;
 }
 
 /** Why no Quantized model can be made now; null when one can. */
@@ -44,16 +47,15 @@ export function QuantizedModels(props: {
   const { summary, detail } = props;
   const models = detail.quantized_models;
   const [commandId, setCommandId] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { problem, send } = useSubmit();
   if (summary.state === "running") return null;
   const reason = quantizeReason(summary, props.runs);
   const newest = detail.tests.at(-1)?.test_fingerprint ?? null;
   const elsewhere = models.some((m) => m.test_fingerprint && newest && m.test_fingerprint !== newest);
 
   const quantize = async (precision: Precision) => {
-    setProblem(null);
-    const result = await started(api.POST("/api/commands/quantize", { body: { run: summary.name, precision } }));
-    if (!result.ok) return setProblem(result.detail);
+    const result = await send(() => started(api.POST("/api/commands/quantize", { body: { run: summary.name, precision } })));
+    if (!result) return;
     setCommandId(result.data.id);
     props.onEnd(); // the run shows "quantizing" at once
   };
@@ -114,7 +116,7 @@ export function QuantizedModels(props: {
           );
         })}
       </div>
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+      <ProblemLine problem={problem} />
       <CommandStatus id={commandId} running="Quantizing: converting, then scoring the export and the copy…" done="Quantized." onEnd={props.onEnd} />
     </div>
   );
@@ -123,18 +125,11 @@ export function QuantizedModels(props: {
 /** Where a Quantized model is, to copy it to where it runs; a Copy button where the browser allows it. */
 function ModelPath(props: { model: QuantizedModel }) {
   const { model } = props;
-  const [copied, setCopied] = useState(false);
-  const canCopy = typeof navigator !== "undefined" && !!navigator.clipboard;
-  const copy = async () => {
-    await navigator.clipboard.writeText(model.path);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
   return (
     <div className="model-path">
       <label htmlFor={`model-path-${model.precision}`}>{model.precision.toUpperCase()}</label>
       <input id={`model-path-${model.precision}`} readOnly value={model.path} onFocus={(event) => event.target.select()} />
-      {canCopy && <button type="button" onClick={copy}>{copied ? "Copied" : "Copy path"}</button>}
+      <CopyButton text={model.path} label="Copy path" />
     </div>
   );
 }

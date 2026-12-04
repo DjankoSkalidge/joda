@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { api, started, type PoolSummary } from "../api/client";
+import { poolBusy } from "../numbers";
 import { CommandStatus } from "./CommandStatus";
 
 /** Adding one photo or video by dropping it on the Pool hexagon (ADR 0019).
@@ -16,7 +17,7 @@ export function useUploadToPool(pool: PoolSummary | undefined, onStarted: () => 
   const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
   const depth = useRef(0); // dragenter/dragleave also fire for every child the drag crosses
 
-  const busy = pool?.open_in ? "The Pool is open in another command" : sending ? `Uploading ${sending}…` : null;
+  const busy = poolBusy(pool) ?? (sending ? `Uploading ${sending}…` : null);
 
   const send = async (file: File) => {
     setProblem(null);

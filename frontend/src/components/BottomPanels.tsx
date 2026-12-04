@@ -11,11 +11,11 @@ export function BottomPanels(props: {
   commands?: Command[];
   events?: LogEvent[];
   session?: Session;
-  onRenamed?: () => void;
+  onRenamed: () => void;
   /** "Prefer Tk windows" (ADR 0047), and why windows cannot open here, if so. */
-  preferWindows?: boolean;
-  onPreferWindows?: (on: boolean) => void;
-  windowsReason?: string | null;
+  preferWindows: boolean;
+  onPreferWindows: (on: boolean) => void;
+  windowsReason: string | null;
 }) {
   const [open, setOpen] = useState(true);
   return (
@@ -32,8 +32,8 @@ export function BottomPanels(props: {
       {open && (
         <div className="bottom-grid">
           <ProjectDetails project={props.project} runs={props.runs} session={props.session}
-            onRenamed={props.onRenamed ?? (() => {})} preferWindows={props.preferWindows ?? false}
-            onPreferWindows={props.onPreferWindows ?? (() => {})} windowsReason={props.windowsReason ?? null} />
+            onRenamed={props.onRenamed} preferWindows={props.preferWindows}
+            onPreferWindows={props.onPreferWindows} windowsReason={props.windowsReason} />
           <ProjectLog commands={props.commands ?? []} events={props.events ?? []} />
         </div>
       )}

@@ -1,19 +1,18 @@
 import { useCallback, useRef, useState } from "react";
 import type { Command, LogEvent } from "../api/client";
 import { BRICK_HEIGHT, STACKS, brickPoints, columnsThatFit, hiveLayout, type Stack } from "../hive";
-import { formatDuration, formatScore, formatWhen } from "../numbers";
+import { count, formatScore, formatTook, formatWhen } from "../numbers";
 import { lastLines, useCommand } from "./CommandStatus";
+import { CIRCLE_NAMES } from "./Stage";
 
 /** One thing that happened: which stack its brick goes on, and its line in the log. */
-export type Entry = {
+type Entry = {
   when: string;
   key: string;
   stack: Stack;
   state: "done" | "running" | "failed";
   node: React.ReactNode;
 };
-
-const STACK_NAMES: Record<Stack, string> = { pool: "Pool", annotations: "Annotations", models: "Models" };
 
 const COMMAND_STACKS: Record<Command["command"], Stack> = {
   "add-to-pool": "pool",
@@ -167,7 +166,7 @@ function Hive({ entries }: { entries: Entry[] }) {
                   className={`brick is-${entry.state}${entry.key === newest ? " is-newest" : ""}${entry.key === pinned ? " is-pinned" : ""}`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${STACK_NAMES[stack]}, ${formatWhen(entry.when)}`}
+                  aria-label={`${CIRCLE_NAMES[stack]}, ${formatWhen(entry.when)}`}
                   aria-describedby={over === entry.key ? "hive-tip" : undefined}
                   aria-pressed={entry.key === pinned}
                   onMouseEnter={() => setOver(entry.key)}
@@ -185,7 +184,7 @@ function Hive({ entries }: { entries: Entry[] }) {
                 </g>
               ))}
               <text x={layout.middles[stack]} y={layout.height - 3} textAnchor="middle" className="hive-name">
-                {STACK_NAMES[stack]}
+                {CIRCLE_NAMES[stack]}
               </text>
             </g>
           ))}
@@ -220,12 +219,8 @@ function Hive({ entries }: { entries: Entry[] }) {
   );
 }
 
-function boxes(count: number, label?: string | null): string {
-  return `${count.toLocaleString()} ${label ? `${label} ` : ""}${count === 1 ? "Box" : "Boxes"}`;
-}
-
-function plural(count: number, word: string): string {
-  return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+function boxes(n: number, label?: string | null): string {
+  return label ? count(n, `${label} Box`, `${label} Boxes`) : count(n, "Box", "Boxes");
 }
 
 function EventLine({ event }: { event: LogEvent }) {
@@ -248,7 +243,7 @@ function EventLine({ event }: { event: LogEvent }) {
     return (
       <>
         <span>
-          Added <strong>{plural(written, "picture")}</strong> to the Pool
+          Added <strong>{count(written, "picture")}</strong> to the Pool
           {event.wanted !== null && written < event.wanted && <span className="muted"> (of {event.wanted} asked)</span>}
         </span>
         {event.source && <div className="muted small" title={event.seed !== null ? `seed ${event.seed}` : undefined}>from {event.source}</div>}
@@ -258,7 +253,7 @@ function EventLine({ event }: { event: LogEvent }) {
   }
   const saved = (event.annotated ?? 0) + (event.background ?? 0);
   const parts = [
-    saved > 0 && plural(saved, "picture"),
+    saved > 0 && count(saved, "picture"),
     (event.background ?? 0) > 0 && `${event.background} of them Background`,
     (event.discarded ?? 0) > 0 && `${event.discarded} Discarded`,
   ].filter(Boolean);
@@ -266,12 +261,12 @@ function EventLine({ event }: { event: LogEvent }) {
     <>
       {event.added_labels.length > 0 && (
         <div>
-          Added the Label{event.added_labels.length === 1 ? "" : "s"} <strong>{event.added_labels.join(", ")}</strong>
+          Added the {event.added_labels.length === 1 ? "Label" : "Labels"} <strong>{event.added_labels.join(", ")}</strong>
         </div>
       )}
       {saved > 0 || (event.discarded ?? 0) > 0 ? (
         <span>
-          Annotated <strong>{saved > 0 ? plural(saved, "picture") : "nothing new"}</strong>
+          Annotated <strong>{saved > 0 ? count(saved, "picture") : "nothing new"}</strong>
           {event.checked_labels && <> for <strong>{event.checked_labels.join(", ")}</strong></>}
           {parts.length > 1 && <span className="muted"> · {parts.slice(1).join(", ")}</span>}
         </span>
@@ -329,7 +324,7 @@ function RunLine({ event }: { event: LogEvent }) {
     <>
       <span>
         {RUN_VERBS[event.state ?? "finished"]} <strong>{event.run}</strong>
-        {event.state === "running" && event.started && <> · {formatDuration(event.started, null)} so far</>}
+        {event.state === "running" && event.started && <> · {formatTook(event.started, null)}</>}
         {event.map50_95 !== null && <> · mAP50-95 {formatScore(event.map50_95)}</>}
       </span>
       {event.note && <span className="muted"> — {event.note}</span>}
@@ -377,7 +372,7 @@ function CommandLine({ command }: { command: Command }) {
 }
 
 function CommandOutput({ id }: { id: string }) {
-  const detail = useCommand(id);
+  const { detail } = useCommand(id);
   if (!detail) return <p className="muted">…</p>;
   const text = lastLines(`${detail.stderr}${detail.stdout}`, 12);
   return (

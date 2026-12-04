@@ -1,10 +1,14 @@
 import type { PoolSummary, RunSummary } from "../api/client";
+import { hexagonPoints } from "../hexagon";
 import { annotatedShare, formatPercent } from "../numbers";
 import { useState } from "react";
 import { boxSlices, poolSlices, shadeOf, sliceMiddles, slicePaths, type Slice } from "../pie";
 import type { Upload } from "./UploadDrop";
 
 export type Circle = "pool" | "annotations" | "models";
+
+/** Each hexagon's name, as its panel and its stack in the Project log are titled. */
+export const CIRCLE_NAMES: Record<Circle, string> = { pool: "Pool", annotations: "Annotations", models: "Models" };
 
 type Lead = {
   label: string;
@@ -115,7 +119,7 @@ export function Stage(props: {
 }
 
 // A flat-topped hexagon in a 100 × 87 box (the height of a regular hexagon 100 wide).
-const HEXAGON = "25,1.5 75,1.5 98.5,43.5 75,85.5 25,85.5 1.5,43.5";
+const HEXAGON = hexagonPoints(50, 43.5, 48.5, 42, 23.5);
 
 type Pie = { slices: Slice[]; unit: string };
 
@@ -256,14 +260,10 @@ function Link(props: { lead: Lead; tone: Circle; direction: keyof typeof ARROWS 
 }
 
 // A hexagon stretched sideways in a 100 × 34 box, and a pair of glasses of two small hexagons on it.
-const STRETCHED = "13,2 87,2 98,17 87,32 13,32 2,17";
+const STRETCHED = hexagonPoints(50, 17, 48, 15, 11);
 const LENS = 7;
 function lens(cx: number): string {
-  const h = LENS * (Math.sqrt(3) / 2);
-  const corners: [number, number][] = [
-    [cx - LENS, 17], [cx - LENS / 2, 17 - h], [cx + LENS / 2, 17 - h], [cx + LENS, 17], [cx + LENS / 2, 17 + h], [cx - LENS / 2, 17 + h],
-  ];
-  return corners.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+  return hexagonPoints(cx, 17, LENS, LENS * (Math.sqrt(3) / 2));
 }
 
 /** Inspect: smaller and quieter than the three hexagons, its name above it. */

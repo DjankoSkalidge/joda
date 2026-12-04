@@ -2,8 +2,8 @@
 // Box, Label, Background image, …) are defined in GLOSSARY.md; the few here are the ones a score
 // or setting needs to be understood.
 
-export type Term = { term: string; also?: string; text: string };
-export type TermGroup = { title: string; terms: Term[] };
+type Term = { term: string; also?: string; text: string };
+type TermGroup = { title: string; terms: Term[] };
 
 export const TERM_GROUPS: TermGroup[] = [
   {

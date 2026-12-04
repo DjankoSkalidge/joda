@@ -1,8 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type AnnotateState, type AttributeCount, type LabelSizes, type PoolSummary } from "../api/client";
-import { formatPercent, usableImages } from "../numbers";
-import { openHere, useWindows } from "../windows";
+import { count, formatPercent, poolBusy, usableImages } from "../numbers";
+import { useSubmit } from "../useSubmit";
+import { redoBody, useOpenAnnotate } from "../windows";
 import { BoxStatsSection, px, SizeStrip, spreadRange } from "./BoxStats";
+import { ProblemLine } from "./Modal";
 
 /**
  * How far each Label is annotated, the Pool's annotation numbers and Add Label;
@@ -140,9 +142,13 @@ function useBoxSizes(pool: PoolSummary): LabelSizes[] | null {
   const version = pool.label_counts.map((c) => `${c.label}:${c.boxes}:${c.images}`).join(",");
   useEffect(() => {
     let live = true;
-    void api.GET("/api/pool/box-sizes").then(({ data }) => {
-      if (live && data) setSizes(data);
-    });
+    // Without them (jdas serve gone, a refusal) the size columns stay empty; the counts still show.
+    api.GET("/api/pool/box-sizes").then(
+      ({ data }) => {
+        if (live && data) setSizes(data);
+      },
+      () => undefined,
+    );
     return () => {
       live = false;
     };
@@ -199,26 +205,19 @@ function AttributeBar(props: { label: string; attribute: AttributeCount; onEdit:
 }
 
 function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState) => void; onAddAttribute: () => void }) {
-  const windows = useWindows();
+  const openAnnotate = useOpenAnnotate();
+  const { problem, send } = useSubmit();
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const reason = props.pool.open_in ? "The Pool is open in another command" : null;
+  const reason = poolBusy(props.pool);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setProblem(null);
-    const body = { add_labels: [label.trim()], redo: [], only_labels: [] };
-    const result = await openHere(windows.inWindow, () => api.POST("/api/annotate", { body }),
-      () => api.POST("/api/commands/annotate", { body: { ...body, remote: false } }));
-    if (!result.ok) {
-      setProblem(result.detail);
-      return;
-    }
+    const result = await send(() => openAnnotate({ add_labels: [label.trim()], redo: [], only_labels: [] }));
+    if (!result) return;
     setLabel("");
     setAdding(false);
-    if ("window" in result.data) return windows.onWindow(result.data.window);
-    props.onAnnotate(result.data.view);
+    if (result.data) props.onAnnotate(result.data);
   };
 
   return (
@@ -256,37 +255,32 @@ function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState)
           Annotate opens with the new Label; every image annotated so far becomes Incomplete until checked for it.
         </p>
       )}
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+      <ProblemLine problem={problem} />
     </div>
   );
 }
 
 /** After an Inspection: its Marked images, and a button to re-annotate just those. */
 export function Marked(props: { marked: string[]; onAnnotate: (state: AnnotateState) => void }) {
-  const windows = useWindows();
-  const [problem, setProblem] = useState<string | null>(null);
+  const openAnnotate = useOpenAnnotate();
+  const { problem, send } = useSubmit();
   const { marked } = props;
   if (marked.length === 0) return null;
 
   const redo = async () => {
-    setProblem(null);
-    const body = { add_labels: [], redo: marked, only_labels: [] };
-    const result = await openHere(windows.inWindow, () => api.POST("/api/annotate", { body }),
-      () => api.POST("/api/commands/annotate", { body: { ...body, remote: false } }));
-    if (!result.ok) return setProblem(result.detail);
-    if ("window" in result.data) return windows.onWindow(result.data.window);
-    props.onAnnotate(result.data.view); // over the Dashboard (ADR 0047)
+    const result = await send(() => openAnnotate(redoBody(marked)));
+    if (result?.data) props.onAnnotate(result.data); // over the Dashboard (ADR 0047)
   };
 
   return (
     <div className="marked">
       <p>
-        {marked.length} marked image{marked.length === 1 ? "" : "s"}: <span className="muted">{marked.slice(0, 8).join(", ")}{marked.length > 8 ? ", …" : ""}</span>
+        {count(marked.length, "marked image")}: <span className="muted">{marked.slice(0, 8).join(", ")}{marked.length > 8 ? ", …" : ""}</span>
       </p>
-      <button type="button" onClick={redo}>
+      <button type="button" onClick={() => void redo()}>
         Re-annotate the marked images
       </button>
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+      <ProblemLine problem={problem} />
     </div>
   );
 }

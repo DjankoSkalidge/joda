@@ -20,7 +20,7 @@ export const SWIPES: Record<Swipe, { name: string; arrow: string }> = {
 };
 
 /** How far a swipe must go: a fifth of the stage, between 60 and 140 pixels. */
-export function swipeDistance(stage: Size, horizontal: boolean): number {
+function swipeDistance(stage: Size, horizontal: boolean): number {
   const room = horizontal ? stage.w : stage.h;
   return Math.min(140, Math.max(60, room * 0.2));
 }

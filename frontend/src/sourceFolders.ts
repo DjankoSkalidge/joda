@@ -2,6 +2,7 @@
 // they start from the newest run's choice (`left_out`), changes are kept in this browser as a Draft
 // until a newer run from the Pool appears, and nothing is written to the Project.
 import type { SourceFolder } from "./api/client";
+import { isStorageEventFor, readStoredJson, writeStored, writeStoredJson } from "./storage";
 
 /** The folders the newest run from the Pool left out: where the switches start. */
 export function leftOutByNewestRun(folders: SourceFolder[]): string[] {
@@ -38,38 +39,26 @@ const storageKey = (project: string) => `jdas.sourceFolders:${project}`;
 
 /** The draft saved for a Project in this browser, if any; storage may be missing or blocked. */
 export function loadDraft(project: string): Draft | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(storageKey(project)) ?? "null");
-    if (typeof value !== "object" || value === null) return null;
-    const { basedOn, off } = value as { basedOn?: unknown; off?: unknown };
-    if ((basedOn === null || typeof basedOn === "string") && Array.isArray(off) && off.every((p) => typeof p === "string")) {
-      return { project, basedOn, off };
-    }
-  } catch {
-    // no storage, or not our value: start from the newest run's choice
+  const value = readStoredJson(storageKey(project));
+  if (typeof value !== "object" || value === null) return null; // none, or not our value
+  const { basedOn, off } = value as { basedOn?: unknown; off?: unknown };
+  if ((basedOn === null || typeof basedOn === "string") && Array.isArray(off) && off.every((p) => typeof p === "string")) {
+    return { project, basedOn, off };
   }
-  return null;
+  return null; // not our value: start from the newest run's choice
 }
 
 export function saveDraft(draft: Draft): void {
-  try {
-    localStorage.setItem(storageKey(draft.project), JSON.stringify({ basedOn: draft.basedOn, off: draft.off }));
-  } catch {
-    // the switches still work on this page; they just will not survive a reload
-  }
+  writeStoredJson(storageKey(draft.project), { basedOn: draft.basedOn, off: draft.off });
 }
 
 export function forgetDraft(project: string): void {
-  try {
-    localStorage.removeItem(storageKey(project));
-  } catch {
-    // nothing saved, then
-  }
+  writeStored(storageKey(project), null);
 }
 
 /** Whether a storage event is about this Project's draft (another tab changed it). */
 export function isDraftEvent(event: StorageEvent, project: string): boolean {
-  return event.key === null || event.key === storageKey(project);
+  return isStorageEventFor(event, storageKey(project));
 }
 
 /** The folders of `off` still in the list; the list changes as the Pool grows. */

@@ -307,7 +307,7 @@ export function ImageStage(props: {
   return (
     <div
       ref={stageRef}
-      className="stage"
+      className="image-stage"
       onPointerDown={down}
       onPointerMove={moveTo}
       onPointerUp={up}

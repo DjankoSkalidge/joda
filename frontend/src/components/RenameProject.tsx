@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, started, type ProjectSummary } from "../api/client";
-import { Modal } from "./Modal";
+import { useSubmit } from "../useSubmit";
+import { DialogForm } from "./Modal";
 
 const MAX_NAME_LENGTH = 80; // the server's limit too (jdas.project.MAX_NAME_LENGTH)
 
@@ -9,8 +10,7 @@ export function RenameProject(props: { project: ProjectSummary; onRenamed: () =>
   const { project } = props;
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(project.name);
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { sending: saving, problem, setProblem, send } = useSubmit();
 
   const show = () => {
     setName(project.name);
@@ -21,11 +21,7 @@ export function RenameProject(props: { project: ProjectSummary; onRenamed: () =>
     if (!saving) setOpen(false);
   };
   const save = async () => {
-    setProblem(null);
-    setSaving(true);
-    const result = await started(api.PUT("/api/project/name", { body: { name } }));
-    setSaving(false);
-    if (!result.ok) return setProblem(result.detail);
+    if (!(await send(() => started(api.PUT("/api/project/name", { body: { name } }))))) return;
     setOpen(false);
     props.onRenamed();
   };
@@ -36,34 +32,27 @@ export function RenameProject(props: { project: ProjectSummary; onRenamed: () =>
         Edit name
       </button>
       {open && (
-        <Modal open className="pick-dialog" labelledBy="rename-title" onClose={close}>
-          <form
-            className="form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <header className="overlay-head">
-              <h2 id="rename-title">Name this Project</h2>
-              <button type="button" className="ghost" onClick={close} aria-label="Close">✕</button>
-            </header>
-            <div className="field">
-              <label htmlFor="project-name">Name</label>
-              <input id="project-name" type="text" value={name} maxLength={MAX_NAME_LENGTH} autoFocus
-                onChange={(event) => setName(event.target.value)} placeholder={project.folder} />
-            </div>
-            <p className="hint">
-              Shown on the Dashboard and in the browser tab. Empty goes back to the folder's name,{" "}
-              <strong>{project.folder}</strong>. The folder itself is not renamed.
-            </p>
-            {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-            <div className="button-row end">
-              <button type="button" className="ghost" onClick={close} disabled={saving}>Cancel</button>
-              <button type="submit" disabled={saving}>{saving ? "Saving…" : "Confirm"}</button>
-            </div>
-          </form>
-        </Modal>
+        <DialogForm
+          open
+          className="pick-dialog"
+          titleId="rename-title"
+          title="Name this Project"
+          onClose={close}
+          onSubmit={() => void save()}
+          problem={problem}
+          cancelDisabled={saving}
+          actions={<button type="submit" disabled={saving}>{saving ? "Saving…" : "Confirm"}</button>}
+        >
+          <div className="field">
+            <label htmlFor="project-name">Name</label>
+            <input id="project-name" type="text" value={name} maxLength={MAX_NAME_LENGTH} autoFocus
+              onChange={(event) => setName(event.target.value)} placeholder={project.folder} />
+          </div>
+          <p className="hint">
+            Shown on the Dashboard and in the browser tab. Empty goes back to the folder's name,{" "}
+            <strong>{project.folder}</strong>. The folder itself is not renamed.
+          </p>
+        </DialogForm>
       )}
     </>
   );

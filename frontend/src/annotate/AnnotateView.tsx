@@ -1,35 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnnotateResult, AnnotateState as State, ViewFailure as Failure } from "./client";
+import type { ToolBackend } from "../session/backend";
+import { fetchObjectUrl, useImageCache } from "../session/images";
+import { Message, SessionScreens, ToastBar, type SessionWords } from "../session/parts";
+import { useToolSession, type Toast } from "../session/useToolSession";
+import type { AnnotateState as State } from "./client";
 import { SWIPES, type Swipe } from "./gestures";
 import { ImageStage } from "./ImageStage";
 import { labelFor } from "./labels";
 import { plainBox, sameBox, type Box } from "./view";
+import { count } from "../numbers";
+import { readStored, writeStored } from "../storage";
 import "./annotate.css";
 
-type Screen = "loading" | "ready" | "signed-out" | "moved" | "finished" | "gone";
-type Toast = { text: string; action?: { name: string; run: () => void } };
 const HELP_SEEN = "jdas-annotate-help-seen";
+const VIEW = "annotate-view";
+const WORDS: SessionWords = {
+  closed: "Annotate was closed",
+  saved: "Every image saved is in the Pool.",
+  moved: "Annotating moved to another device",
+  movedText: "Unsaved Boxes here are gone.",
+};
+
+/** Save & Next with these Boxes, Skip, Discard or Back. */
+export type AnnotateAct = { kind: Swipe; boxes: ReturnType<typeof plainBox>[] };
 
 /**
  * Where an AnnotateView's session is held: annotate --remote's own server, for a phone or tablet,
- * or jdas serve, over the Dashboard (ADR 0047). The two answer with the same models, as for a
- * Sort Boxes' SortBoxesBackend.
+ * or jdas serve, over the Dashboard (ADR 0047).
  */
-export type AnnotateBackend = {
-  load: () => Promise<AnnotateResult>;
-  /** Save & Next with these Boxes, Skip, Discard or Back, at `position`. */
-  act: (what: Swipe, position: number, boxes: ReturnType<typeof plainBox>[]) => Promise<AnnotateResult>;
-  /** The image at `position`, fetched with the page's cookie. */
-  imageUrl: (position: number) => string;
-  /** End the session; null when the caller takes over (the Dashboard closes the view). */
-  finish: () => Promise<"finished" | "signed-out" | "moved" | null>;
-  /** "Use it here": take the session from another device; only annotate --remote's own server has devices. */
-  claim?: () => Promise<AnnotateResult>;
-  /** What to say when the page is not signed in. */
-  signedOut: string;
-  /** The Finish button's name: Finish on a device, Close over the Dashboard. */
-  finishName: string;
-};
+export type AnnotateBackend = ToolBackend<State, AnnotateAct>;
 
 /**
  * Annotating a queue of images (ADR 0036, ADR 0047). The session lives on the computer that runs
@@ -38,69 +37,31 @@ export type AnnotateBackend = {
  */
 export function AnnotateView(props: { backend: AnnotateBackend; initial?: State }) {
   const { backend } = props;
-  const [screen, setScreen] = useState<Screen>(props.initial ? "ready" : "loading");
-  const [state, setState] = useState<State | null>(null);
-  const [gone, setGone] = useState("");
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [history, setHistory] = useState<Box[][]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [label, setLabel] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
-  const [help, setHelp] = useState(() => !remembered(HELP_SEEN));
+  const [help, setHelp] = useState(() => readStored(HELP_SEEN) === null);
   const shown = useRef<string | null>(null);
-  const image = useImage(state, backend.imageUrl, setToast);
 
-  const apply = useCallback((next: State) => {
-    setState(next);
-    setScreen("ready");
+  // Another image (or one taken over from another device): its Boxes as saved, and the Label it is due for.
+  const onState = useCallback((next: State, fresh: boolean) => {
     const key = `${next.position}:${next.image?.name ?? ""}`;
-    if (shown.current !== key) {
-      // Another image: its Boxes as saved, and the Label it is due for.
-      shown.current = key;
-      setBoxes(next.boxes.map(plainBox));
-      setHistory([]);
-      setSelected(null);
-      const checking = next.labels.filter((l) => l.checking).map((l) => l.name);
-      setLabel((current) => labelFor(current, checking, next.still_to_check, next.label));
-    }
+    if (!fresh && shown.current === key) return;
+    shown.current = key;
+    setBoxes(next.boxes.map(plainBox));
+    setHistory([]);
+    setSelected(null);
+    const checking = next.labels.filter((l) => l.checking).map((l) => l.name);
+    setLabel((current) => labelFor(current, checking, next.still_to_check, next.label));
   }, []);
-
-  const fail = useCallback((failure: Failure, retry?: () => void) => {
-    switch (failure.kind) {
-      case "signed-out":
-        return setScreen("signed-out");
-      case "moved":
-        return setScreen("moved");
-      case "gone":
-        setGone(failure.detail);
-        return setScreen("gone");
-      case "stale":
-        setToast({ text: "The session had moved on; this is where it is now." });
-        void backend.load().then((r) => (r.ok ? apply(r.state) : undefined));
-        return;
-      case "offline":
-        return setToast({
-          text: "No answer from jdas: check the Wi-Fi, or whether the session still runs. Your Boxes are kept.",
-          action: retry ? { name: "Try again", run: retry } : undefined,
-        });
-      case "refused":
-        return setToast({ text: failure.detail });
-    }
-  }, [apply, backend]);
-
-  const load = useCallback(async () => {
-    const result = await backend.load();
-    if (result.ok) apply(result.state);
-    else fail(result.failure, () => void load());
-  }, [apply, fail, backend]);
-  const initial = useRef(props.initial);
-  useEffect(() => {
-    // The Dashboard opens it with its first state; a device page asks for it.
-    if (initial.current) apply(initial.current);
-    else void load();
-  }, [load, apply]);
-  useWakeLock(screen === "ready");
+  const session = useToolSession(backend, props.initial, {
+    offline: "No answer from jdas: check the Wi-Fi, or whether the session still runs. Your Boxes are kept.",
+    onState,
+  });
+  const { state, busy, toast, setToast } = session;
+  const image = useImage(state, backend.imageUrl, setToast);
+  useWakeLock(session.screen === "ready");
 
   const dirty = state !== null && JSON.stringify(boxes) !== JSON.stringify(state.boxes.map(plainBox));
   // The image's Suggestions as the model drew them (ADR 0045): saved with the other Boxes unless deleted.
@@ -123,15 +84,10 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
       if (!state.can_go_back) return setToast({ text: "This is the session's first image." });
       if (dirty && !window.confirm("This image has unsaved Boxes. Go back anyway and lose them?")) return;
     }
-    setBusy(true);
-    setToast(null);
-    const position = state.position;
     const name = state.image?.name;
-    const result = await backend.act(kind, position, boxes.map(plainBox));
-    setBusy(false);
-    if (!result.ok) return fail(result.failure, () => void latestAct.current(kind));
-    apply(result.state);
-    if (kind === "discard" && name) {
+    const done = await session.run(() => backend.act({ kind, boxes: boxes.map(plainBox) }, state.position),
+      () => void latestAct.current(kind));
+    if (done && kind === "discard" && name) {
       setToast({ text: `Discarded ${name}.`, action: { name: "Back", run: () => void latestAct.current("previous") } });
     }
   };
@@ -140,17 +96,7 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
 
   const finish = async () => {
     if (dirty && !window.confirm(`This image has unsaved Boxes. ${backend.finishName} anyway and lose them?`)) return;
-    const ended = await backend.finish();
-    if (ended) setScreen(ended);
-  };
-
-  const claim = async () => {
-    if (!backend.claim) return;
-    const result = await backend.claim();
-    if (result.ok) {
-      shown.current = null;
-      apply(result.state);
-    } else fail(result.failure);
+    await session.finish();
   };
 
   const chooseLabel = (name: string) => {
@@ -200,25 +146,8 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  if (screen === "loading") return <Message title="Opening the session…" />;
-  if (screen === "signed-out") return <Message title="This page is not signed in" text={backend.signedOut} />;
-  if (screen === "gone") {
-    return (
-      <Message title="Annotate was closed" text={`${gone}. Every image saved is in the Pool.`}>
-        <button type="button" className="primary" onClick={() => void backend.finish()}>{backend.finishName}</button>
-      </Message>
-    );
-  }
-  if (screen === "moved") {
-    return (
-      <Message title="Annotating moved to another device" text="The session is open on another device now. Unsaved Boxes here are gone.">
-        <button type="button" className="primary" onClick={claim}>Use it here</button>
-      </Message>
-    );
-  }
-  if (screen === "finished") {
-    return <Message title="Session finished" text="Everything saved is in the Pool. You can close this tab." />;
-  }
+  const other = <SessionScreens view={VIEW} session={session} backend={backend} words={WORDS} />;
+  if (session.screen !== "ready") return other;
   if (!state) return null;
 
   const colors = Object.fromEntries(state.labels.map((l) => [l.name, l.color]));
@@ -228,7 +157,7 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
   if (state.done) {
     const s = state.summary;
     return (
-      <Message title="All done" text={`Every image of this session has been dealt with.`}>
+      <Message view={VIEW} title="All done" text="Every image of this session has been dealt with.">
         <dl className="summary">
           <dt>Annotated</dt><dd>{s.annotated}</dd>
           <dt>Background images</dt><dd>{s.background}</dd>
@@ -247,7 +176,7 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
 
   const due = state.still_to_check.filter((name) => checking.some((l) => l.name === name));
   return (
-    <div className="annotate-view annotate">
+    <div className={`tool-view ${VIEW} is-framed`}>
       <header className="bar top-bar">
         <span className="where">
           <span className="project">{state.project}</span>
@@ -321,14 +250,14 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
         <ActionButton swipe="discard" onClick={() => void act("discard")} disabled={busy} className="danger" />
         <span className="spacer" />
         <span className="box-count">
-          {boxes.length === 0 ? "no Boxes: a Background image" : `${boxes.length} ${boxes.length === 1 ? "Box" : "Boxes"}`}
+          {boxes.length === 0 ? "no Boxes: a Background image" : count(boxes.length, "Box", "Boxes")}
           {stillSuggested > 0 && `, ${stillSuggested} suggested`}
         </span>
         <ActionButton swipe="save" onClick={() => void act("save")} disabled={busy || Boolean(state.image?.error)} className="primary" />
       </footer>
 
       {toast && <ToastBar toast={toast} onClose={() => setToast(null)} />}
-      {help && <Help suggesting={Boolean(state.suggesting_from)} onClose={() => { remember(HELP_SEEN); setHelp(false); }} />}
+      {help && <Help suggesting={Boolean(state.suggesting_from)} onClose={() => { writeStored(HELP_SEEN, "1"); setHelp(false); }} />}
     </div>
   );
 }
@@ -341,32 +270,6 @@ function ActionButton(props: { swipe: Swipe; onClick: () => void; disabled: bool
       <span className="action-name">{name}</span>
       <span className="action-swipe" aria-hidden="true">swipe {arrow}</span>
     </button>
-  );
-}
-
-function ToastBar(props: { toast: Toast; onClose: () => void }) {
-  const { toast, onClose } = props;
-  useEffect(() => {
-    const timer = window.setTimeout(onClose, toast.action ? 8000 : 4000);
-    return () => window.clearTimeout(timer);
-  }, [toast, onClose]);
-  return (
-    <div className="toast" role="status">
-      <span>{toast.text}</span>
-      {toast.action && (
-        <button type="button" onClick={() => { onClose(); toast.action?.run(); }}>{toast.action.name}</button>
-      )}
-    </div>
-  );
-}
-
-function Message(props: { title: string; text?: string; children?: React.ReactNode }) {
-  return (
-    <div className="annotate-view message">
-      <h1>{props.title}</h1>
-      {props.text && <p>{props.text}</p>}
-      {props.children}
-    </div>
   );
 }
 
@@ -412,8 +315,7 @@ function Help(props: { suggesting: boolean; onClose: () => void }) {
 function useImage(
   state: State | null, imageUrl: (position: number) => string, setToast: (toast: Toast) => void,
 ): { src: string | null } {
-  const cache = useRef(new Map<number, Promise<string>>());
-  const urls = useRef(new Map<number, string>());
+  const images = useImageCache<number, string>((url) => url);
   const [src, setSrc] = useState<{ position: number; url: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const position = state?.position ?? 0;
@@ -423,37 +325,17 @@ function useImage(
   useEffect(() => {
     if (!readable) return;
     let live = true;
-    const get = (p: number) => {
-      let promise = cache.current.get(p);
-      if (!promise) {
-        promise = fetch(imageUrl(p), { credentials: "same-origin" }).then(async (response) => {
-          if (!response.ok) throw new Error(`${response.status}`);
-          const url = URL.createObjectURL(await response.blob());
-          urls.current.set(p, url);
-          return url;
-        });
-        promise.catch(() => cache.current.delete(p));
-        cache.current.set(p, promise);
-      }
-      return promise;
-    };
+    const get = (p: number) => images.get(p, () => fetchObjectUrl(imageUrl(p)));
     get(position).then(
       (url) => live && setSrc({ position, url }),
       () => live && setToast({ text: "The image did not arrive.", action: { name: "Try again", run: () => setAttempt((a) => a + 1) } }),
     );
     if (position + 1 <= total) get(position + 1).catch(() => undefined);
-    // Keep the one before and after only.
-    for (const [p, url] of urls.current) {
-      if (Math.abs(p - position) > 1) {
-        URL.revokeObjectURL(url);
-        urls.current.delete(p);
-        cache.current.delete(p);
-      }
-    }
+    images.keep([position - 1, position, position + 1]); // the one before and after only
     return () => {
       live = false;
     };
-  }, [position, readable, total, attempt, setToast, imageUrl]);
+  }, [position, readable, total, attempt, setToast, imageUrl, images]);
 
   return { src: readable && src?.position === position ? src.url : null };
 }
@@ -474,20 +356,4 @@ function useWakeLock(on: boolean) {
       void lock?.release().catch(() => undefined);
     };
   }, [on]);
-}
-
-function remembered(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) !== null;
-  } catch {
-    return false;
-  }
-}
-
-function remember(key: string) {
-  try {
-    window.localStorage.setItem(key, "1");
-  } catch {
-    // Private browsing: the help shows again next time.
-  }
 }

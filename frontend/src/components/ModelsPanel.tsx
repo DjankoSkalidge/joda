@@ -1,21 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, problemOf, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores } from "../api/client";
-import { formatDuration, formatScore, formatWhen } from "../numbers";
-import { usePoll } from "../usePoll";
-import { openHere, useWindows } from "../windows";
-import { reserveOn } from "./InspectDialog";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores } from "../api/client";
+import { count, formatScore, formatTook, formatWhen, plannedEpochs } from "../numbers";
+import { polled, usePoll } from "../usePoll";
+import { useSubmit } from "../useSubmit";
+import { useOpenInspect } from "../windows";
+import { Running } from "./CommandStatus";
+import { ProblemLine } from "./Modal";
+import { reserveOn } from "../inspection";
 import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
 import { QuantizedModels } from "./QuantizedModels";
 import { gpuBusy, onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
-
-const STATE_WORDS: Record<RunSummary["state"], string> = {
-  running: "running",
-  finished: "finished",
-  stopped: "stopped",
-  failed: "failed",
-  crashed: "crashed",
-};
 
 /** A bar per Training run, newest first; opening one (or several) shows its scores, its epochs and what to do with it. */
 export function ModelsPanel(props: {
@@ -52,7 +47,7 @@ export function ModelsPanel(props: {
   return (
     <>
       <div className="models-head">
-        <p className="muted">{runs.length === 0 ? "No Training runs yet." : `${runs.length} Training run${runs.length === 1 ? "" : "s"}`}</p>
+        <p className="muted">{runs.length === 0 ? "No Training runs yet." : count(runs.length, "Training run")}</p>
         <button type="button" className="primary" onClick={props.onTrain}>
           + New Training run
         </button>
@@ -67,7 +62,7 @@ export function ModelsPanel(props: {
                 <span className="run-name">{run.name}</span>
                 <span className={`state-tag state-${run.testing ? "running" : run.state}`}>
                   {(run.state === "running" || run.testing) && <span className="pulse" aria-hidden="true" />}
-                  {run.quantizing ? "quantizing" : run.testing ? "testing" : STATE_WORDS[run.state]}
+                  {run.quantizing ? "quantizing" : run.testing ? "testing" : run.state}
                 </span>
                 <span className="run-note muted">
                   {props.poolLabels && run.labels && run.labels.length < props.poolLabels.length && (
@@ -75,7 +70,7 @@ export function ModelsPanel(props: {
                   )}
                   {run.without_folders && (
                     <span className="subset-tag" title={`left out: ${run.without_folders.join(", ")}`}>
-                      without {run.without_folders.length} {run.without_folders.length === 1 ? "folder" : "folders"}
+                      without {count(run.without_folders.length, "folder")}
                     </span>
                   )}
                   {run.quantized.map((precision) => (
@@ -112,19 +107,16 @@ function RunBody(props: {
 }) {
   const { summary } = props;
   const name = summary.name;
-  const load = useCallback(async () => {
-    const { data, error, response } = await api.GET("/api/runs/{name}", { params: { path: { name } } });
-    return data ? { data } : { problem: problemOf(response, error) };
-  }, [name]);
-  const polled = usePoll<RunDetail>(load, summary.state === "running" || summary.testing ? 5 : 60);
-  const detail = polled.data;
-  const { refresh } = polled;
+  const load = useMemo(() => polled(() => api.GET("/api/runs/{name}", { params: { path: { name } } })), [name]);
+  const polledRun = usePoll(load, summary.state === "running" || summary.testing ? 5 : 60);
+  const detail = polledRun.data;
+  const { refresh } = polledRun;
   const { onStarted } = props;
   const tested = useCallback(() => {
     refresh();
     onStarted();
   }, [refresh, onStarted]);
-  const planned = typeof detail?.settings?.epochs === "number" ? detail.settings.epochs : null;
+  const planned = plannedEpochs(detail);
   const done = detail?.epochs.length ?? 0;
 
   return (
@@ -139,7 +131,7 @@ function RunBody(props: {
           <dd>
             {formatWhen(summary.date)}
             {summary.date && (summary.ended || summary.state === "running") && (
-              <span className="muted"> · {formatDuration(summary.date, summary.ended)}{summary.ended ? "" : " so far"}</span>
+              <span className="muted"> · {formatTook(summary.date, summary.ended)}</span>
             )}
           </dd>
         </div>
@@ -316,30 +308,24 @@ function RunActions(props: {
 }) {
   const { summary, detail } = props;
   const noModel = summary.onnx ? null : "This run has no ONNX model to inspect with";
-  const windows = useWindows();
-  const [problem, setProblem] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
+  const openInspect = useOpenInspect();
+  const inspecting = useSubmit();
+  const stopper = useSubmit();
+  const opening = inspecting.sending;
+  const problem = inspecting.problem ?? stopper.problem;
   const [stopping, setStopping] = useState<string | null>(null);
 
   // On the Test reserve as it is now; every other Inspection starts from the Inspect button.
   const inspect = async () => {
-    setProblem(null);
-    setOpening(true);
-    const body = { run: summary.name, on: reserveOn(detail), status: [], mistakes: false };
-    const result = await openHere(windows.inWindow, () => api.POST("/api/inspections", { body }),
-      () => api.POST("/api/commands/inspect", { body }));
-    setOpening(false);
-    if (!result.ok) return setProblem(result.detail);
-    if ("window" in result.data) return windows.onWindow(result.data.window);
-    props.onInspect(result.data.view);
+    const result = await inspecting.send(() => openInspect({ run: summary.name, on: reserveOn(detail), status: [], mistakes: false }));
+    if (result?.data) props.onInspect(result.data);
   };
 
   const stop = async (mode: "test" | "skip-test") => {
-    setProblem(null);
-    const result = await started(
+    const result = await stopper.send(() => started(
       api.POST("/api/runs/{name}/stop", { params: { path: { name: summary.name } }, body: { mode } }),
-    );
-    if (!result.ok) return setProblem(result.detail);
+    ));
+    if (!result) return;
     setStopping(mode === "test" ? "Stopping; the best model so far is tested next…" : "Stopping without testing…");
     props.onStarted();
   };
@@ -367,8 +353,8 @@ function RunActions(props: {
         </div>
       )}
       {stopping && summary.state === "running" && <p className="status is-running"><span className="pulse" aria-hidden="true" /> {stopping}</p>}
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-      {opening && <p className="status is-running"><span className="pulse" aria-hidden="true" /> Loading the model…</p>}
+      <ProblemLine problem={problem} />
+      {opening && <Running>Loading the model…</Running>}
     </div>
   );
 }
@@ -377,16 +363,12 @@ function RunActions(props: {
 function DeleteRun(props: { summary: RunSummary; trainedFromIt: string[]; onDeleted: () => void }) {
   const { summary, trainedFromIt } = props;
   const [confirming, setConfirming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { sending: deleting, problem, send } = useSubmit();
   const running = summary.state === "running" ? "Stop it first: a run cannot be deleted while it trains" : null;
 
   const remove = async () => {
-    setProblem(null);
-    setDeleting(true);
-    const result = await started(api.DELETE("/api/runs/{name}", { params: { path: { name: summary.name } } }));
-    setDeleting(false);
-    if (!result.ok) return setProblem(result.detail);
+    const result = await send(() => started(api.DELETE("/api/runs/{name}", { params: { path: { name: summary.name } } })));
+    if (!result) return;
     setConfirming(false);
     props.onDeleted();
   };
@@ -418,7 +400,7 @@ function DeleteRun(props: { summary: RunSummary; trainedFromIt: string[]; onDele
           </div>
         </div>
       )}
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+      <ProblemLine problem={problem} />
     </div>
   );
 }

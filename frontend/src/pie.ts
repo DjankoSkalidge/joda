@@ -5,7 +5,7 @@ import { ancestors } from "./sourceFolders";
 export type Slice = { name: string; value: number; other?: boolean };
 
 /** At most this many slices; past it the smallest fold into one "other" slice (there are six series colors). */
-export const MAX_SLICES = 6;
+const MAX_SLICES = 6;
 
 /**
  * The slices to draw, in the order given (so a slice keeps its place and color as counts change):
@@ -72,7 +72,7 @@ export function sliceMiddles(values: number[]): { turn: number; share: number }[
   });
 }
 
-export type Shade = "light" | "dark" | "middle";
+type Shade = "light" | "dark" | "middle";
 
 /**
  * A wedge's shade of its hexagon's tone: light and dark take turns around the pie; with an odd

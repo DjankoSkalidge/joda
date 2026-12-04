@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Modal } from "./Modal";
-import { api, problemOf, type RunDetail, type RunSummary, type Scores } from "../api/client";
-import { formatDuration, formatScore, formatWhen } from "../numbers";
+import { DialogForm, DialogHead, Modal } from "./Modal";
+import { api, problemOf, problemText, type RunDetail, type RunSummary, type Scores } from "../api/client";
+import { epochAt, epochScale, linePath, mapPoints } from "../lineChart";
+import { busyRun, formatScore, formatTook, formatWhen, plannedEpochs } from "../numbers";
 import { usePoll } from "../usePoll";
 import { behindTheReserve, bestPerGroup, fingerprintGroups, pickTests, type Compared } from "../compare";
 import { TestAgain, testSetName } from "./TestRuns";
 
 /** More lines than this on one chart can no longer be told apart by color. */
-export const MOST_COMPARED = 6;
-
-const STATE_WORDS: Record<RunSummary["state"], string> = {
-  running: "running",
-  finished: "finished",
-  stopped: "stopped",
-  failed: "failed",
-  crashed: "crashed",
-};
+const MOST_COMPARED = 6;
 
 /** The Compare runs button at the bottom of the Models panel: pick runs, then see them side by side. */
 export function CompareRuns(props: { runs: RunSummary[]; poolLabels?: string[] }) {
@@ -54,44 +47,38 @@ function PickRuns(props: { open: boolean; runs: RunSummary[]; onClose: () => voi
   };
 
   return (
-    <Modal open={props.open} className="pick-dialog" labelledBy="pick-title" onClose={props.onClose}>
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          props.onConfirm(new Set(picked));
-        }}
-      >
-        <header className="overlay-head">
-          <h2 id="pick-title">Compare runs</h2>
-          <button type="button" className="ghost" onClick={props.onClose} aria-label="Close">✕</button>
-        </header>
-        <p className="hint">Tick two to {MOST_COMPARED} runs.</p>
-        <ul className="pick-list">
-          {props.runs.map((run) => {
-            const checked = picked.has(run.name);
-            return (
-              <li key={run.name}>
-                <label className={`pick-row ${checked ? "is-picked" : ""}`}>
-                  <input type="checkbox" checked={checked} disabled={!checked && full} onChange={() => toggle(run.name)} />
-                  <span className="run-name">{run.name}</span>
-                  <span className={`state-tag state-${run.state}`}>{STATE_WORDS[run.state]}</span>
-                  <span className="muted small pick-when">{formatWhen(run.date)}</span>
-                  <span className="run-score" title="mAP50-95 on the test Split">{run.scores ? formatScore(run.scores.map50_95) : "–"}</span>
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        {full && <p className="hint">At most {MOST_COMPARED} runs at once.</p>}
-        <div className="button-row end">
-          <button type="button" className="ghost" onClick={props.onClose}>Cancel</button>
-          <button type="submit" className="primary" disabled={picked.size < 2}>
-            {picked.size < 2 ? "Compare" : `Compare ${picked.size} runs`}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    <DialogForm
+      open={props.open}
+      className="pick-dialog"
+      titleId="pick-title"
+      title="Compare runs"
+      onClose={props.onClose}
+      onSubmit={() => props.onConfirm(new Set(picked))}
+      actions={
+        <button type="submit" className="primary" disabled={picked.size < 2}>
+          {picked.size < 2 ? "Compare" : `Compare ${picked.size} runs`}
+        </button>
+      }
+    >
+      <p className="hint">Tick two to {MOST_COMPARED} runs.</p>
+      <ul className="pick-list">
+        {props.runs.map((run) => {
+          const checked = picked.has(run.name);
+          return (
+            <li key={run.name}>
+              <label className={`pick-row ${checked ? "is-picked" : ""}`}>
+                <input type="checkbox" checked={checked} disabled={!checked && full} onChange={() => toggle(run.name)} />
+                <span className="run-name">{run.name}</span>
+                <span className={`state-tag state-${run.state}`}>{run.state}</span>
+                <span className="muted small pick-when">{formatWhen(run.date)}</span>
+                <span className="run-score" title="mAP50-95 on the test Split">{run.scores ? formatScore(run.scores.map50_95) : "–"}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {full && <p className="hint">At most {MOST_COMPARED} runs at once.</p>}
+    </DialogForm>
   );
 }
 
@@ -114,14 +101,11 @@ function Comparison(props: { names: string[]; poolLabels?: string[]; onClose: ()
 
   return (
     <Modal open className="compare-dialog" labelledBy="compare-title" onClose={props.onClose}>
-      <header className="overlay-head compare-head">
-        <h2 id="compare-title">Comparing {names.length} runs</h2>
-        <button type="button" className="ghost compare-close" onClick={props.onClose} aria-label="Close">✕</button>
-      </header>
+      <DialogHead id="compare-title" className="compare-head" title={`Comparing ${names.length} runs`} onClose={props.onClose} />
       <div className="compare-body">
         {polled.problem && (
           <p className="notice is-problem">
-            {polled.problem.kind === "signed-out" ? "Not signed in: open the link that 'jdas serve' printed." : polled.problem.detail}
+            {problemText(polled.problem)}
           </p>
         )}
         {!polled.data && !polled.problem && <p className="muted">Loading…</p>}
@@ -191,7 +175,7 @@ function Legend({ runs }: { runs: Compared[] }) {
         <li key={run.detail.name}>
           <Swatch color={run.color} />
           <strong>{run.detail.name}</strong>
-          <span className={`state-tag state-${run.detail.state}`}>{STATE_WORDS[run.detail.state]}</span>
+          <span className={`state-tag state-${run.detail.state}`}>{run.detail.state}</span>
           {run.detail.note && <span className="muted">{run.detail.note}</span>}
         </li>
       ))}
@@ -215,7 +199,7 @@ function TestScores({ runs, onTested }: { runs: Compared[]; onTested: () => void
   const labelSets = new Set(runs.map((r) => JSON.stringify([...(r.detail.labels ?? [])].sort())));
   const behind = behindTheReserve(runs);
   const earlier = runs.filter((r) => r.detail.earlier_draw).map((r) => r.detail.name);
-  const busy = runs.find((r) => r.detail.state === "running" || r.detail.testing);
+  const busy = busyRun(runs.map((r) => r.detail));
   return (
     <>
       {earlier.length > 0 && earlier.length < runs.length && (
@@ -245,7 +229,7 @@ function TestScores({ runs, onTested }: { runs: Compared[]; onTested: () => void
         <TestAgain
           runs={behind.map((r) => r.detail.name)}
           label={`Test ${behind.length === 1 ? behind[0]?.detail.name : `these ${behind.length} runs`} on the current Test reserve`}
-          disabled={busy ? `${busy.detail.name} is ${busy.detail.testing ? "being tested" : "training"}; wait for it` : null}
+          disabled={busy ? `${busy.run.name} is ${busy.doing === "training" ? "training" : `being ${busy.doing === "testing" ? "tested" : "quantized"}`}; wait for it` : null}
           onEnd={onTested}
         />
       )}
@@ -360,37 +344,19 @@ const MOST_DIRECT_LABELS = 4;
 /** One line per run, val mAP50-95 per epoch, with a crosshair that reads every run's value at that epoch. */
 function CurveChart({ runs }: { runs: Compared[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  const series = runs.map((run) => ({ run, points: run.detail.epochs.filter((e) => e.map50_95 !== null) }));
+  const series = runs.map((run) => ({ run, points: mapPoints(run.detail.epochs) }));
   const all = series.flatMap((s) => s.points);
   if (all.length < 2) return <p className="muted small">No run has two epochs yet.</p>;
 
-  const firstEpoch = Math.min(...all.map((p) => p.epoch));
-  const lastEpoch = Math.max(firstEpoch + 1, ...all.map((p) => p.epoch));
-  const top = Math.max(0.05, ...all.map((p) => p.map50_95 ?? 0));
-  const x = (epoch: number) => PAD + ((epoch - firstEpoch) / (lastEpoch - firstEpoch)) * (W - 2 * PAD);
-  const y = (value: number) => H - PAD - (value / top) * (H - 2 * PAD);
-  const pathOf = (points: typeof all) => {
-    let d = "";
-    let previous: number | null = null;
-    for (const p of points) {
-      // a missing epoch (a diverged row) breaks the line instead of bridging it
-      d += `${previous !== null && p.epoch === previous + 1 ? "L" : "M"}${x(p.epoch).toFixed(1)},${y(p.map50_95 ?? 0).toFixed(1)} `;
-      previous = p.epoch;
-    }
-    return d;
-  };
-
-  const onMove = (event: React.PointerEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const epoch = firstEpoch + ((event.clientX - box.left) / box.width) * (lastEpoch - firstEpoch);
-    setHover(Math.min(lastEpoch, Math.max(firstEpoch, Math.round(epoch))));
-  };
+  const scale = epochScale(all, { width: W, height: H, pad: PAD });
+  const { firstEpoch, lastEpoch, top, x, y } = scale;
+  const onMove = (event: React.PointerEvent<SVGSVGElement>) => setHover(epochAt(event, scale));
 
   // Line-end labels, pushed apart so they never overlap (in % of the plot's height).
   const ends = series
     .flatMap((s) => {
       const last = s.points.at(-1);
-      return last ? [{ run: s.run, top: (y(last.map50_95 ?? 0) / H) * 100 }] : [];
+      return last ? [{ run: s.run, top: (y(last.value) / H) * 100 }] : [];
     })
     .sort((a, b) => a.top - b.top);
   ends.forEach((end, i) => {
@@ -420,7 +386,7 @@ function CurveChart({ runs }: { runs: Compared[] }) {
             <line className="grid" x1={0} x2={W} y1={y(top / 2)} y2={y(top / 2)} />
             <line className="grid" x1={0} x2={W} y1={y(top)} y2={y(top)} />
             {series.map((s) => (
-              <path key={s.run.detail.name} className="curve" d={pathOf(s.points)} style={{ stroke: s.run.color }} vectorEffect="non-scaling-stroke" />
+              <path key={s.run.detail.name} className="curve" d={linePath(s.points, scale)} style={{ stroke: s.run.color }} vectorEffect="non-scaling-stroke" />
             ))}
             {hover !== null && (
               <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={0} y2={H} vectorEffect="non-scaling-stroke" />
@@ -431,7 +397,7 @@ function CurveChart({ runs }: { runs: Compared[] }) {
               <span
                 key={run.detail.name}
                 className="chart-dot"
-                style={{ left: `${(x(point.epoch) / W) * 100}%`, top: `${(y(point.map50_95 ?? 0) / H) * 100}%`, background: run.color }}
+                style={{ left: `${(x(point.epoch) / W) * 100}%`, top: `${(y(point.value) / H) * 100}%`, background: run.color }}
               />
             ) : null,
           )}
@@ -449,7 +415,7 @@ function CurveChart({ runs }: { runs: Compared[] }) {
                 <span key={run.detail.name} className="curve-tip-row">
                   <Swatch color={run.color} />
                   <span>{run.detail.name}</span>
-                  <span className="number">{point ? formatScore(point.map50_95) : "–"}</span>
+                  <span className="number">{point ? formatScore(point.value) : "–"}</span>
                 </span>
               ))}
             </div>
@@ -473,7 +439,7 @@ function bestEpoch(detail: RunDetail): { epoch: number; value: number } | null {
 
 function epochsText(detail: RunDetail): string {
   const done = detail.epochs.length;
-  const planned = typeof detail.settings?.epochs === "number" ? detail.settings.epochs : null;
+  const planned = plannedEpochs(detail);
   if (planned === null) return `${done}`;
   const why =
     detail.state === "running" ? " so far"
@@ -487,7 +453,7 @@ function Differences({ runs, poolLabels }: { runs: Compared[]; poolLabels?: stri
   const rows: { title: string; values: ReactNode[] }[] = [
     { title: "Model", values: runs.map((r) => <>{r.detail.model ?? "–"} {r.detail.family && <span className="muted">({r.detail.family})</span>}</>) },
     { title: "Started", values: runs.map((r) => formatWhen(r.detail.date) || "–") },
-    { title: "Took", values: runs.map((r) => (r.detail.date ? `${formatDuration(r.detail.date, r.detail.ended)}${r.detail.ended ? "" : " so far"}` : "–")) },
+    { title: "Took", values: runs.map((r) => (r.detail.date ? formatTook(r.detail.date, r.detail.ended) : "–")) },
     { title: "Epochs", values: runs.map((r) => epochsText(r.detail)) },
     {
       title: "Best epoch (val)",

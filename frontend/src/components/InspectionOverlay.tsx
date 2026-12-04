@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { api, detailOf, type InspectionResult, type InspectionState, type InspectionView as View } from "../api/client";
+import { api, detailOf, SIGNED_OUT, type InspectionResult, type InspectionState, type InspectionView as View } from "../api/client";
 import { THRESHOLD_STEP, boxRect, busyText, clampThreshold, statusParts, tagPlace } from "../inspection";
 
 type Answer = { data?: InspectionState; error?: unknown; response: Response };
@@ -19,7 +19,7 @@ function pause(ms: number): Promise<void> {
  * Predictions and Ground Truth, and the inspect window's keys. Anything that is kept, or needs the
  * model, is the server's; Space and B only change what this page draws.
  */
-export function InspectionView(props: {
+export function InspectionOverlay(props: {
   initial: InspectionState;
   limits: Limits;
   onClosed: (result: InspectionResult | null) => void;
@@ -48,7 +48,7 @@ export function InspectionView(props: {
 
   const failed = useCallback((response: Response, error: unknown) => {
     if (response.status === 404) setGone(detailOf(response, error));
-    else if (response.status === 401) setGone("Not signed in: open the link that 'jdas serve' printed.");
+    else if (response.status === 401) setGone(SIGNED_OUT);
     else setToast(detailOf(response, error));
   }, []);
 
@@ -218,7 +218,7 @@ export function InspectionView(props: {
         {!doing && view?.notice && <span className="inspection-notice">    {view.notice}</span>}
       </p>
 
-      <Stage
+      <InspectionStage
         id={id}
         state={state}
         view={view}
@@ -288,7 +288,7 @@ export function InspectionView(props: {
  * The image as large as fits, with the boxes on it in percentages of the image. CSS does the fitting
  * (container query units, styles.css); the page only needs the image's shape, once it has loaded.
  */
-function Stage(props: { id: string; state: InspectionState; view: View | null; showGroundTruth: boolean; hidePredictions: boolean }) {
+function InspectionStage(props: { id: string; state: InspectionState; view: View | null; showGroundTruth: boolean; hidePredictions: boolean }) {
   const { state, view } = props;
   const [loaded, setLoaded] = useState<{ src: string; ratio: number } | null>(null);
   const colors = new Map(state.labels.map((label) => [label.name, label.color]));

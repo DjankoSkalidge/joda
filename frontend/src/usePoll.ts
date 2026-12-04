@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Problem } from "./api/client";
+import { problemOf, type Problem } from "./api/client";
 
-export type Polled<T> = { data?: T; problem?: Problem };
-export type Poll<T> = Polled<T> & { refresh: () => void };
+type Polled<T> = { data?: T; problem?: Problem };
+type Poll<T> = Polled<T> & { refresh: () => void };
+
+/** A request as `usePoll` loads it: its data, or the Problem why there is none. */
+export function polled<T>(call: () => Promise<{ data?: T; error?: unknown; response: Response }>): () => Promise<Polled<T>> {
+  return async () => {
+    const { data, error, response } = await call();
+    return data ? { data } : { problem: problemOf(response, error) };
+  };
+}
 
 /** Calls `load` now and every `seconds` after, while the page is open; `refresh` calls it at once. */
 export function usePoll<T>(load: () => Promise<Polled<T>>, seconds: number): Poll<T> {

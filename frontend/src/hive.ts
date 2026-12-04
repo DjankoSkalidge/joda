@@ -7,6 +7,8 @@
  * its bottom row left to right, then the row above.
  */
 
+import { hexagonPoints } from "./hexagon";
+
 export type Stack = "pool" | "annotations" | "models";
 export const STACKS: Stack[] = ["pool", "annotations", "models"];
 
@@ -19,9 +21,9 @@ const STACK_GAP = BRICK_WIDTH;
 
 export type Point = { x: number; y: number };
 
-export type Brick<T> = { item: T; at: Point };
+type Brick<T> = { item: T; at: Point };
 
-export type HiveLayout<T> = {
+type HiveLayout<T> = {
   columns: number; // per stack, the same for all three so every brick is the same size
   width: number;
   height: number;
@@ -72,10 +74,5 @@ export function columnsThatFit(width: number, minColumns = 3): number {
 
 /** A brick's outline around its middle, a little smaller than its cell so mortar shows between bricks. */
 export function brickPoints({ x, y }: Point, scale = 0.9): string {
-  const w = (BRICK_WIDTH / 2) * scale;
-  const h = (BRICK_HEIGHT / 2) * scale;
-  const corners: [number, number][] = [
-    [x - w, y], [x - w / 2, y - h], [x + w / 2, y - h], [x + w, y], [x + w / 2, y + h], [x - w / 2, y + h],
-  ];
-  return corners.map(([px, py]) => `${px.toFixed(2)},${py.toFixed(2)}`).join(" ");
+  return hexagonPoints(x, y, (BRICK_WIDTH / 2) * scale, (BRICK_HEIGHT / 2) * scale);
 }

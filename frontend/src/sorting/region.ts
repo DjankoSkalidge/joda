@@ -9,7 +9,7 @@ export type Region = { x: number; y: number; w: number; h: number };
 export const WHOLE: Region = { x: 0, y: 0, w: 1, h: 1 };
 
 /** The margin around the Box in the crop, as a share of the Box's size on each side. */
-export const MARGIN = 0.5;
+const MARGIN = 0.5;
 /** The crop is never smaller than this share of the image, so a tiny Box still shows what is around it. */
 export const MIN_SHARE = 0.12;
 

@@ -1,0 +1,82 @@
+/* What the tool views share, Annotate (annotate.css) and Sort Boxes (sorting.css): on their own device
+   pages (with page.css), and over the Dashboard. Every rule is under .tool-view, so it never touches the
+   Dashboard. */
+
+.tool-view {
+  --stage: #141014;
+  --tap: 44px; /* the smallest a finger hits reliably */
+  color: var(--fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.tool-view button { min-height: var(--tap); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tool-view .muted { color: var(--muted); }
+.tool-view .small { font-size: 0.85rem; }
+
+/* --- the frame: bars around what the view shows, which takes what is left ---------------------- */
+
+.tool-view.is-framed {
+  display: grid;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tool-view .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; min-width: 0; }
+.tool-view .top-bar { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.tool-view .where { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; overflow: hidden; white-space: nowrap; }
+.tool-view .project { font-weight: 700; background: linear-gradient(90deg, #ff7ab8, var(--red)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tool-view .position { font-variant-numeric: tabular-nums; }
+.tool-view .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tool-view .top-actions { display: flex; gap: 0.4rem; flex: none; }
+.tool-view .spacer { flex: 1; }
+.tool-view .stage-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; white-space: pre-line; color: var(--muted); }
+
+/* --- messages, summaries, toasts ------------------------------------------------------------ */
+
+.tool-view.message {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 2rem;
+  text-align: center;
+}
+.tool-view.message h1 { margin: 0; font-weight: 600; }
+.tool-view.message p { max-width: 30rem; color: var(--muted); margin: 0; }
+.tool-view .message-actions { display: flex; gap: 0.75rem; }
+.tool-view .summary { display: grid; grid-template-columns: auto auto; gap: 0.3rem 1.5rem; margin: 0; }
+.tool-view .summary dt { color: var(--muted); text-align: right; }
+.tool-view .summary dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tool-view .summary-row { display: contents; }
+
+.tool-view .toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  z-index: 1;
+}
+
+/* --- phones -------------------------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .tool-view .bar { padding: 0.35rem 0.5rem; gap: 0.35rem; }
+  .tool-view .project { display: none; }
+}
+@media (max-height: 500px) {
+  .tool-view .top-bar { padding-top: 0.15rem; padding-bottom: 0.15rem; }
+}

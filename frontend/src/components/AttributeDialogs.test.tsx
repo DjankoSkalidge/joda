@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttributeCount, PoolSummary } from "../api/client";
 import { config, sortingState } from "../test/fixtures";
 import { answer, bodyOf, requests } from "../test/fakeApi";
-import { AddAttributeDialog, attributeProblem, EditAttributeDialog, namesOf, SortBoxesDialog, toSort } from "./AttributeDialogs";
+import { attributeProblem, namesOf, toSort } from "../attributes";
+import { AddAttributeDialog, EditAttributeDialog, SortBoxesDialog } from "./AttributeDialogs";
 
 const ORIENTATION: AttributeCount = {
   name: "orientation", unset: 3,

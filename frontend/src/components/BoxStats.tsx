@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, problemOf, type AnnotateState, type BoxStats, type PoolSummary, type SizeSpread } from "../api/client";
-import { openHere, useWindows } from "../windows";
+import { api, problemOf, problemText, type AnnotateState, type BoxStats, type PoolSummary, type SizeSpread } from "../api/client";
+import { useSubmit } from "../useSubmit";
+import { redoBody, useOpenAnnotate } from "../windows";
+import { ProblemLine } from "./Modal";
+import { count } from "../numbers";
 
 const TICKS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 
@@ -41,8 +44,7 @@ function LabelBoxStats(props: { label: string; version: string; onAnnotate: (sta
     void api.GET("/api/pool/box-stats", { params: { query: { label } } }).then(({ data, error, response }) => {
       if (!live) return;
       if (data) return setStats(data);
-      const why = problemOf(response, error);
-      setProblem(why.kind === "error" ? why.detail : "signed out: open the link that 'jdas serve' printed");
+      setProblem(problemText(problemOf(response, error)));
     });
     return () => {
       live = false;
@@ -168,18 +170,13 @@ function Centres({ stats }: { stats: BoxStats }) {
 }
 
 function Outliers({ stats, onAnnotate }: { stats: BoxStats; onAnnotate: (state: AnnotateState) => void }) {
-  const windows = useWindows();
-  const [problem, setProblem] = useState<string | null>(null);
+  const openAnnotate = useOpenAnnotate();
+  const { problem, send } = useSubmit();
   const images = stats.images_to_redo;
 
   const annotate = async () => {
-    setProblem(null);
-    const body = { add_labels: [], redo: images, only_labels: [] };
-    const result = await openHere(windows.inWindow, () => api.POST("/api/annotate", { body }),
-      () => api.POST("/api/commands/annotate", { body: { ...body, remote: false } }));
-    if (!result.ok) return setProblem(result.detail);
-    if ("window" in result.data) return windows.onWindow(result.data.window);
-    onAnnotate(result.data.view); // over the Dashboard (ADR 0047)
+    const result = await send(() => openAnnotate(redoBody(images)));
+    if (result?.data) onAnnotate(result.data); // over the Dashboard (ADR 0047)
   };
 
   return (
@@ -203,11 +200,11 @@ function Outliers({ stats, onAnnotate }: { stats: BoxStats; onAnnotate: (state: 
               <li className="muted">and {(stats.outliers_total - stats.outliers.length).toLocaleString()} more</li>
             )}
           </ul>
-          <button type="button" onClick={annotate}
+          <button type="button" onClick={() => void annotate()}
             title="Annotate opens with just these images, to fix or remove the outlying Boxes">
-            Annotate the {images.length.toLocaleString()} image{images.length === 1 ? "" : "s"} with outliers
+            Annotate the {count(images.length, "image")} with outliers
           </button>
-          {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+          <ProblemLine problem={problem} />
         </>
       )}
     </figure>

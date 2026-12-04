@@ -17,13 +17,13 @@ export function plainBox(box: Box): Box & { values: Record<string, string> } {
 export function sameBox(a: Box, b: Box): boolean {
   return a.label === b.label && a.cx === b.cx && a.cy === b.cy && a.w === b.w && a.h === b.h;
 }
-export type Rect = { x0: number; y0: number; x1: number; y1: number };
+type Rect = { x0: number; y0: number; x1: number; y1: number };
 export type Corner = "nw" | "ne" | "sw" | "se";
 
 /** How far in one can zoom, beyond fitting the whole image. */
 export const MAX_ZOOM = 8;
 /** Drags smaller than this, in screen pixels, are taps, as in the annotate window. */
-export const MIN_DRAG_PX = 4;
+const MIN_DRAG_PX = 4;
 /** Coordinates are stored with this many decimals, as by annotate. */
 const PRECISION = 6;
 
@@ -74,14 +74,14 @@ export function toImage(view: View, image: Size, p: Point): Point {
   return { x: clamp((p.x - view.x) / (image.w * view.s)), y: clamp((p.y - view.y) / (image.h * view.s)) };
 }
 
-export function corners(box: Box): Rect {
+function corners(box: Box): Rect {
   return { x0: box.cx - box.w / 2, y0: box.cy - box.h / 2, x1: box.cx + box.w / 2, y1: box.cy + box.h / 2 };
 }
 
 const round = (v: number) => Math.round(v * 10 ** PRECISION) / 10 ** PRECISION;
 
 /** A Box from two normalised corners in any order, clamped to the image. */
-export function fromCorners(label: string, a: Point, b: Point): Box {
+function fromCorners(label: string, a: Point, b: Point): Box {
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   const [x0, x1] = [clamp(Math.min(a.x, b.x)), clamp(Math.max(a.x, b.x))];
   const [y0, y1] = [clamp(Math.min(a.y, b.y)), clamp(Math.max(a.y, b.y))];

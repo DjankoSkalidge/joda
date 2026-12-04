@@ -1,29 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { SortBox as BoxModel, SortFailure as Failure, SortResult, SortState as State } from "./client";
+import { useEffect, useRef, useState } from "react";
+import { count } from "../numbers";
+import type { ToolBackend } from "../session/backend";
+import { fetchObjectUrl, ImageFailed, useImageCache } from "../session/images";
+import { Message, SessionScreens, ToastBar, type SessionWords } from "../session/parts";
+import { useToolSession, type Toast } from "../session/useToolSession";
+import type { SortBox as BoxModel, SortState as State } from "./client";
 import { cropAround, WHOLE, type Region } from "./region";
 import "./sorting.css";
 
-type Screen = "loading" | "ready" | "signed-out" | "moved" | "finished" | "gone";
-type Toast = { text: string; action?: { name: string; run: () => void } };
-export type Act = { kind: "sort"; option: number } | { kind: "delete" } | { kind: "skip" } | { kind: "back" };
+export type SortAct = { kind: "sort"; option: number } | { kind: "delete" } | { kind: "skip" } | { kind: "back" };
 
 /**
  * Where a SortBoxesView's session is held: sort-boxes' own server, for a phone or tablet, or
- * jdas serve, over the Dashboard (ADR 0050). The two answer with the same models.
+ * jdas serve, over the Dashboard (ADR 0050).
  */
-export type SortBoxesBackend = {
-  load: () => Promise<SortResult>;
-  act: (what: Act, position: number) => Promise<SortResult>;
-  /** The image of the Box at `position`, fetched with the page's cookie. */
-  imageUrl: (position: number) => string;
-  /** End the session; null when the caller takes over (the Dashboard closes the view). */
-  finish: () => Promise<"finished" | "signed-out" | "moved" | null>;
-  /** "Use it here": take the session from another device; only sort-boxes' own server has devices. */
-  claim?: () => Promise<SortResult>;
-  /** What to say when the page is not signed in. */
-  signedOut: string;
-  /** The Finish button's name: Finish on a device, Close over the Dashboard. */
-  finishName: string;
+export type SortBoxesBackend = ToolBackend<State, SortAct>;
+
+const VIEW = "sort-view";
+const WORDS: SessionWords = {
+  closed: "Sort Boxes was closed",
+  saved: "Every decision is saved in the Pool.",
+  moved: "Sorting moved to another device",
+  movedText: "Every decision so far is saved.",
 };
 
 /**
@@ -32,76 +30,22 @@ export type SortBoxesBackend = {
  */
 export function SortBoxesView(props: { backend: SortBoxesBackend; initial?: State }) {
   const { backend } = props;
-  const [screen, setScreen] = useState<Screen>(props.initial ? "ready" : "loading");
-  const [state, setState] = useState<State | null>(props.initial ?? null);
-  const [gone, setGone] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
+  const session = useToolSession(backend, props.initial, {
+    offline: "No answer from jdas: check the network, or whether the session still runs.",
+  });
+  const { state, busy, toast, setToast } = session;
   const image = useImage(state, backend.imageUrl, setToast);
 
-  const apply = useCallback((next: State) => {
-    setState(next);
-    setScreen("ready");
-  }, []);
-
-  const fail = useCallback((failure: Failure, retry?: () => void) => {
-    switch (failure.kind) {
-      case "signed-out":
-        return setScreen("signed-out");
-      case "moved":
-        return setScreen("moved");
-      case "gone":
-        setGone(failure.detail);
-        return setScreen("gone");
-      case "stale":
-        setToast({ text: "The session had moved on; this is where it is now." });
-        void backend.load().then((r) => (r.ok ? apply(r.state) : undefined));
-        return;
-      case "offline":
-        return setToast({
-          text: "No answer from jdas: check the network, or whether the session still runs.",
-          action: retry ? { name: "Try again", run: retry } : undefined,
-        });
-      case "refused":
-        return setToast({ text: failure.detail });
-    }
-  }, [apply, backend]);
-
-  const load = useCallback(async () => {
-    const result = await backend.load();
-    if (result.ok) apply(result.state);
-    else fail(result.failure, () => void load());
-  }, [apply, fail, backend]);
-  const started = useRef(Boolean(props.initial));
-  useEffect(() => {
-    if (!started.current) void load();
-  }, [load]);
-
-  const act = async (what: Act) => {
+  const act = async (what: SortAct) => {
     if (!state || busy) return;
     if (what.kind === "back" ? !state.can_go_back : state.done) return;
-    setBusy(true);
-    setToast(null);
-    const result = await backend.act(what, state.position);
-    setBusy(false);
-    if (!result.ok) return fail(result.failure, () => void latest.current.act(what));
-    apply(result.state);
-    if (what.kind === "delete") {
+    const done = await session.run(() => backend.act(what, state.position), () => void latest.current.act(what));
+    if (done && what.kind === "delete") {
       setToast({ text: "Deleted the Box.", action: { name: "Back", run: () => void latest.current.act({ kind: "back" }) } });
     }
   };
 
-  const finish = async () => {
-    const ended = await backend.finish();
-    if (ended) setScreen(ended);
-  };
-
-  const claim = async () => {
-    if (!backend.claim) return;
-    const result = await backend.claim();
-    if (result.ok) apply(result.state);
-    else fail(result.failure);
-  };
+  const finish = () => void session.finish();
 
   const latest = useRef({ act, state });
   latest.current = { act, state };
@@ -121,34 +65,17 @@ export function SortBoxesView(props: { backend: SortBoxesBackend; initial?: Stat
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  if (screen === "loading") return <Message title="Opening the session…" />;
-  if (screen === "signed-out") return <Message title="This page is not signed in" text={backend.signedOut} />;
-  if (screen === "gone") {
-    return (
-      <Message title="Sort Boxes was closed" text={`${gone}. Every decision is saved in the Pool.`}>
-        <button type="button" className="primary" onClick={finish}>{backend.finishName}</button>
-      </Message>
-    );
-  }
-  if (screen === "moved") {
-    return (
-      <Message title="Sorting moved to another device" text="The session is open on another device now. Every decision so far is saved.">
-        {backend.claim && <button type="button" className="primary" onClick={claim}>Use it here</button>}
-      </Message>
-    );
-  }
-  if (screen === "finished") {
-    return <Message title="Session finished" text="Every decision is saved in the Pool. You can close this tab." />;
-  }
+  if (session.screen !== "ready") return <SessionScreens view={VIEW} session={session} backend={backend} words={WORDS} />;
   if (!state) return null;
 
   if (state.done) {
     const s = state.summary;
     return (
       <Message
+        view={VIEW}
         title={state.boxes_left ? "All done for now" : `Every ${state.label} has its ${state.attribute}`}
         text={state.boxes_left
-          ? `${plural(state.boxes_left, `${state.label} Box`, `${state.label} Boxes`)} without ${state.attribute} left, the skipped ones and any drawn since. Sort Boxes again later to set them.`
+          ? `${count(state.boxes_left, `${state.label} Box`, `${state.label} Boxes`)} without ${state.attribute} left, the skipped ones and any drawn since. Sort Boxes again later to set them.`
           : `Every ${state.label} Box has a ${state.attribute} now.`}
       >
         <dl className="summary">
@@ -170,7 +97,7 @@ export function SortBoxesView(props: { backend: SortBoxesBackend; initial?: Stat
   const box = state.box;
   const columns = state.options.length <= 3 ? state.options.length : Math.ceil(state.options.length / 2);
   return (
-    <div className="sort-view sorting">
+    <div className={`tool-view ${VIEW} is-framed`}>
       <header className="bar top-bar">
         <span className="where">
           <span className="project">{state.project}</span>
@@ -186,7 +113,7 @@ export function SortBoxesView(props: { backend: SortBoxesBackend; initial?: Stat
           <span className="name" title={state.image ?? undefined}>{state.image}</span>
         </span>
         <span className="top-actions">
-          <span className="muted small">{plural(state.boxes_left, "Box", "Boxes")} left</span>
+          <span className="muted small">{count(state.boxes_left, "Box", "Boxes")} left</span>
           <button type="button" onClick={finish} title="Every decision is saved already">{backend.finishName}</button>
         </span>
       </header>
@@ -269,35 +196,6 @@ function Picture(props: {
   );
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
-}
-
-function ToastBar(props: { toast: Toast; onClose: () => void }) {
-  const { toast, onClose } = props;
-  useEffect(() => {
-    const timer = window.setTimeout(onClose, toast.action ? 8000 : 4000);
-    return () => window.clearTimeout(timer);
-  }, [toast, onClose]);
-  return (
-    <div className="toast" role="status">
-      <span>{toast.text}</span>
-      {toast.action && (
-        <button type="button" onClick={() => { onClose(); toast.action?.run(); }}>{toast.action.name}</button>
-      )}
-    </div>
-  );
-}
-
-function Message(props: { title: string; text?: string; children?: React.ReactNode }) {
-  return (
-    <div className="sort-view message">
-      <h1>{props.title}</h1>
-      {props.text && <p>{props.text}</p>}
-      {props.children}
-    </div>
-  );
-}
 
 /**
  * The current Box's image, loaded with its size, fetched with the session's cookie; the next one is
@@ -306,7 +204,7 @@ function Message(props: { title: string; text?: string; children?: React.ReactNo
 function useImage(
   state: State | null, imageUrl: (position: number) => string, setToast: (toast: Toast) => void,
 ): { picture: Loaded | null; error: string | null } {
-  const byImage = useRef(new Map<string, Promise<Loaded>>());
+  const images = useImageCache<string, Loaded>((picture) => picture.url);
   const [shown, setShown] = useState<{ name: string; picture: Loaded } | null>(null);
   const [error, setError] = useState<{ name: string; text: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -317,56 +215,46 @@ function useImage(
   useEffect(() => {
     if (!name) return;
     let live = true;
-    const get = (p: number, image: string) => {
-      let promise = byImage.current.get(image);
-      if (!promise) {
-        promise = fetch(imageUrl(p), { credentials: "same-origin" }).then(async (response) => {
-          if (!response.ok) {
-            const body = await response.json().catch(() => null);
-            throw new Error(typeof body?.detail === "string" ? body.detail : `${response.status}`);
-          }
-          const url = URL.createObjectURL(await response.blob());
-          const size = await new Promise<{ width: number; height: number }>((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-            img.onerror = () => reject(new Error("the image cannot be shown"));
-            img.src = url;
-          });
-          return { url, ...size };
-        });
-        promise.catch(() => byImage.current.delete(image));
-        byImage.current.set(image, promise);
-      }
-      return promise;
-    };
+    const get = (p: number, image: string) => images.get(image, () => loadPicture(imageUrl(p)));
     get(position, name).then(
       (picture) => {
         if (!live) return;
         setShown({ name, picture });
         setError(null);
       },
-      (e: Error) => {
+      (e: unknown) => {
         if (!live) return;
-        if (/^\d+$/.test(e.message)) {
-          setToast({ text: "The image did not arrive.", action: { name: "Try again", run: () => setAttempt((a) => a + 1) } });
-        } else setError({ name, text: e.message });
+        if (e instanceof ImageFailed && e.detail) setError({ name, text: e.detail });
+        else setToast({ text: "The image did not arrive.", action: { name: "Try again", run: () => setAttempt((a) => a + 1) } });
       },
     );
     // The next Box's image, when it is another one, is fetched ahead; the others are let go.
     if (next && next !== name) get(position + 1, next).catch(() => undefined);
-    for (const [image, promise] of byImage.current) {
-      if (image !== name && image !== next) {
-        void promise.then((p) => URL.revokeObjectURL(p.url), () => undefined);
-        byImage.current.delete(image);
-      }
-    }
+    images.keep(next ? [name, next] : [name]);
     return () => {
       live = false;
     };
-  }, [position, name, next, attempt, imageUrl, setToast]);
+  }, [position, name, next, attempt, imageUrl, setToast, images]);
 
   return {
     picture: shown && shown.name === name ? shown.picture : null,
     error: error && error.name === name ? error.text : null,
   };
+}
+
+/** An image as an object URL with its size, which the pictures' viewBoxes need. */
+async function loadPicture(url: string): Promise<Loaded> {
+  const objectUrl = await fetchObjectUrl(url);
+  try {
+    const size = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+      img.onerror = () => reject(new ImageFailed("the image cannot be shown"));
+      img.src = objectUrl;
+    });
+    return { url: objectUrl, ...size };
+  } catch (e) {
+    URL.revokeObjectURL(objectUrl);
+    throw e;
+  }
 }

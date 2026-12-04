@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, started, type PoolSummary, type ReshufflePreview, type ReshuffleRequest } from "../api/client";
-import { floatOrNull, formatPercent, formatWhen, usableImages } from "../numbers";
+import { count, floatOrNull, formatPercent, formatWhen, poolBusy, usableImages } from "../numbers";
 import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
-import { Modal } from "./Modal";
+import { useSubmit } from "../useSubmit";
+import { DialogForm, ProblemLine } from "./Modal";
 
 /** Pool details and Source folders. Adding to the Pool starts on the stage: Add to Pool for a folder, or one
 photo or video dropped on the Pool hexagon (ADR 0019). */
@@ -17,8 +18,7 @@ export function PoolPanel(props: {
 }) {
   const { pool, onStarted } = props;
   return (
-    <div className="panel-columns">
-      <section>
+    <section>
         <h3>Pool details</h3>
         {pool ? <PoolDetails pool={pool} onStarted={onStarted} /> : <p className="muted">…</p>}
         {pool && pool.source_folders.length > 1 && (
@@ -30,8 +30,7 @@ export function PoolPanel(props: {
             onReset={props.onReset}
           />
         )}
-      </section>
-    </div>
+    </section>
   );
 }
 
@@ -96,7 +95,7 @@ function PoolDetails({ pool, onStarted }: { pool: PoolSummary; onStarted: () => 
       <ReshuffleReserve pool={pool} onStarted={onStarted} />
       {pool.missing > 0 && (
         <p className="notice">
-          {pool.missing} image{pool.missing === 1 ? " is" : "s are"} recorded but no longer in the folder.
+          {count(pool.missing, "image is", "images are")} recorded but no longer in the folder.
         </p>
       )}
       <p className="muted small">{usableImages(pool).toLocaleString()} usable images.</p>
@@ -117,10 +116,9 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
   const [fraction, setFraction] = useState(""); // empty: the current setting
   const [backgrounds, setBackgrounds] = useState("");
   const [proportional, setProportional] = useState<boolean | null>(null); // null: as the current setting
-  const [waiting, setWaiting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { sending: waiting, problem, setProblem, send } = useSubmit();
   const [commandId, setCommandId] = useState<string | null>(null);
-  const busy = props.pool.open_in ? "The Pool is open in another command" : null;
+  const busy = poolBusy(props.pool);
 
   // A proportional Background ratio (ADR 0037): the same share of the Background images as of the images with Boxes.
   const nowProportional = current?.background_ratio === "proportional";
@@ -136,11 +134,8 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
   const key = JSON.stringify(settings);
 
   const showPreview = async () => {
-    setProblem(null);
-    setWaiting(true);
-    const result = await started(api.GET("/api/reshuffle"));
-    setWaiting(false);
-    if (!result.ok) return setProblem(result.detail);
+    const result = await send(() => started(api.GET("/api/reshuffle")));
+    if (!result) return;
     setWarning(false);
     setCurrent(result.data);
     setPreview(result.data);
@@ -169,14 +164,11 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [open, key, previewOf, invalid, needsRatio]);
+  }, [open, key, previewOf, invalid, needsRatio, setProblem]);
 
   const reshuffle = async () => {
-    setProblem(null);
-    setWaiting(true);
-    const result = await started(api.POST("/api/commands/reshuffle", { body: settings }));
-    setWaiting(false);
-    if (!result.ok) return setProblem(result.detail);
+    const result = await send(() => started(api.POST("/api/commands/reshuffle", { body: settings })));
+    if (!result) return;
     close();
     setCommandId(result.data.id);
     props.onStarted();
@@ -219,78 +211,78 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
           </div>
         </div>
       )}
-      {problem && !open && <p className="hint is-problem" role="alert">{problem}</p>}
+      {!open && <ProblemLine problem={problem} />}
       {open && current && preview && (
-        <Modal open className="pick-dialog reshuffle-dialog" labelledBy="reshuffle-title" onClose={close}>
-          <div className="form">
-            <header className="overlay-head">
-              <h2 id="reshuffle-title">Reshuffle into Reserve draw {preview.draw}?</h2>
-              <button type="button" className="ghost" onClick={close} aria-label="Close">✕</button>
-            </header>
-            <div className="field-row">
-              <div className="field">
-                <label htmlFor="reshuffle-fraction">Share of images with Boxes</label>
-                <input id="reshuffle-fraction" type="number" step="0.01" min={0} max={0.99} value={fraction}
-                  onChange={(e) => setFraction(e.target.value)} placeholder={String(current.fraction)} />
-              </div>
-              <div className="field">
-                <label htmlFor="reshuffle-backgrounds">Background ratio</label>
-                <input id="reshuffle-backgrounds" type="number" step="0.01" min={0} max={0.99} value={backgrounds}
-                  onChange={(e) => setBackgrounds(e.target.value)} disabled={isProportional}
-                  placeholder={nowProportional ? "" : String(current.background_ratio)} />
-              </div>
+        <DialogForm
+          open
+          className="pick-dialog reshuffle-dialog"
+          titleId="reshuffle-title"
+          title={`Reshuffle into Reserve draw ${preview.draw}?`}
+          onClose={close}
+          problem={problem}
+          cancelDisabled={waiting}
+          actions={
+            <button type="button" className="danger" onClick={() => void reshuffle()} disabled={waiting || !upToDate}>
+              {waiting ? "Reshuffling…" : "Reshuffle for good"}
+            </button>
+          }
+        >
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="reshuffle-fraction">Share of images with Boxes</label>
+              <input id="reshuffle-fraction" type="number" step="0.01" min={0} max={0.99} value={fraction}
+                onChange={(e) => setFraction(e.target.value)} placeholder={String(current.fraction)} />
             </div>
-            <label className="check">
-              <input type="checkbox" checked={isProportional} onChange={(e) => setProportional(e.target.checked)} />{" "}
-              Same share of the Background images, from now on
-            </label>
-            <p className="hint">
-              Empty keeps the current setting. A Background ratio typed in is refused when there are too few Background
-              images; the current one, and the same share, take all there are.
-            </p>
-            <dl className={`stat-list${upToDate ? "" : " is-stale"}`} aria-busy={!upToDate}>
-              <div>
-                <dt>Into the Test reserve</dt>
-                <dd>
-                  {imagesWord(preview.into)}
-                  <span className="muted">
-                    {" "}({preview.into_with_boxes} with Boxes, {preview.into - preview.into_with_boxes} Background), none
-                    reserved now
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt>Out of it, to train and val</dt>
-                <dd>{imagesWord(preview.out_of)}</dd>
-              </div>
-              <div>
-                <dt>Settings</dt>
-                <dd>
-                  {formatPercent(preview.fraction)} of images with Boxes, {backgroundsWord(preview.background_ratio)}
-                </dd>
-              </div>
-            </dl>
-            {preview.warnings.map((warning) => (
-              <p key={warning} className="hint is-problem">{warning}</p>
-            ))}
-            {preview.scored_runs.length > 0 && (
-              <p className="hint is-problem">
-                jdas test will no longer score {preview.scored_runs.join(", ")}:{" "}
-                {preview.scored_runs.length === 1 ? "it was" : "they were"} trained under Reserve draw {preview.draw - 1}.
-              </p>
-            )}
-            <p>
-              <strong>This cannot be undone.</strong> Which images are drawn is decided when it runs.
-            </p>
-            {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-            <div className="button-row end">
-              <button type="button" className="ghost" onClick={close} disabled={waiting}>Cancel</button>
-              <button type="button" className="danger" onClick={reshuffle} disabled={waiting || !upToDate}>
-                {waiting ? "Reshuffling…" : "Reshuffle for good"}
-              </button>
+            <div className="field">
+              <label htmlFor="reshuffle-backgrounds">Background ratio</label>
+              <input id="reshuffle-backgrounds" type="number" step="0.01" min={0} max={0.99} value={backgrounds}
+                onChange={(e) => setBackgrounds(e.target.value)} disabled={isProportional}
+                placeholder={nowProportional ? "" : String(current.background_ratio)} />
             </div>
           </div>
-        </Modal>
+          <label className="check">
+            <input type="checkbox" checked={isProportional} onChange={(e) => setProportional(e.target.checked)} />{" "}
+            Same share of the Background images, from now on
+          </label>
+          <p className="hint">
+            Empty keeps the current setting. A Background ratio typed in is refused when there are too few Background
+            images; the current one, and the same share, take all there are.
+          </p>
+          <dl className={`stat-list${upToDate ? "" : " is-stale"}`} aria-busy={!upToDate}>
+            <div>
+              <dt>Into the Test reserve</dt>
+              <dd>
+                {count(preview.into, "image")}
+                <span className="muted">
+                  {" "}({preview.into_with_boxes} with Boxes, {preview.into - preview.into_with_boxes} Background), none
+                  reserved now
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Out of it, to train and val</dt>
+              <dd>{count(preview.out_of, "image")}</dd>
+            </div>
+            <div>
+              <dt>Settings</dt>
+              <dd>
+                {formatPercent(preview.fraction)} of images with Boxes, {backgroundsWord(preview.background_ratio)}
+              </dd>
+            </div>
+          </dl>
+          {preview.warnings.map((warning) => (
+            <p key={warning} className="hint is-problem">{warning}</p>
+          ))}
+          {preview.scored_runs.length > 0 && (
+            <p className="hint is-problem">
+              jdas test will no longer score {preview.scored_runs.join(", ")}:{" "}
+              {preview.scored_runs.length === 1 ? "it was" : "they were"} trained under Reserve draw {preview.draw - 1}.
+            </p>
+          )}
+          <p>
+            <strong>This cannot be undone.</strong> Which images are drawn is decided when it runs.
+          </p>
+        </DialogForm>
       )}
       <CommandStatus id={commandId} running="Reshuffling…" done="Reshuffled." onEnd={props.onStarted} />
     </div>
@@ -300,10 +292,6 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
 /** "10% Background", or how a proportional Test reserve counts its Background images (ADR 0037). */
 function backgroundsWord(ratio: number | "proportional"): string {
   return ratio === "proportional" ? "the same share of Background images" : `${formatPercent(ratio)} Background`;
-}
-
-function imagesWord(count: number): string {
-  return `${count.toLocaleString()} ${count === 1 ? "image" : "images"}`;
 }
 
 /** The Source folders, each switched on or off for the next Training run (ADR 0028). */
