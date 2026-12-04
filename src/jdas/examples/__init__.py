@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from jdas.errors import JdasError
 from jdas.examples.base import Drawing, Example
+from jdas.examples.cars_bikes import CarsBikes
+from jdas.examples.ping_pong import PingPong
 from jdas.examples.pizza_hotdog import PizzaHotdog
 
-EXAMPLES: dict[str, Example] = {example.name: example for example in (PizzaHotdog(),)}
+EXAMPLES: dict[str, Example] = {example.name: example for example in (PizzaHotdog(), PingPong(), CarsBikes())}
 
 __all__ = ["EXAMPLES", "Drawing", "Example", "example"]
 

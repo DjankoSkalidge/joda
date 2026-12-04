@@ -10,7 +10,7 @@ from __future__ import annotations
 import random
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 from jdas.box import Box
 
@@ -67,7 +67,8 @@ def finish(layer: Image.Image, angle: float) -> Image.Image:
     return turned.crop(turned.getchannel("A").getbbox())
 
 
-def _opaque_rect(layer: Image.Image) -> Rect:
+def opaque_rect(layer: Image.Image) -> Rect:
+    """Where `layer`'s object is: the Rect of its pixels at least OPAQUE, as its Box is read."""
     rect = layer.getchannel("A").point(lambda a: 255 if a >= OPAQUE else 0).getbbox()
     return rect if rect else (0, 0, 0, 0)
 
@@ -92,7 +93,7 @@ def place(picture: Image.Image, layer: Image.Image, rng: random.Random, taken: l
     """
     if layer.width > picture.width or layer.height > picture.height:
         return None
-    inner = _opaque_rect(layer)
+    inner = opaque_rect(layer)
     for _ in range(tries):
         x = rng.randint(0, picture.width - layer.width)
         y = rng.randint(0, picture.height - layer.height)
@@ -123,3 +124,13 @@ def box(label: str, rect: Rect, size: tuple[int, int]) -> Box:
     left, top, right, bottom = rect
     return Box(label, round((left + right) / 2 / width, 6), round((top + bottom) / 2 / height, 6),
                round((right - left) / width, 6), round((bottom - top) / height, 6))
+
+
+def develop(picture: Image.Image, rng: random.Random) -> Image.Image:
+    """`picture` as a camera might take it: a little brighter or darker, more or less colourful,
+    and sometimes a little out of focus."""
+    picture = ImageEnhance.Brightness(picture).enhance(rng.uniform(0.85, 1.15))
+    picture = ImageEnhance.Color(picture).enhance(rng.uniform(0.8, 1.2))
+    if rng.random() < 0.2:
+        picture = picture.filter(ImageFilter.GaussianBlur(rng.uniform(0.5, 1.2)))
+    return picture

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image
 
 from jdas.box import Box
 from jdas.examples import drawing
@@ -40,11 +40,7 @@ class PizzaHotdog:
                 rect = drawing.place(picture, layer, rng, taken)
                 if rect is not None:
                     boxes.append(drawing.box(label, rect, SIZE))
-        picture = ImageEnhance.Brightness(picture).enhance(rng.uniform(0.85, 1.15))
-        picture = ImageEnhance.Color(picture).enhance(rng.uniform(0.8, 1.2))
-        if rng.random() < 0.2:
-            picture = picture.filter(ImageFilter.GaussianBlur(rng.uniform(0.5, 1.2)))
-        return Drawing(picture, boxes)
+        return Drawing(drawing.develop(picture, rng), boxes)
 
 
 def _pizza(rng: random.Random, diameter: float) -> Image.Image:

@@ -74,7 +74,7 @@ def test_a_folder_that_is_not_empty_is_refused(tmp_path):
 
 def test_an_unknown_example_names_the_ones_there_are(tmp_path):
     with pytest.raises(JdasError, match="pizza_hotdog"):
-        init_example(tmp_path / "p", "ping_pong")
+        init_example(tmp_path / "p", "tennis")
 
 
 def test_init_logs_the_example_and_its_seed(tmp_path):
@@ -157,3 +157,24 @@ def test_place_keeps_objects_from_covering_one_another():
     assert drawing.place(picture, square, random.Random(0), taken) is not None
     assert drawing.place(picture, square, random.Random(0), taken) is None, "no room for a second"
     assert len(taken) == 1
+
+
+@pytest.mark.parametrize("name", sorted(EXAMPLES))
+def test_every_example_draws_boxes_of_its_labels_on_the_picture(name):
+    example = EXAMPLES[name]
+    drawings = [example.draw(random.Random(seed)) for seed in range(30)]
+    boxes = [box for drawn in drawings for box in drawn.boxes]
+    assert {box.label for box in boxes} == set(example.labels), "every Label turns up in 30 pictures"
+    assert any(not drawn.boxes for drawn in drawings), "some are Background images"
+    for drawn in drawings:
+        assert drawn.image.mode == "RGB"
+    for box in boxes:
+        assert box.w > 0 and box.h > 0
+        assert box.cx - box.w / 2 >= 0 and box.cx + box.w / 2 <= 1
+        assert box.cy - box.h / 2 >= 0 and box.cy + box.h / 2 <= 1
+
+
+@pytest.mark.parametrize("name", sorted(EXAMPLES))
+def test_every_example_draws_the_same_picture_from_the_same_seed(name):
+    a, b = EXAMPLES[name].draw(random.Random(7)), EXAMPLES[name].draw(random.Random(7))
+    assert a.image.tobytes() == b.image.tobytes() and a.boxes == b.boxes

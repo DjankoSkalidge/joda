@@ -89,7 +89,7 @@ The folder that holds one Pool together with the Training runs made from it, and
 _Avoid_: Workspace, dataset, repo
 
 **Example** (`jdas init --example`):
-A kind of drawn picture a new Project can be filled with, to try jdas without photos of one's own: `pizza_hotdog` draws pizzas and hotdogs on a table. jdas draws each picture and knows its Ground Truth exactly; most are saved as annotated, the rest left Unannotated (ADR 0049).
+A kind of drawn picture a new Project can be filled with, to try jdas without photos of one's own: `pizza_hotdog` draws pizzas and hotdogs on a table, `ping_pong` paddles and balls on a ping pong table, `cars_bikes` cars and bikes in a street. jdas draws each picture and knows its Ground Truth exactly; most are saved as annotated, the rest left Unannotated (ADR 0049).
 _Avoid_: Demo, sample dataset, synthetic data
 
 **Metadata file**:
