@@ -641,7 +641,7 @@ ADR 0047); only the folder dialog opens a window on this machine, and not when `
 are remembered until `jdas serve` stops (ADR 0015). `jdas serve --api-docs` adds `/docs`, where
 every endpoint can be tried; it loads Swagger UI from a CDN, so it is off by default.
 
-One photo or video dropped on the Pool panel (or chosen with a click) is uploaded and added as it
+One photo or video dropped on the Pool hexagon is uploaded and added as it
 is, with `add-to-pool --count 1`; the Manifest records it as `upload:<name>`. One file at a time:
 a folder is added with the **Add to Pool** dialog (ADR 0019). Like **Train** and **Annotate**, the
 **Add to Pool** button opens a dialog: the folder and how many up front, every other option under

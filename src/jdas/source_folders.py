@@ -17,7 +17,7 @@ from jdas.pool import Pool
 
 BY_HAND = "by-hand"
 BY_HAND_NAME = "Added by hand"
-DEFAULT_LIST_LENGTH = 15
+DEFAULT_LIST_LENGTH = 25
 
 
 @dataclass(frozen=True)

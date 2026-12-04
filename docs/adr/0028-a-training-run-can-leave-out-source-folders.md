@@ -22,3 +22,7 @@ A Pool grows from many Source folders, and not all of them help every model: pic
 - A Source folder is named by the path recorded when it was picked. Source Media that has since been moved or renamed is still named by its old path; it is only a name here, nothing is read from it.
 - The Train Nudge does not know about left-out folders: annotating only in a left-out folder still brings it back.
 - A run on part of the Pool reports its Background ratios and its warnings over the pictures it kept.
+
+## Amended
+
+The Pool panel's list of Source folders is at most 25 long, up from about 15: the tree is still split only while the list stays within that, and folders a run left out are still listed past it.

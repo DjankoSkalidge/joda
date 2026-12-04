@@ -19,6 +19,7 @@ import { RemoteAnnotate } from "./components/RemoteAnnotate";
 import { SortBoxesOverlay } from "./components/SortBoxesOverlay";
 import { AddAttributeDialog, EditAttributeDialog, SortBoxesDialog, SortStatus } from "./components/AttributeDialogs";
 import { Stage, type Circle } from "./components/Stage";
+import { UploadStatus, useUploadToPool } from "./components/UploadDrop";
 import { Terminology } from "./components/Terminology";
 import { TrainDialog } from "./components/TrainDialog";
 import {
@@ -254,6 +255,7 @@ export function App() {
   const editingAttribute: AttributeCount | null = editing
     ? (pool?.label_counts.find((c) => c.label === editing.label)?.attributes.find((a) => a.name === editing.attribute) ?? null)
     : null;
+  const upload = useUploadToPool(pool, refresh);
   const poolBusy = pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another jdas command"}` : null;
 
   const sortStarted = (id: string) => {
@@ -383,9 +385,11 @@ export function App() {
             onClick: () => setInspectingDialog(true),
             disabled: (runs.data ?? []).some((run) => run.onnx) ? null : "No Training run is exported to ONNX yet",
           }}
+          upload={upload}
         />
         <div className="stage-status">
           <CommandStatus id={addId} running="Adding pictures to the Pool…" done="Added to the Pool." onEnd={refresh} />
+          <UploadStatus upload={upload} />
           <CommandStatus id={exportId} running="Quantizing: converting, then scoring the export and the copy…"
             done="Quantized: the Quantized model is in the run's fold-out in Models." onEnd={refresh} />
           {/* sort-boxes started here on a device, or one still running from before the page was loaded again. */}
@@ -477,7 +481,6 @@ export function App() {
               changed={changed}
               onSwitch={switchFolders}
               onReset={resetFolders}
-              onAddToPool={() => setAdding(true)}
             />
           )}
           {circle === "annotations" && (

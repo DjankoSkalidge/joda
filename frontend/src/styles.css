@@ -912,17 +912,13 @@ button.ghost:hover { color: var(--fg); }
 }
 @media (prefers-reduced-motion: reduce) { .lead-button.is-inviting { animation: none; } }
 
-/* Dropping one photo or video on the Pool panel (ADR 0019) */
-.upload { display: grid; gap: 0.5rem; margin-bottom: 1.2rem; }
-.upload-zone {
-  display: grid; gap: 0.25rem; justify-items: center; width: 100%;
-  padding: 1.1rem 1rem; border: 1.5px dashed var(--line); border-radius: var(--radius);
-  background: var(--surface); color: var(--fg); text-align: center; cursor: pointer;
+/* Dropping one photo or video on the Pool hexagon (ADR 0019) */
+.hex.is-drop-target { transform: scale(1.06); }
+.hex.is-drop-target .hex-shape {
+  animation: none;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tone) 85%, transparent)) drop-shadow(0 0 36px color-mix(in srgb, var(--tone) 70%, transparent));
 }
-.upload-zone:hover:not(:disabled), .upload-zone.is-hovering { border-color: var(--pool); }
-.upload-zone.is-hovering { background: color-mix(in srgb, var(--pool) 12%, var(--surface)); }
-.upload-zone:disabled { cursor: not-allowed; opacity: 0.6; }
-.panel-columns.is-drop-target { outline: 1.5px dashed var(--pool); outline-offset: 0.6rem; border-radius: var(--radius); }
+.hex.is-drop-target .hex-shape polygon { stroke-dasharray: 6 4; stroke-width: 2.5px; }
 .run-tests { display: grid; gap: 0.6rem; margin-top: 0.4rem; }
 .test-again { display: grid; gap: 0.5rem; justify-items: start; }
 .run-quantized { display: grid; gap: 0.6rem; margin-top: 1rem; }

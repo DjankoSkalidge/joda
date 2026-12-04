@@ -2,6 +2,7 @@ import type { PoolSummary, RunSummary } from "../api/client";
 import { annotatedShare, formatPercent } from "../numbers";
 import { useState } from "react";
 import { boxSlices, poolSlices, shadeOf, sliceMiddles, slicePaths, type Slice } from "../pie";
+import type { Upload } from "./UploadDrop";
 
 export type Circle = "pool" | "annotations" | "models";
 
@@ -33,6 +34,8 @@ export function Stage(props: {
   export?: Lead | null;
   /** Inspect, above the step between Pool and Models: where every Inspection starts. */
   inspect?: Lead | null;
+  /** Dropping one photo or video on the Pool hexagon adds it (ADR 0019). */
+  upload?: Upload;
 }) {
   const { pool, runs, onOpen } = props;
   const share = pool ? annotatedShare(pool) : null;
@@ -46,9 +49,16 @@ export function Stage(props: {
           tone="pool"
           onOpen={onOpen}
           pie={pool && { slices: poolSlices(pool), unit: "images" }}
+          upload={props.upload}
         >
           <span className="hex-name">Pool</span>
-          {pool ? (
+          {props.upload?.hovering ? (
+            <span className="hex-stats">
+              <span className="small">
+                {props.upload.busy ? `${props.upload.busy}; drop it once that has ended` : "Drop to add it to the Pool"}
+              </span>
+            </span>
+          ) : pool ? (
             <span className="hex-stats">
               <span className="big">{pool.images.total.toLocaleString()}</span>
               <span>images</span>
@@ -120,11 +130,23 @@ const LABEL_SHARE = 0.06;
  * A hexagon; one with a `pie` grows on hover and turns into the pie itself: a wedge per slice,
  * each named on it with its share, its count shown while the pointer is over it.
  */
-function Hexagon(props: { tone: Circle; onOpen: (circle: Circle) => void; pie?: Pie; children: React.ReactNode }) {
-  const { tone } = props;
+function Hexagon(props: {
+  tone: Circle;
+  onOpen: (circle: Circle) => void;
+  pie?: Pie;
+  upload?: Upload;
+  children: React.ReactNode;
+}) {
+  const { tone, upload } = props;
   const pie = props.pie && props.pie.slices.length > 0 ? props.pie : undefined;
   return (
-    <button type="button" className={`hex hex-${tone} ${pie ? "has-pie" : ""}`} onClick={() => props.onOpen(tone)}>
+    <button
+      type="button"
+      className={`hex hex-${tone} ${pie ? "has-pie" : ""}${upload?.hovering ? " is-drop-target" : ""}`}
+      onClick={() => props.onOpen(tone)}
+      title={upload ? "Drop one photo or video here to add it to the Pool" : undefined}
+      {...upload?.dropHandlers}
+    >
       <svg className="hex-shape" viewBox="0 0 100 87" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <radialGradient id={`hex-fill-${tone}`} cx="38%" cy="30%" r="75%">

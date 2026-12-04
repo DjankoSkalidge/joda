@@ -2,10 +2,10 @@ import { useRef, useState } from "react";
 import { api, started, type PoolSummary } from "../api/client";
 import { CommandStatus } from "./CommandStatus";
 
-/** Adding one photo or video by dropping it on the Pool panel, or choosing it (ADR 0019).
+/** Adding one photo or video by dropping it on the Pool hexagon (ADR 0019).
 
 The file is sent to jdas serve, which runs `jdas add-to-pool` on it with --count 1; the
-Manifest records it as `upload:<name>`. Only one file at a time: a folder is added with the form.
+Manifest records it as `upload:<name>`. Only one file at a time: a folder is added with Add to Pool.
 */
 export type Upload = ReturnType<typeof useUploadToPool>;
 
@@ -46,13 +46,13 @@ export function useUploadToPool(pool: PoolSummary | undefined, onStarted: () => 
     }
     const folder = items && Array.from(items).some((item) => item.webkitGetAsEntry?.()?.isDirectory);
     if (folder) {
-      setProblem("A folder cannot be dropped: choose it as the Source folder below.");
+      setProblem("A folder cannot be dropped: add it with Add to Pool.");
       return;
     }
     const file = files?.[0];
     if (!files || !file) return;
     if (files.length > 1) {
-      setProblem(`Drop one file at a time (${files.length} were dropped); for many, use a Source folder below.`);
+      setProblem(`Drop one file at a time (${files.length} were dropped); for many, use Add to Pool.`);
       return;
     }
     void send(file);
@@ -86,45 +86,24 @@ export function useUploadToPool(pool: PoolSummary | undefined, onStarted: () => 
     },
   };
 
-  return { hovering, problem, sending, added, busy, dropHandlers, take, onStarted };
+  return { hovering, problem, sending, added, busy, dropHandlers, onStarted, dismiss: () => setProblem(null) };
 }
 
-/** Where to drop, or click to choose a file; then the upload's and the command's progress. */
-export function UploadZone({ upload }: { upload: Upload }) {
-  const input = useRef<HTMLInputElement>(null);
-  const { hovering, problem, sending, added, busy } = upload;
+/** The upload's and the command's progress, under the stage; a problem with a drop stays until dismissed. */
+export function UploadStatus({ upload }: { upload: Upload }) {
+  const { problem, sending, added } = upload;
   return (
-    <div className="upload">
-      <button
-        type="button"
-        className={`upload-zone${hovering ? " is-hovering" : ""}`}
-        onClick={() => input.current?.click()}
-        disabled={busy !== null}
-        title={busy ?? undefined}
-      >
-        {sending ? (
-          <>Uploading {sending}…</>
-        ) : (
-          <>
-            <strong>Drop one photo or video here</strong>
-            <span className="muted small">or click to choose it; it is added to the Pool as it is</span>
-          </>
-        )}
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*,video/*"
-        hidden
-        onChange={(event) => {
-          upload.take(null, event.target.files);
-          event.target.value = ""; // so choosing the same file again still counts
-        }}
-      />
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
+    <>
+      {sending && <p className="status" role="status">Uploading {sending}…</p>}
+      {problem && (
+        <p className="status is-problem" role="alert">
+          {problem}
+          <button type="button" className="ghost" onClick={upload.dismiss} aria-label="Dismiss">✕</button>
+        </p>
+      )}
       {added && (
         <CommandStatus key={added.id} id={added.id} running={`Adding ${added.name}…`} done={`Added ${added.name}.`} onEnd={upload.onStarted} />
       )}
-    </div>
+    </>
   );
 }

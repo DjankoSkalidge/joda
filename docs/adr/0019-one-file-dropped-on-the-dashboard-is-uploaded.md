@@ -24,3 +24,7 @@ ADR 0015 lets a request change something only when it is JSON with the header `X
 - The Manifest's `# command:` line still shows the temporary path the command ran on; the picture's own line and `# source:` show `upload:<name>`.
 - An upload is held in the server's temporary folder until add-to-pool has read it. Where `/tmp` is in memory (tmpfs), a large video takes memory for that while.
 - `jdas serve` over SSH can still add an upload: add-to-pool opens no window.
+
+## Amended
+
+The drop target is the Pool hexagon on the stage, no longer the Pool panel: dragging a file over it highlights it and says what a drop does, and the upload's progress and any refusal (several files, a folder) are shown under the stage with the other command statuses. There is no click to choose a file any more, and the Pool panel no longer has an Add to Pool section: a folder is added with the **Add to Pool** button above the Pool hexagon.

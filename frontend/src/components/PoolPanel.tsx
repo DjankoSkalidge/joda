@@ -4,10 +4,9 @@ import { floatOrNull, formatPercent, formatWhen, usableImages } from "../numbers
 import { ancestors, isLeftOut } from "../sourceFolders";
 import { CommandStatus } from "./CommandStatus";
 import { Modal } from "./Modal";
-import { UploadZone, useUploadToPool } from "./UploadDrop";
 
-/** Pool details, Source folders, and adding to the Pool: one photo or video dropped anywhere on the panel is
-added as it is (ADR 0019); a folder of them is picked from in the Add to Pool dialog. */
+/** Pool details and Source folders. Adding to the Pool starts on the stage: Add to Pool for a folder, or one
+photo or video dropped on the Pool hexagon (ADR 0019). */
 export function PoolPanel(props: {
   pool?: PoolSummary;
   onStarted: () => void;
@@ -15,13 +14,10 @@ export function PoolPanel(props: {
   changed: boolean; // the switches differ from the newest run's choice (a draft kept in this browser)
   onSwitch: (off: string[]) => void;
   onReset: () => void;
-  onAddToPool: () => void; // open the Add to Pool dialog
 }) {
   const { pool, onStarted } = props;
-  const upload = useUploadToPool(pool, onStarted);
-  const busy = pool?.open_in ? "The Pool is open in another command" : null;
   return (
-    <div className={`panel-columns${upload.hovering ? " is-drop-target" : ""}`} {...upload.dropHandlers}>
+    <div className="panel-columns">
       <section>
         <h3>Pool details</h3>
         {pool ? <PoolDetails pool={pool} onStarted={onStarted} /> : <p className="muted">…</p>}
@@ -34,15 +30,6 @@ export function PoolPanel(props: {
             onReset={props.onReset}
           />
         )}
-      </section>
-      <section>
-        <h3>Add to Pool</h3>
-        <UploadZone upload={upload} />
-        <div className="button-row">
-          <button type="button" className="primary" onClick={props.onAddToPool} disabled={busy !== null} title={busy ?? undefined}>
-            Add from a folder…
-          </button>
-        </div>
       </section>
     </div>
   );

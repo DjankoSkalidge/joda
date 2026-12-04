@@ -2,6 +2,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { PoolSummary } from "../api/client";
 import { Stage } from "./Stage";
+import { UploadStatus, useUploadToPool } from "./UploadDrop";
 
 const folder = (path: string, name: string, images: number) => ({ path, name, parent: null, images, annotated: 0, left_out: false });
 
@@ -71,5 +72,39 @@ describe("Sort Boxes", () => {
     expect(button?.textContent).toBe("Export");
     expect(button).toBeDisabled();
     expect(button?.title).toBe("No Training run has an ONNX export yet");
+  });
+});
+
+describe("dropping a file on the Pool hexagon", () => {
+  function Dropping() {
+    const upload = useUploadToPool(pool, () => {});
+    return (
+      <>
+        <Stage pool={pool} runs={[]} onOpen={() => {}} addToPool={lead} annotate={lead} train={lead} upload={upload} />
+        <UploadStatus upload={upload} />
+      </>
+    );
+  }
+  const files = (count: number) => ({
+    types: ["Files"],
+    items: [],
+    files: Array.from({ length: count }, (_, i) => new File(["x"], `p${i}.jpg`)),
+  });
+
+  test("only the Pool hexagon takes a drop, and says so while a file is over it", () => {
+    const { container } = render(<Dropping />);
+    const hex = container.querySelector(".hex-pool")!;
+    fireEvent.dragEnter(hex, { dataTransfer: files(1) });
+    expect(hex.classList.contains("is-drop-target")).toBe(true);
+    expect(hex.textContent).toContain("Drop to add it to the Pool");
+    expect(container.querySelector(".hex-annotations")!.getAttribute("title")).toBeNull();
+    fireEvent.dragLeave(hex, { dataTransfer: files(1) });
+    expect(hex.classList.contains("is-drop-target")).toBe(false);
+  });
+
+  test("more than one file is refused, under the stage", () => {
+    const { container, getByRole } = render(<Dropping />);
+    fireEvent.drop(container.querySelector(".hex-pool")!, { dataTransfer: files(2) });
+    expect(getByRole("alert").textContent).toContain("Drop one file at a time (2 were dropped)");
   });
 });
