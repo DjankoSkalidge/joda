@@ -97,9 +97,9 @@ export function spreadRange(sizes: SizeSpread[]): [number, number] {
   return niceRange(Math.min(...sizes.map((s) => s.p5)), Math.max(...sizes.map((s) => s.p95)));
 }
 
-const SIDE = 220; // the plot's square
-const LEFT = 40;
-const BOTTOM = 22;
+const SIDE = 300; // the plot's square
+const LEFT = 44;
+const BOTTOM = 24;
 const TOP = 6;
 
 function Scatter({ stats, range }: { stats: BoxStats; range: [number, number] }) {
@@ -133,7 +133,7 @@ function Scatter({ stats, range }: { stats: BoxStats; range: [number, number] })
         );
       })}
       {stats.points.map((p, i) => (
-        <circle key={i} className="dot" cx={xs(clamp(p.w))} cy={y(clamp(p.h))} r={2.5}>
+        <circle key={i} className="dot" cx={xs(clamp(p.w))} cy={y(clamp(p.h))} r={3}>
           <title>{`${p.image} · ${px(p.w)} × ${px(p.h)} px`}</title>
         </circle>
       ))}
