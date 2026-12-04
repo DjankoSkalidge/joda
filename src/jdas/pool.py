@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Literal, TypeGuard
 
 from jdas.atomic import atomic_replace
-from jdas.box import Box
+from jdas.attributes import Attribute, check_choices, check_name, check_new_attribute
+from jdas.box import Box, box_record
 from jdas.errors import JdasError
 from jdas.image_formats import IMAGE_EXTENSIONS
 
@@ -73,33 +74,6 @@ class ReshufflePlan:
         return len(self.reserved)
 
 
-MIN_SPLIT_INTO, MAX_SPLIT_INTO = 2, 6  # a Label split makes this many new Labels (ADR 0046)
-
-
-@dataclass(frozen=True)
-class LabelSplit:
-    """A Label split in progress (ADR 0046): the Boxes of `old` are being sorted into the `new` Labels.
-
-    While it runs, the Label set holds both, the new ones right after `old`. A Box that still
-    has `old` is undecided; the split finishes when none is left.
-    """
-
-    old: str
-    new: tuple[str, ...]
-
-    @property
-    def labels(self) -> tuple[str, ...]:
-        """Every Label the split is about, the old one first."""
-        return (self.old, *self.new)
-
-
-@dataclass
-class SplitEnd:
-    """What happened to the Label split when the Metadata file was last written."""
-
-    finished: bool = False  # the last Box of the old Label was decided, and the old Label left the Label set
-
-
 class Pool:
     def __init__(
         self,
@@ -110,7 +84,7 @@ class Pool:
         checked: dict[str, list[str]] | None = None,
         reserve: TestReserve | None = None,
         rng: random.Random | None = None,
-        label_split: LabelSplit | None = None,
+        attributes: dict[str, list[Attribute]] | None = None,
     ):
         self.folder = folder
         self.labels = labels
@@ -120,8 +94,8 @@ class Pool:
         self._rng = rng or random.Random()  # decides the Test reserve; seeded in tests
         # Checked Labels per annotated image; missing means the whole Label set.
         self._checked = {name: list((checked or {}).get(name, labels)) for name in annotations}
-        self._split = label_split
-        self.split_end = SplitEnd()
+        # The Attributes of each Label that has any, in the order they were added (ADR 0050).
+        self._attributes = {label: list(defined) for label, defined in (attributes or {}).items() if defined}
 
     @property
     def metadata_path(self) -> Path:
@@ -142,9 +116,9 @@ class Pool:
                     "pass the Label set with --labels on the first run"
                 )
             return cls(folder, list(labels), {}, set(), rng=rng)
-        stored_labels, annotations, discarded, checked, reserve, label_split = _parse_metadata(path)
+        stored_labels, annotations, discarded, checked, reserve, attributes = _parse_metadata(path)
         return cls(folder, _merge_labels(stored_labels, labels), annotations, discarded, checked, reserve, rng,
-                   label_split)
+                   attributes)
 
     @classmethod
     def create(
@@ -175,9 +149,7 @@ class Pool:
     def queue(self, redo: list[str] | None = None, only: list[str] | None = None) -> list[str]:
         """Images to show: the Unannotated and Incomplete images, or exactly `redo` if given.
 
-        With `only`, the images not yet checked for one of those Labels (ADR 0034). During a
-        Label split, the new Labels of an image still holding Boxes of the old one are left
-        to the split, and the old Label is never annotated for (ADR 0046).
+        With `only`, the images not yet checked for one of those Labels (ADR 0034).
         """
         images = self.images()
         if redo:
@@ -185,7 +157,7 @@ class Pool:
             if unknown:
                 raise JdasError(f"--redo names images not in {self.folder}: {', '.join(unknown)}")
             return list(dict.fromkeys(redo))
-        wanted = self.annotated_labels() if only is None else only
+        wanted = self.labels if only is None else only
         return [
             name
             for name in images
@@ -193,18 +165,9 @@ class Pool:
             and (name not in self._annotations or bool(self.still_to_check(name, wanted)))
         ]
 
-    def annotated_labels(self) -> list[str]:
-        """The Labels annotate draws and checks for: the Label set, but a Label split's old Label (ADR 0046)."""
-        return [label for label in self.labels if self._split is None or label != self._split.old]
-
     def still_to_check(self, name: str, wanted: list[str]) -> list[str]:
-        """Of `wanted`, the Labels annotated image `name` is still to be checked for by annotate.
-
-        During a Label split, an image's new Labels wait for its Boxes of the old Label to be
-        sorted, so they are not annotate's to check while any is left (ADR 0046).
-        """
-        excused = set(self._split.new) if self._split is not None and self.to_split(name) else set()
-        return [label for label in wanted if label not in self._checked[name] and label not in excused]
+        """Of `wanted`, the Labels annotated image `name` is still to be checked for by annotate."""
+        return [label for label in wanted if label not in self._checked[name]]
 
     def missing_images(self, images: list[str] | None = None) -> list[str]:
         """Annotated or Discarded images whose file is no longer in the folder (or not in `images`, its listing)."""
@@ -224,128 +187,150 @@ class Pool:
     def is_incomplete(self, name: str) -> bool:
         """Annotated, but not yet checked for every Label in the Label set.
 
-        During a Label split, only for the Labels annotate checks: an image whose new Labels
-        wait for its Boxes of the old Label to be sorted is to split, not Incomplete (ADR 0046).
+        Attributes play no part: an image whose Boxes have unset values is complete (ADR 0050).
         """
         if name not in self._annotations:
             return False
-        if self._split is None:
-            return len(self.checked_labels(name) or []) < len(self.labels)
-        return bool(self.still_to_check(name, self.annotated_labels()))
+        return len(self.checked_labels(name) or []) < len(self.labels)
 
-    # --- the Label split (ADR 0046) -------------------------------------------------------------
+    # --- Attributes (ADR 0050) ------------------------------------------------------------------
 
-    @property
-    def label_split(self) -> LabelSplit | None:
-        """The Label split in progress, or None."""
-        return self._split
+    def attributes(self, label: str) -> list[Attribute]:
+        """`label`'s Attributes, in the order they were added; none for a Label that has none."""
+        return list(self._attributes.get(label, []))
 
-    def to_split(self, name: str) -> bool:
-        """Whether annotated image `name` still has Boxes of the old Label of a Label split in progress."""
-        if self._split is None:
-            return False
-        return any(box.label == self._split.old for box in self._annotations.get(name, ()))
+    def attribute(self, label: str, name: str) -> Attribute:
+        """`label`'s Attribute `name`; refused when it has none of that name."""
+        if label not in self.labels:
+            raise JdasError(f"{label!r} is not in the Label set ({', '.join(self.labels)})")
+        for attribute in self._attributes.get(label, []):
+            if attribute.name == name:
+                return attribute
+        have = ", ".join(a.name for a in self._attributes.get(label, [])) or "none"
+        raise JdasError(f"{label} has no Attribute {name!r} (it has: {have})")
 
-    def split_queue(self) -> list[tuple[str, Box]]:
-        """Every Box of the old Label still to sort, in annotate's image order, an image's Boxes together.
-
-        Images no longer in the folder are in it too: their Boxes keep the split from finishing,
-        so they can be deleted.
-        """
-        if self._split is None:
-            return []
-        old = self._split.old
-        return [(name, box) for name in sorted(self._annotations) for box in self._annotations[name]
-                if box.label == old]
-
-    def start_label_split(self, old: str, new: list[str]) -> LabelSplit:
-        """Start sorting the Boxes of `old` into the `new` Labels, which join the Label set right after it."""
-        check_label_split(self.labels, old, new, self._split)
-        if not any(box.label == old for boxes in self._annotations.values() for box in boxes):
-            raise JdasError(f"no Box has the Label {old!r}, so there is nothing to split")
-        at = self.labels.index(old) + 1
-        self.labels = [*self.labels[:at], *new, *self.labels[at:]]
-        self._split = LabelSplit(old, tuple(new))
+    def add_attribute(self, label: str, name: str, choices: list[str]) -> Attribute:
+        """Give `label` a new Attribute with these Choices; every Box of it starts unset."""
+        if label not in self.labels:
+            raise JdasError(f"{label!r} is not in the Label set ({', '.join(self.labels)})")
+        check_new_attribute(self._attributes.get(label, []), name, choices)
+        attribute = Attribute(name, tuple(choices))
+        self._attributes.setdefault(label, []).append(attribute)
         self._write()
-        return self._split
+        return attribute
 
-    def sort_box(self, name: str, box: Box, label: str | None, at: int | None = None) -> Box | None:
-        """Give `box`, of `name`, the new Label `label`, or delete it with None; the Box it became, or None.
+    def rename_attribute(self, label: str, name: str, new_name: str) -> int:
+        """Rename `label`'s Attribute `name`; its values move along. The Boxes that had one set."""
+        attribute = self.attribute(label, name)
+        if new_name == name:
+            return 0
+        check_new_attribute([a for a in self._attributes[label] if a.name != name], new_name,
+                            list(attribute.choices))
+        self._define(label, name, Attribute(new_name, attribute.choices))
 
-        `box` is the old Label's Box to sort, or, to undo, a Box this split gave a new Label,
-        which `label` then turns back into the old Label. `at` puts a deleted Box back at that
-        place in the image's Boxes, to undo a deletion: `box` is then that Box. Saved at once;
-        the split finishes when the last Box of the old Label is sorted (`split_end`).
+        def renamed(box: Box) -> Box:
+            values = {(new_name if key == name else key): value for key, value in box.values.items()}
+            return box.with_values(values)
+        return self._rewrite(label, lambda box: box.value(name) is not None, renamed)
+
+    def add_choice(self, label: str, name: str, choice: str) -> Attribute:
+        """Add a Choice to the end of `label`'s Attribute `name`."""
+        attribute = self.attribute(label, name)
+        check_name(choice, "a Choice")
+        check_choices([*attribute.choices, choice])
+        changed = Attribute(name, (*attribute.choices, choice))
+        self._define(label, name, changed)
+        self._write()
+        return changed
+
+    def rename_choice(self, label: str, name: str, choice: str, new_choice: str) -> int:
+        """Rename a Choice of `label`'s Attribute `name`; the Boxes that had it get the new name. Their count."""
+        attribute = self.attribute(label, name)
+        if choice not in attribute.choices:
+            raise JdasError(f"{label}'s {name} has no Choice {choice!r} ({', '.join(attribute.choices)})")
+        if new_choice == choice:
+            return 0
+        choices = [new_choice if c == choice else c for c in attribute.choices]
+        check_choices(choices)
+        self._define(label, name, Attribute(name, tuple(choices)))
+        return self._rewrite(label, lambda box: box.value(name) == choice, lambda box: box.with_value(name, new_choice))
+
+    def remove_choice(self, label: str, name: str, choice: str) -> int:
+        """Remove a Choice of `label`'s Attribute `name`; the Boxes that had it become unset. Their count."""
+        attribute = self.attribute(label, name)
+        if choice not in attribute.choices:
+            raise JdasError(f"{label}'s {name} has no Choice {choice!r} ({', '.join(attribute.choices)})")
+        choices = [c for c in attribute.choices if c != choice]
+        check_choices(choices)
+        self._define(label, name, Attribute(name, tuple(choices)))
+        return self._rewrite(label, lambda box: box.value(name) == choice, lambda box: box.with_value(name, None))
+
+    def delete_attribute(self, label: str, name: str) -> int:
+        """Delete `label`'s Attribute `name` and its value on every Box. The Boxes that had one set."""
+        self.attribute(label, name)
+        remaining = [a for a in self._attributes[label] if a.name != name]
+        if remaining:
+            self._attributes[label] = remaining
+        else:
+            del self._attributes[label]
+        return self._rewrite(label, lambda box: box.value(name) is not None, lambda box: box.with_value(name, None))
+
+    def unset(self, label: str, name: str) -> list[tuple[str, Box]]:
+        """Every Box of `label` whose Attribute `name` is unset, in annotate's image order, an image's together.
+
+        Images no longer in the folder are in it too, so their Boxes can be deleted.
         """
-        split = self._split
-        if split is None:
-            raise JdasError("no Label split is in progress")
+        self.attribute(label, name)
+        return [(image, box) for image in sorted(self._annotations) for box in self._annotations[image]
+                if box.label == label and box.value(name) is None]
+
+    def replace_box(self, name: str, box: Box, new: Box | None, at: int | None = None) -> None:
+        """Put `new` in place of `box` on image `name`, or delete `box` with None; saved at once.
+
+        With `at`, `box` is put back at that place among the image's Boxes, to undo a deletion.
+        A Box Sort Boxes changes is always one of its Label's, with values its Label defines.
+        """
         boxes = self._annotations.get(name)
         if boxes is None:
             raise JdasError(f"{name} has no Annotation")
         if at is not None:
-            if box.label != split.old:
-                raise ValueError(f"only a Box of {split.old!r} can be put back")
+            self._check_values(box)
             boxes.insert(min(at, len(boxes)), box)
             self._write()
-            return box
+            return
         if box not in boxes:
             raise JdasError(f"{name} has no such Box any more")
-        if label is not None and label not in split.labels:
-            raise ValueError(f"{label!r} is not one of the Label split's Labels")
         index = boxes.index(box)
-        if label is None:
+        if new is None:
             del boxes[index]
-            result = None
         else:
-            result = Box(label, box.cx, box.cy, box.w, box.h)
-            boxes[index] = result
+            self._check_values(new)
+            boxes[index] = new
         self._write()
-        return result
 
-    def cancel_label_split(self) -> LabelSplit:
-        """Turn every Box of the new Labels back into the old Label and drop the new Labels (ADR 0046).
+    def _define(self, label: str, name: str, attribute: Attribute) -> None:
+        self._attributes[label] = [attribute if a.name == name else a for a in self._attributes[label]]
 
-        Boxes deleted during the split stay deleted.
-        """
-        split = self._split
-        if split is None:
-            raise JdasError("no Label split is in progress")
-        new = set(split.new)
-        for name, boxes in self._annotations.items():
-            self._annotations[name] = [Box(split.old, b.cx, b.cy, b.w, b.h) if b.label in new else b for b in boxes]
-            self._checked[name] = [label for label in self._checked[name] if label not in new]
-        self.labels = [label for label in self.labels if label not in new]
-        self._split = None
+    def _rewrite(self, label: str, wanted, change) -> int:
+        """Change every Box of `label` that is `wanted`, and save; how many were changed."""
+        count = 0
+        for boxes in self._annotations.values():
+            for i, box in enumerate(boxes):
+                if box.label == label and wanted(box):
+                    boxes[i] = change(box)
+                    count += 1
         self._write()
-        return split
+        return count
 
-    def _settle_split(self) -> None:
-        """Keep the Checked Labels of a Label split's new Labels true, and finish the split when it is done.
-
-        An image checked for the old Label with none of its Boxes left is checked for the new ones;
-        one that still has such a Box is not, whatever saved it. Once no Box of the old Label is
-        left, the old Label leaves the Label set and every image's Checked Labels.
-        """
-        split = self._split
-        if split is None:
-            return
-        new = set(split.new)
-        left = False
-        for name, boxes in self._annotations.items():
-            checked = self._checked[name]
-            if any(box.label == split.old for box in boxes):
-                left = True
-                self._checked[name] = [label for label in checked if label not in new]
-            elif split.old in checked:
-                self._checked[name] = [*checked, *(label for label in split.new if label not in checked)]
-        if left:
-            return
-        self.labels = [label for label in self.labels if label != split.old]
-        for name, checked in self._checked.items():
-            self._checked[name] = [label for label in checked if label != split.old]
-        self._split = None
-        self.split_end.finished = True
+    def _check_values(self, box: Box) -> None:
+        """Refuse a Box with a value its Label does not define (ADR 0050)."""
+        for name, choice in box.attributes:
+            attribute = next((a for a in self._attributes.get(box.label, []) if a.name == name), None)
+            if attribute is None:
+                raise ValueError(f"a {box.label} Box with a value for {name!r}, which {box.label} has no Attribute of")
+            if choice not in attribute.choices:
+                raise ValueError(f"a {box.label} Box with {name} {choice!r}, which is not one of its Choices "
+                                 f"({', '.join(attribute.choices)})")
 
     def is_discarded(self, name: str) -> bool:
         return name in self._discarded
@@ -525,6 +510,8 @@ class Pool:
         """
         if checked is not None and (unknown := [label for label in checked if label not in self.labels]):
             raise ValueError(f"not in the Label set: {', '.join(unknown)}")
+        for box in boxes:
+            self._check_values(box)
         before = self._checked.get(name, []) if name in self._annotations else []
         self._discarded.discard(name)
         self._annotations[name] = list(boxes)
@@ -542,7 +529,6 @@ class Pool:
         self._write()
 
     def _write(self) -> None:
-        self._settle_split()
         reserve = self._reserve
         test_reserve = {
             "fraction": reserve.fraction,
@@ -559,13 +545,14 @@ class Pool:
             "annotations": {
                 name: {
                     "checked": self.checked_labels(name),
-                    "boxes": [asdict(box) for box in boxes],
+                    "boxes": [box_record(box) for box in boxes],
                 }
                 for name, boxes in sorted(self._annotations.items())
             },
             "discarded": sorted(self._discarded),
             "test_reserve": test_reserve,
-            "label_split": None if self._split is None else {"old": self._split.old, "new": list(self._split.new)},
+            "attributes": {label: [a.record() for a in self._attributes[label]]
+                           for label in self.labels if label in self._attributes},
         }
         # A crash mid-write can never leave a truncated Metadata file behind.
         with atomic_replace(self.metadata_path) as tmp:
@@ -598,27 +585,6 @@ def _check_labels(labels: list[str]) -> None:
         raise JdasError(f"Duplicate labels: {', '.join(duplicates)}")
 
 
-def check_label_split(labels: list[str], old: str, new: list[str], running: LabelSplit | None = None) -> None:
-    """Refuse a Label split the Pool cannot start: one is running, or the Labels are wrong (ADR 0046)."""
-    if running is not None:
-        raise JdasError(f"a Label split of {running.old!r} into {', '.join(running.new)} is in progress already; "
-                        "finish or cancel it first")
-    if old not in labels:
-        raise JdasError(f"{old!r} is not in the Label set ({', '.join(labels)})")
-    if not MIN_SPLIT_INTO <= len(new) <= MAX_SPLIT_INTO:
-        raise JdasError(f"a Label is split into {MIN_SPLIT_INTO} to {MAX_SPLIT_INTO} new Labels, not {len(new)}")
-    if any(not label.strip() or "," in label for label in new):
-        raise JdasError("the new Labels must be names, without commas")
-    duplicates = sorted({label for label in new if new.count(label) > 1})
-    if duplicates:
-        raise JdasError(f"the same new Label is given twice: {', '.join(duplicates)}")
-    if old in new:
-        raise JdasError(f"{old!r} is the Label being split, so it cannot be one of the new Labels too; "
-                        "give the new ones names of their own")
-    if taken := [label for label in new if label in labels]:
-        raise JdasError(f"already in the Label set: {', '.join(taken)}; the new Labels must be new names")
-
-
 def _merge_labels(stored: list[str], given: list[str] | None) -> list[str]:
     """Keep the stored order (it fixes class IDs) and append new labels."""
     if not given:
@@ -634,7 +600,7 @@ def _merge_labels(stored: list[str], given: list[str] | None) -> list[str]:
 
 def _parse_metadata(
     path: Path,
-) -> tuple[list[str], dict[str, list[Box]], set[str], dict[str, list[str]], TestReserve, LabelSplit | None]:
+) -> tuple[list[str], dict[str, list[Box]], set[str], dict[str, list[str]], TestReserve, dict[str, list[Attribute]]]:
     """Read and validate the Metadata file; never modifies it."""
 
     def damaged(reason: str) -> JdasError:
@@ -661,6 +627,14 @@ def _parse_metadata(
     if not isinstance(data["annotations"], dict):
         raise damaged("'annotations' must be an object")
 
+    if data.get("label_split") is not None:
+        split = data["label_split"]
+        old = split.get("old") if isinstance(split, dict) else None
+        raise JdasError(f"{path} holds a Label split of {old!r} that is still in progress. Label splits were "
+                        "replaced by Attributes (ADR 0050): finish or cancel it with the jdas version that "
+                        "started it, then open the Pool again")
+    attributes = _parse_attributes(data.get("attributes", {}), labels, damaged)
+
     annotations: dict[str, list[Box]] = {}
     checked: dict[str, list[str]] = {}
     for name, record in data["annotations"].items():
@@ -686,28 +660,45 @@ def _parse_metadata(
                 raise damaged(f"invalid box in {name}: {raw!r}") from e
             if box.label not in labels:
                 raise damaged(f"box in {name} has label {box.label!r}, which is not in the Label set")
-            annotations[name].append(box)
+            values = raw.get("attributes", {})
+            if not isinstance(values, dict) or not all(isinstance(v, str) for v in values.values()):
+                raise damaged(f"the attributes of a box in {name} must be an object of Choices")
+            defined = {a.name: a.choices for a in attributes.get(box.label, [])}
+            for attribute, choice in values.items():
+                if choice not in defined.get(attribute, ()):
+                    raise damaged(f"a {box.label} box in {name} has {attribute} {choice!r}, which {box.label}'s "
+                                  "Attributes do not define")
+            annotations[name].append(box.with_values(values) if values else box)
 
     both = sorted(set(discarded) & annotations.keys())
     if both:
         raise damaged(f"images both annotated and discarded: {', '.join(both)}")
     reserve = _parse_reserve(data["test_reserve"], damaged)
-    return list(labels), annotations, set(discarded), checked, reserve, _parse_split(data.get("label_split"),
-                                                                                   labels, damaged)
+    return list(labels), annotations, set(discarded), checked, reserve, attributes
 
 
-def _parse_split(raw: object, labels: list[str], damaged) -> LabelSplit | None:
-    """The Label split in progress; a Metadata file from before ADR 0046 has none."""
-    if raw is None:
-        return None
-    if not isinstance(raw, dict) or not {"old", "new"} <= raw.keys():
-        raise damaged("'label_split' must be null or an object with 'old' and 'new'")
-    old, new = raw["old"], raw["new"]
-    if not isinstance(old, str) or not isinstance(new, list) or not all(isinstance(x, str) for x in new):
-        raise damaged("'label_split' must name its old Label and list its new ones")
-    if old not in labels or not all(x in labels for x in new) or old in new or len(set(new)) != len(new):
-        raise damaged("the Label split's old and new Labels must be different Labels of the Label set")
-    return LabelSplit(old, tuple(new))
+def _parse_attributes(raw: object, labels: list[str], damaged) -> dict[str, list[Attribute]]:
+    """Each Label's Attributes; a Metadata file from before ADR 0050 has none."""
+    if not isinstance(raw, dict):
+        raise damaged("'attributes' must be an object of Labels")
+    attributes: dict[str, list[Attribute]] = {}
+    for label, defined in raw.items():
+        if label not in labels:
+            raise damaged(f"'attributes' names {label!r}, which is not in the Label set")
+        if not isinstance(defined, list):
+            raise damaged(f"the attributes of {label} must be a list")
+        attributes[label] = []
+        for entry in defined:
+            if (not isinstance(entry, dict) or not isinstance(entry.get("name"), str)
+                    or not isinstance(entry.get("choices"), list)
+                    or not all(isinstance(c, str) for c in entry["choices"])):
+                raise damaged(f"each attribute of {label} must have a 'name' and a list of 'choices'")
+            try:
+                check_new_attribute(attributes[label], entry["name"], entry["choices"])
+            except JdasError as e:
+                raise damaged(f"attribute {entry['name']!r} of {label}: {e}") from None
+            attributes[label].append(Attribute(entry["name"], tuple(entry["choices"])))
+    return attributes
 
 
 def _is_share(value: object) -> TypeGuard[float]:

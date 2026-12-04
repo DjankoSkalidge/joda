@@ -71,12 +71,8 @@ class AnnotationSession:
         self.suggesting_from = suggesting_from
         if only is not None and (unknown := [label for label in only if label not in pool.labels]):
             raise ValueError(f"not in the Label set: {', '.join(unknown)}")
-        split = pool.label_split
-        if only is not None and split is not None and split.old in only:
-            raise ValueError(f"{split.old!r} is being split, so its Boxes are sorted with split-label, not annotated")
-        # The Labels this session checks, in Label set order; every Label without `only`. During a
-        # Label split, never the old Label: its Boxes are locked, and sorted with split-label (ADR 0046).
-        self.checking = [label for label in pool.annotated_labels() if only is None or label in only]
+        # The Labels this session checks, in Label set order; every Label without `only`.
+        self.checking = [label for label in pool.labels if only is None or label in only]
         self.only = only is not None
         self._queue = list(queue)
         self._index = 0
@@ -106,7 +102,7 @@ class AnnotationSession:
         name = self._current()
         if self.pool.checked_labels(name) is None:
             return []
-        return self.pool.still_to_check(name, self.pool.annotated_labels())
+        return self.pool.still_to_check(name, self.pool.labels)
 
     @property
     def image_path(self) -> Path | None:
@@ -155,8 +151,17 @@ class AnnotationSession:
             slack = 10 ** -PRECISION  # rounding on either side
             if left < -slack or top < -slack or right > 1 + slack or bottom > 1 + slack:
                 raise ValueError(f"a {box.label} Box that reaches past the image's edge")
-            checked.append(box_from_corners(box.label, max(left, 0), max(top, 0), min(right, 1), min(bottom, 1)))
+            placed = box_from_corners(box.label, max(left, 0), max(top, 0), min(right, 1), min(bottom, 1))
+            checked.append(placed.with_values(self._kept_values(box)))
         self.boxes = checked
+
+    def _kept_values(self, box: Box) -> dict[str, str]:
+        """The values `box` carries that its Label defines (ADR 0050).
+
+        Moving a Box keeps them; giving it another Label drops them.
+        """
+        defined = {attribute.name: attribute.choices for attribute in self.pool.attributes(box.label)}
+        return {name: choice for name, choice in box.values.items() if choice in defined.get(name, ())}
 
     def save_with(self, boxes: list[Box]) -> None:
         """Save the image with these Boxes, as edited on a page (none: a Background image), and go on."""

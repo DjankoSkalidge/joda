@@ -6,6 +6,7 @@ from conftest import make_image
 from PIL import Image
 
 from jdas.box import Box
+from jdas.classes import Classes
 from jdas.detector import Prediction
 from jdas.inspection import (
     Disagreement,
@@ -200,7 +201,7 @@ def pool_folder(tmp_path):
 
 def test_a_metadata_file_gives_ground_truth_and_the_status_of_each_image(tmp_path):
     cat = pool_folder(tmp_path)
-    ground_truth = ground_truth_for(tmp_path, find_images(tmp_path), ["cat", "dog"])
+    ground_truth = ground_truth_for(tmp_path, find_images(tmp_path), Classes.plain(["cat", "dog"]))
 
     assert isinstance(ground_truth, PoolBoxes)
     assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.ANNOTATED, [cat])
@@ -215,7 +216,7 @@ def test_inspecting_never_changes_the_metadata_file(tmp_path):
     before = (tmp_path / "jdas_metadata.json").read_bytes()
     session = InspectionSession(
         tmp_path, find_images(tmp_path), FakeModel(),
-        ground_truth=ground_truth_for(tmp_path, find_images(tmp_path), ["cat"]),
+        ground_truth=ground_truth_for(tmp_path, find_images(tmp_path), Classes.plain(["cat"])),
     )
     session.toggle_ground_truth()
     for _ in session.images:
@@ -229,7 +230,7 @@ def test_inspecting_never_changes_the_metadata_file(tmp_path):
 def test_ground_truth_is_shown_only_when_switched_on(tmp_path):
     cat = pool_folder(tmp_path)
     session = InspectionSession(
-        tmp_path, ["boxed.jpg"], FakeModel(), ground_truth=ground_truth_for(tmp_path, ["boxed.jpg"], [])
+        tmp_path, ["boxed.jpg"], FakeModel(), ground_truth=ground_truth_for(tmp_path, ["boxed.jpg"], None)
     )
     assert session.has_ground_truth
     assert session.ground_truth_status == GroundTruthStatus.ANNOTATED
@@ -246,7 +247,7 @@ def test_a_plain_folder_has_no_ground_truth_to_show(tmp_path):
     session = session_for(tmp_path, ["a.jpg"])
     session.toggle_ground_truth()
 
-    assert ground_truth_for(tmp_path, ["a.jpg"], ["cat"]) is None
+    assert ground_truth_for(tmp_path, ["a.jpg"], Classes.plain(["cat"])) is None
     assert not session.has_ground_truth
     assert not session.show_ground_truth
     assert session.ground_truth_status is None
@@ -276,7 +277,7 @@ def test_yolo_label_files_are_found_where_ultralytics_looks():
 
 def test_a_training_set_split_gives_ground_truth_named_from_its_data_yaml(tmp_path):
     folder = training_set(tmp_path) / "images" / "test"
-    ground_truth = ground_truth_for(folder, find_images(folder), ["model-cat", "model-dog"])
+    ground_truth = ground_truth_for(folder, find_images(folder), Classes.plain(["model-cat", "model-dog"]))
 
     assert isinstance(ground_truth, YoloLabelBoxes)
     assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.ANNOTATED, [Box("dog", 0.5, 0.4, 0.2, 0.1)])
@@ -286,14 +287,14 @@ def test_a_training_set_split_gives_ground_truth_named_from_its_data_yaml(tmp_pa
 
 def test_a_whole_training_set_can_be_inspected(tmp_path):
     root = training_set(tmp_path)
-    ground_truth = ground_truth_for(root, find_images(root), [])
+    ground_truth = ground_truth_for(root, find_images(root), None)
 
     assert ground_truth.lookup("images/test/boxed.jpg")[1] == [Box("dog", 0.5, 0.4, 0.2, 0.1)]
 
 
 def test_without_a_data_yaml_the_models_label_names_are_used(tmp_path):
     folder = training_set(tmp_path, data_yaml=None) / "images" / "test"
-    ground_truth = ground_truth_for(folder, find_images(folder), ["cat", "dog"])
+    ground_truth = ground_truth_for(folder, find_images(folder), Classes.plain(["cat", "dog"]))
 
     assert ground_truth.lookup("boxed.jpg")[1][0].label == "dog"
 
@@ -303,7 +304,7 @@ def test_a_broken_label_file_is_reported_not_fatal(tmp_path):
     (root / "labels" / "test" / "boxed.txt").write_text("one two\n")
     folder = root / "images" / "test"
 
-    ground_truth = ground_truth_for(folder, find_images(folder), [])
+    ground_truth = ground_truth_for(folder, find_images(folder), None)
 
     assert ground_truth.lookup("boxed.jpg") == (GroundTruthStatus.UNREADABLE, [])
 
@@ -423,7 +424,7 @@ def mistakes_pool(tmp_path, predictions, annotations, discarded=(), reserved=())
 
 def mistakes_session(tmp_path, model, **kwargs):
     images = find_images(tmp_path)
-    return InspectionSession(tmp_path, images, model, ground_truth=ground_truth_for(tmp_path, images, []), **kwargs)
+    return InspectionSession(tmp_path, images, model, ground_truth=ground_truth_for(tmp_path, images, None), **kwargs)
 
 
 def test_the_current_image_says_how_its_predictions_disagree_at_the_threshold(tmp_path):
@@ -591,7 +592,8 @@ def test_a_training_set_has_no_test_reserve_to_show(tmp_path):
     folder = root / "images" / "test"
     images = find_images(folder)
     session = InspectionSession(
-        folder, images, FakeModel(), ground_truth=ground_truth_for(folder, images, []), start=images.index("boxed.jpg")
+        folder, images, FakeModel(), ground_truth=ground_truth_for(folder, images, None),
+        start=images.index("boxed.jpg"),
     )
 
     assert not session.in_test_reserve

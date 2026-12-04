@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jdas.box import Box
+from jdas.classes import Classes, choose_classes
 from jdas.errors import JdasError
 from jdas.pool import PROPORTIONAL, Pool
 from jdas.source_folders import left_out_images, normalize, source_folders
@@ -32,16 +33,20 @@ class Plan:
     splits: dict[str, list[str]]
     seed: int
     options: Mapping[str, object]  # val, the Background ratio actually used, the Test reserve's settings, the Labels
+    classes: Classes  # what it trains on, by class ID: each a Label, or a Label's Choice (ADR 0050)
     warnings: list[str] = field(default_factory=list)
-    labels: list[str] = field(default_factory=list)  # what it trains on, in Label set order; empty: all
 
-    def __post_init__(self):
-        if not self.labels:
-            self.labels = list(self.pool.labels)
+    @property
+    def labels(self) -> list[str]:
+        """Its classes' names, by class ID: what data.yaml names."""
+        return self.classes.names
 
     def boxes(self, name: str) -> list[Box]:
-        """The image's Boxes of the Labels trained on; Boxes of other Labels are left out (ADR 0017)."""
-        return [box for box in self.pool.annotation(name) or [] if box.label in self.labels]
+        """The image's Boxes of the Labels trained on, named by class; Boxes of other Labels are left out (ADR 0017).
+
+        A Label trained by an Attribute gives each Box the class of its Choice (ADR 0050).
+        """
+        return self.classes.boxes(self.pool.annotation(name) or [])
 
     def label_gaps(self) -> list[str]:
         """Short notes for each Label with no Boxes in a non-empty val or test Split."""
@@ -62,6 +67,7 @@ def plan_training_set(
     count: int | None = None,
     only_labels: list[str] | None = None,
     without_folders: list[str] | None = None,
+    by: dict[str, str] | None = None,
 ) -> Plan:
     """Divide the usable images: test is the Test reserve, the rest go to train and val.
 
@@ -69,10 +75,11 @@ def plan_training_set(
     usable image must be decided already. With `only_labels`, only those Labels are
     trained on: Boxes of others are left out, and an image needs to be checked for
     those Labels only (ADR 0017). With `without_folders`, images from those Source
-    folders are left out of train and val, but stay in test (ADR 0028).
+    folders are left out of train and val, but stay in test (ADR 0028). With `by`, those Labels are
+    trained by that Attribute: a class per Choice, refused while a Box has it unset (ADR 0050).
     """
     labels = _chosen_labels(pool, only_labels)
-    check_not_splitting(pool, labels, "train on")
+    classes = choose_classes(pool, labels, by)
     if count is not None and count < 1:
         raise JdasError(f"--count must be at least 1, got {count}")
     if not 0.0 <= val < 1.0:
@@ -93,6 +100,7 @@ def plan_training_set(
         if left_out & set(names):
             warnings.append(f"{len(left_out & set(names))} annotated images in left-out Source folders are left out")
         names = [n for n in names if n not in left_out]
+    classes.check_sorted(pool, names, "train by it")
     undecided = [n for n in names if not pool.is_decided(n)]
     if undecided:
         raise JdasError(
@@ -149,18 +157,9 @@ def plan_training_set(
         options["only_labels"] = labels
     if without_folders:
         options["without_folders"] = without_folders
-    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, warnings, labels)
-
-
-def check_not_splitting(pool: Pool, labels: list[str], to: str) -> None:
-    """Refuse `labels` while a Label split of some of them is in progress: their Boxes are half sorted (ADR 0046)."""
-    split = pool.label_split
-    if split is None or not (involved := [label for label in labels if label in split.labels]):
-        return
-    others = [label for label in pool.labels if label not in split.labels]
-    hint = f"; leave them out with --only-labels {','.join(others)}" if others else ""
-    raise JdasError(f"a Label split of {split.old!r} into {', '.join(split.new)} is in progress, so its Boxes are "
-                    f"half sorted: cannot {to} {', '.join(involved)} until it is finished or cancelled{hint}")
+    if not classes.is_plain:
+        options["classes"] = classes.record()
+    return Plan(pool, {s: sorted(v) for s, v in splits.items()}, seed, options, classes, warnings)
 
 
 def _chosen_labels(pool: Pool, only_labels: list[str] | None) -> list[str]:
@@ -324,15 +323,22 @@ def _label_file(plan: Plan, name: str) -> str:
     )
 
 
-def current_test_fingerprint(pool: Pool, labels: list[str] | None = None) -> str | None:
-    """The fingerprint a Training set built from `pool` now would have, for `labels` (all when None).
+def current_test_fingerprint(pool: Pool, classes: Classes | None = None) -> str | None:
+    """The fingerprint a Training set on `classes` built from `pool` now would have (None: the whole Label set).
 
-    The test Split is the usable part of the Test reserve, whatever the other
-    options are, so it needs no Plan of the other Splits.
+    The test Split is the usable part of the Test reserve, whatever the other options are, so
+    it needs no Plan of the other Splits. None when no Training set can have these classes now:
+    the Pool no longer has one of them, or a Box of them is unset (ADR 0050).
     """
-    chosen = _chosen_labels(pool, [label for label in labels if label in pool.labels] if labels else None)
-    splits = {"train": [], "val": [], "test": test_split(pool, chosen)}
-    return _test_fingerprint(Plan(pool, splits, 0, {}, labels=chosen))
+    classes = classes or Classes.plain(list(pool.labels))
+    if classes.missing(pool):
+        return None
+    tested = test_split(pool, classes.labels)
+    try:
+        classes.check_sorted(pool, tested, "test")
+    except JdasError:
+        return None
+    return _test_fingerprint(Plan(pool, {"train": [], "val": [], "test": tested}, 0, {}, classes))
 
 
 def test_split(pool: Pool, labels: list[str]) -> list[str]:

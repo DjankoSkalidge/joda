@@ -1,7 +1,7 @@
 """Running a device session: the address, the link and QR code, and the server (ADR 0036, ADR 0047).
 
-`jdas annotate --remote` (jdas.annotate_web.serve) and `jdas split-label --remote`
-(jdas.label_split_web.serve) each make their app (on jdas.device.app) and run it with serve_session.
+`jdas annotate --remote` (jdas.annotate_web.serve) and `jdas sort-boxes --remote`
+(jdas.sorting_web.serve) each make their app (on jdas.device.app) and run it with serve_session.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ MakeApp = Callable[[str, str, int, Callable[[], None]], "FastAPI"]
 
 def serve_session(make_app: MakeApp, host: str, port: int = DEFAULT_PORT, out: TextIO = sys.stdout,
                   command: str = "jdas annotate --remote") -> None:
-    """Serve one session's app (annotate --remote, split-label --remote) until its page finishes it, or Ctrl+C."""
+    """Serve one session's app (annotate --remote, sort-boxes --remote) until its page finishes it, or Ctrl+C."""
     import uvicorn
 
     sock = listen_from(host, port, lambda message: print(message, file=sys.stderr), command)

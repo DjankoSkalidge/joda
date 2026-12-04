@@ -21,7 +21,8 @@ from jdas.errors import JdasError
 from jdas.lock import Holder, LockHeld, hold, holder_of
 from jdas.pool import Pool
 from jdas.project_layout import POOL_DIR, PROJECT_FILENAME, RUNS_DIR
-from jdas.structure import Plan, check_not_splitting, test_fingerprint, test_split, write_yolo
+from jdas.classes import classes_of
+from jdas.structure import Plan, test_fingerprint, test_split, write_yolo
 from jdas.scoring import SCORER
 from jdas.evaluation import Evaluation, evaluate, evaluation_record, format_evaluation
 from jdas.trainers.base import Attach, Trainer
@@ -139,16 +140,19 @@ def _test_one(run_dir: Path, pool: Pool, trainers: Callable[[Family], Trainer], 
     if family is None:
         raise JdasError(f"Training run {name} names no Model family jdas knows ({record.get('family')!r})")
     trainer, best = trainers(family), best_weights(run_dir, family)
-    labels = record.get("labels")
-    if not isinstance(labels, list) or not labels or not all(isinstance(label, str) for label in labels):
+    classes = classes_of(record)
+    if classes is None:
         raise JdasError(f"Training run {name}'s record does not say which Labels it trained on")
-    if missing := [label for label in labels if label not in pool.labels]:
+    if missing := [label for label in classes.labels if label not in pool.labels]:
         raise JdasError(f"Training run {name} trained on {', '.join(missing)}, which the Pool's Label set "
                         f"({', '.join(pool.labels)}) does not have")
-    check_not_splitting(pool, labels, f"test Training run {name} on")
+    classes.check_resolves(pool, f"Training run {name}")  # a Choice renamed or removed since (ADR 0050)
+    tested = test_split(pool, classes.labels)
+    classes.check_sorted(pool, tested, f"test Training run {name}")
+    labels = classes.names
 
-    # The Labels keep the run's order: they are its class IDs.
-    plan = Plan(pool, {"train": [], "val": [], "test": test_split(pool, labels)}, 0, {}, labels=list(labels))
+    # The classes keep the run's order: they are its class IDs.
+    plan = Plan(pool, {"train": [], "val": [], "test": tested}, 0, {}, classes)
     fingerprint = test_fingerprint(plan)
     if fingerprint is None:
         raise JdasError(f"the Test reserve has no usable images for {', '.join(labels)}; annotate more first")

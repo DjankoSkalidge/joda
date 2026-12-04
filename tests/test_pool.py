@@ -240,7 +240,7 @@ def test_metadata_file_layout(tmp_path):
         "discarded": ["c.jpg"],
         "test_reserve": {"fraction": 0.1, "background_ratio": "proportional", "draw": 1, "drawn": None,
                          "earlier_draws": [], **{k: reserve[k] for k in ("reserved", "not_reserved")}},
-        "label_split": None,  # no Label split in progress (ADR 0046)
+        "attributes": {},  # no Label has Attributes (ADR 0050)
     }
 
 

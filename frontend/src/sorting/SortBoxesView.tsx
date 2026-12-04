@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SplitBox as BoxModel, SplitFailure as Failure, SplitResult, SplitState as State } from "./client";
+import type { SortBox as BoxModel, SortFailure as Failure, SortResult, SortState as State } from "./client";
 import { cropAround, WHOLE, type Region } from "./region";
-import "./label_split.css";
+import "./sorting.css";
 
 type Screen = "loading" | "ready" | "signed-out" | "moved" | "finished" | "gone";
 type Toast = { text: string; action?: { name: string; run: () => void } };
 export type Act = { kind: "sort"; option: number } | { kind: "delete" } | { kind: "skip" } | { kind: "back" };
 
 /**
- * Where a LabelSplitView's session is held: split-label's own server, for a phone or tablet, or
- * jdas serve, over the Dashboard (ADR 0046). The two answer with the same models.
+ * Where a SortBoxesView's session is held: sort-boxes' own server, for a phone or tablet, or
+ * jdas serve, over the Dashboard (ADR 0050). The two answer with the same models.
  */
-export type LabelSplitBackend = {
-  load: () => Promise<SplitResult>;
-  act: (what: Act, position: number) => Promise<SplitResult>;
+export type SortBoxesBackend = {
+  load: () => Promise<SortResult>;
+  act: (what: Act, position: number) => Promise<SortResult>;
   /** The image of the Box at `position`, fetched with the page's cookie. */
   imageUrl: (position: number) => string;
   /** End the session; null when the caller takes over (the Dashboard closes the view). */
   finish: () => Promise<"finished" | "signed-out" | "moved" | null>;
-  /** "Use it here": take the session from another device; only split-label's own server has devices. */
-  claim?: () => Promise<SplitResult>;
+  /** "Use it here": take the session from another device; only sort-boxes' own server has devices. */
+  claim?: () => Promise<SortResult>;
   /** What to say when the page is not signed in. */
   signedOut: string;
   /** The Finish button's name: Finish on a device, Close over the Dashboard. */
@@ -27,10 +27,10 @@ export type LabelSplitBackend = {
 };
 
 /**
- * Sorting a Label split's Boxes (ADR 0046): one Box at a time, shown on its whole image and in a
- * crop around it, to be given one of the new Labels. Every decision is saved at once.
+ * Sort Boxes (ADR 0050): a Label's Boxes one at a time, shown on the whole image and in a crop
+ * around it, to be given one of an Attribute's Choices. Every decision is saved at once.
  */
-export function LabelSplitView(props: { backend: LabelSplitBackend; initial?: State }) {
+export function SortBoxesView(props: { backend: SortBoxesBackend; initial?: State }) {
   const { backend } = props;
   const [screen, setScreen] = useState<Screen>(props.initial ? "ready" : "loading");
   const [state, setState] = useState<State | null>(props.initial ?? null);
@@ -146,14 +146,14 @@ export function LabelSplitView(props: { backend: LabelSplitBackend; initial?: St
     const s = state.summary;
     return (
       <Message
-        title={state.finished ? "The Label split is finished" : "All done for now"}
-        text={state.finished
-          ? `Every ${state.old} Box has a new Label: ${state.old} has left the Label set.`
-          : `${plural(state.boxes_left, `${state.old} Box`, `${state.old} Boxes`)} left to sort, the skipped ones. Continue the split later to sort them.`}
+        title={state.boxes_left ? "All done for now" : `Every ${state.label} has its ${state.attribute}`}
+        text={state.boxes_left
+          ? `${plural(state.boxes_left, `${state.label} Box`, `${state.label} Boxes`)} without ${state.attribute} left, the skipped ones and any drawn since. Sort Boxes again later to set them.`
+          : `Every ${state.label} Box has a ${state.attribute} now.`}
       >
         <dl className="summary">
           {state.options.map((o) => (
-            <div key={o.label} className="summary-row"><dt>{o.label}</dt><dd>{o.sorted}</dd></div>
+            <div key={o.choice} className="summary-row"><dt>{o.choice}</dt><dd>{o.sorted}</dd></div>
           ))}
           <div className="summary-row"><dt>Deleted</dt><dd>{s.deleted}</dd></div>
           <div className="summary-row"><dt>Skipped</dt><dd>{s.skipped}</dd></div>
@@ -170,14 +170,19 @@ export function LabelSplitView(props: { backend: LabelSplitBackend; initial?: St
   const box = state.box;
   const columns = state.options.length <= 3 ? state.options.length : Math.ceil(state.options.length / 2);
   return (
-    <div className="label-split-view split">
+    <div className="sort-view sorting">
       <header className="bar top-bar">
         <span className="where">
           <span className="project">{state.project}</span>
           <span className="position">{state.position} / {state.total}</span>
-          <span className="split-what" style={{ "--chip": state.old_color } as React.CSSProperties}>
-            sorting <b>{state.old}</b>
+          <span className="sort-what" style={{ "--chip": state.color } as React.CSSProperties}>
+            {state.label}: <b>{state.attribute}?</b>
           </span>
+          {box && Object.keys(box.values).length > 0 && (
+            <span className="muted small values" title="This Box's other values">
+              {Object.entries(box.values).map(([name, choice]) => `${name}: ${choice}`).join(" · ")}
+            </span>
+          )}
           <span className="name" title={state.image ?? undefined}>{state.image}</span>
         </span>
         <span className="top-actions">
@@ -186,38 +191,38 @@ export function LabelSplitView(props: { backend: LabelSplitBackend; initial?: St
         </span>
       </header>
 
-      <div className="split-views">
+      <div className="sort-views">
         {image.error ? (
           <p className="stage-message">{`${image.error}\n\nSkip it to leave it for later, or Delete the Box.`}</p>
         ) : image.picture && box ? (
           <>
             <Picture picture={image.picture} region={WHOLE} box={box} others={state.others} colors={state.colors}
-              color={state.old_color} label="The whole image" />
+              color={state.color} label="The whole image" />
             <Picture picture={image.picture} region={cropAround(box)} box={box} others={state.others}
-              colors={state.colors} color={state.old_color} label="The Box, up close" />
+              colors={state.colors} color={state.color} label="The Box, up close" />
           </>
         ) : (
           <p className="stage-message">Loading…</p>
         )}
       </div>
 
-      <footer className="split-choices">
+      <footer className="sort-choices">
         <div className="options" style={{ "--columns": columns } as React.CSSProperties}>
           {state.options.map((o) => (
             <button
-              key={o.label}
+              key={o.choice}
               type="button"
               className="option"
-              style={{ "--chip": o.color } as React.CSSProperties}
+              style={{ "--chip": state.color } as React.CSSProperties}
               onClick={() => void act({ kind: "sort", option: o.number })}
               disabled={busy}
             >
               <span className="option-number">{o.number}</span>
-              <span className="option-label">{o.label}</span>
+              <span className="option-label">{o.choice}</span>
             </button>
           ))}
         </div>
-        <div className="bar split-actions">
+        <div className="bar sort-actions">
           <button type="button" onClick={() => void act({ kind: "back" })} disabled={busy || !state.can_go_back} title="Undo the last decision (Backspace)">
             Back
           </button>
@@ -227,7 +232,7 @@ export function LabelSplitView(props: { backend: LabelSplitBackend; initial?: St
           <span className="spacer" />
           <span className="muted small keys">keys 1–{state.options.length} · S skip · Delete · Backspace back</span>
           <button type="button" className="danger" onClick={() => void act({ kind: "delete" })} disabled={busy}
-            title={`Not a ${state.old} at all: delete the Box (Delete)`}>
+            title={`Not a ${state.label} at all: delete the Box (Delete)`}>
             Delete Box
           </button>
         </div>
@@ -286,7 +291,7 @@ function ToastBar(props: { toast: Toast; onClose: () => void }) {
 
 function Message(props: { title: string; text?: string; children?: React.ReactNode }) {
   return (
-    <div className="label-split-view message">
+    <div className="sort-view message">
       <h1>{props.title}</h1>
       {props.text && <p>{props.text}</p>}
       {props.children}

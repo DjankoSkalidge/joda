@@ -13,12 +13,12 @@ const HELP_SEEN = "jdas-annotate-help-seen";
 /**
  * Where an AnnotateView's session is held: annotate --remote's own server, for a phone or tablet,
  * or jdas serve, over the Dashboard (ADR 0047). The two answer with the same models, as for a
- * Label split's LabelSplitBackend.
+ * Sort Boxes' SortBoxesBackend.
  */
 export type AnnotateBackend = {
   load: () => Promise<AnnotateResult>;
   /** Save & Next with these Boxes, Skip, Discard or Back, at `position`. */
-  act: (what: Swipe, position: number, boxes: Box[]) => Promise<AnnotateResult>;
+  act: (what: Swipe, position: number, boxes: ReturnType<typeof plainBox>[]) => Promise<AnnotateResult>;
   /** The image at `position`, fetched with the page's cookie. */
   imageUrl: (position: number) => string;
   /** End the session; null when the caller takes over (the Dashboard closes the view). */
@@ -127,7 +127,7 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
     setToast(null);
     const position = state.position;
     const name = state.image?.name;
-    const result = await backend.act(kind, position, boxes);
+    const result = await backend.act(kind, position, boxes.map(plainBox));
     setBusy(false);
     if (!result.ok) return fail(result.failure, () => void latestAct.current(kind));
     apply(result.state);
@@ -156,7 +156,8 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
   const chooseLabel = (name: string) => {
     if (selected !== null && boxes[selected] && boxes[selected].label !== name) {
       // A Box is selected: it gets the Label, and the next Box too.
-      edit(boxes.map((b, i) => (i === selected ? { ...b, label: name } : b)));
+      // Its values belong to its old Label's Attributes, so they go (ADR 0050).
+      edit(boxes.map((b, i) => (i === selected ? { ...b, label: name, values: {} } : b)));
     }
     setLabel(name);
   };
@@ -284,6 +285,11 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
           ))}
         </div>
         <span className="tools">
+          {selected !== null && Object.keys(boxes[selected]?.values ?? {}).length > 0 && (
+            <span className="muted small box-values" title="The selected Box's values; Sort Boxes sets them">
+              {Object.entries(boxes[selected]?.values ?? {}).map(([name, choice]) => `${name}: ${choice}`).join(" · ")}
+            </span>
+          )}
           <button type="button" onClick={undo} disabled={history.length === 0}>Undo</button>
           <button type="button" className="danger" onClick={() => selected !== null && remove(selected)} disabled={selected === null}>
             Delete

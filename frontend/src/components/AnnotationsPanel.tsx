@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type AnnotateState, type Config, type InspectionState, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
+import { Fragment, useState } from "react";
+import { api, type AnnotateState, type AttributeCount, type Config, type InspectionState, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
 import { floatOrNull, formatPercent, usableImages } from "../numbers";
 import { openHere, useWindows } from "../windows";
 
@@ -11,8 +11,10 @@ export function AnnotationsPanel(props: {
   /** Annotate opened over the Dashboard (ADR 0047): Add Label's "Add and annotate". */
   onAnnotate: (state: AnnotateState) => void;
   onInspect: (inspection: InspectionState) => void;
-  /** Open Split Label's dialog (ADR 0046). */
-  onSplit: () => void;
+  /** Open Add Attribute's dialog (ADR 0050). */
+  onAddAttribute: () => void;
+  /** Open Edit Attribute's dialog for a Label's Attribute. */
+  onEditAttribute: (label: string, attribute: AttributeCount) => void;
 }) {
   const { pool, runs, config } = props;
   if (!pool || !config) return <p className="muted">…</p>;
@@ -21,11 +23,11 @@ export function AnnotationsPanel(props: {
       <section>
         <h3>Annotated per Label</h3>
         <LabelProgress pool={pool} />
-        <AddLabel pool={pool} onAnnotate={props.onAnnotate} onSplit={props.onSplit} />
+        <AddLabel pool={pool} onAnnotate={props.onAnnotate} onAddAttribute={props.onAddAttribute} />
       </section>
       <section>
         <h3>Annotation numbers</h3>
-        <AnnotationNumbers pool={pool} />
+        <AnnotationNumbers pool={pool} onEditAttribute={props.onEditAttribute} />
       </section>
       <section>
         <h3>Inspect the Pool</h3>
@@ -64,7 +66,10 @@ function LabelProgress({ pool }: { pool: PoolSummary }) {
   );
 }
 
-function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
+function AnnotationNumbers({ pool, onEditAttribute }: {
+  pool: PoolSummary;
+  onEditAttribute: (label: string, attribute: AttributeCount) => void;
+}) {
   const { images } = pool;
   return (
     <>
@@ -78,22 +83,23 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
           </tr>
         </thead>
         <tbody>
-          {pool.label_counts.map((count) => {
-            const splitting = pool.label_split?.old === count.label;
-            return (
-              <tr key={count.label}>
-                <td>
-                  {count.label}
-                  {splitting && <span className="muted small"> · being split</span>}
-                </td>
+          {pool.label_counts.map((count) => (
+            <Fragment key={count.label}>
+              <tr>
+                <td>{count.label}</td>
                 <td className="number">{count.boxes.toLocaleString()}</td>
                 <td className="number">{count.images.toLocaleString()}</td>
-                <td className="number" title={splitting ? "Being split: annotate checks the new Labels instead" : undefined}>
-                  {splitting ? "–" : count.to_check.toLocaleString()}
-                </td>
+                <td className="number">{count.to_check.toLocaleString()}</td>
               </tr>
-            );
-          })}
+              {count.attributes.map((attribute) => (
+                <tr key={`${count.label}-${attribute.name}`} className="attribute-row">
+                  <td colSpan={4}>
+                    <AttributeBar label={count.label} attribute={attribute} onEdit={() => onEditAttribute(count.label, attribute)} />
+                  </td>
+                </tr>
+              ))}
+            </Fragment>
+          ))}
         </tbody>
       </table>
       <dl className="stat-list">
@@ -109,31 +115,51 @@ function AnnotationNumbers({ pool }: { pool: PoolSummary }) {
           <dt>Unannotated</dt>
           <dd>{images.unannotated.toLocaleString()}</dd>
         </div>
-        {pool.label_split && (
-          <div title="Images with Boxes of the Label being split still to sort; Sort Boxes finishes them, not annotate">
-            <dt>To split</dt>
-            <dd>{images.to_split.toLocaleString()}</dd>
-          </div>
-        )}
       </dl>
     </>
   );
 }
 
-function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState) => void; onSplit: () => void }) {
+/**
+ * A Label's Attribute (ADR 0050): one bar of its Boxes, a segment per Choice and the unset ones last,
+ * with the counts, and Edit.
+ */
+function AttributeBar(props: { label: string; attribute: AttributeCount; onEdit: () => void }) {
+  const { attribute } = props;
+  const total = attribute.choices.reduce((sum, c) => sum + c.boxes, attribute.unset);
+  const set = total - attribute.unset;
+  return (
+    <div className="attribute">
+      <span className="attribute-name">
+        {attribute.name}
+        <span className="muted small"> {total === 0 ? "no Boxes yet" : `${set.toLocaleString()} / ${total.toLocaleString()} set`}</span>
+      </span>
+      <span className="attribute-bar" role="img"
+        aria-label={`${props.label} ${attribute.name}: ${attribute.choices.map((c) => `${c.choice} ${c.boxes}`).join(", ")}, unset ${attribute.unset}`}>
+        {attribute.choices.map((c, i) => (
+          <span key={c.choice} className={`attribute-segment shade-${i}`} style={{ flexGrow: c.boxes }}
+            title={`${c.choice}: ${c.boxes.toLocaleString()}`} />
+        ))}
+        <span className="attribute-segment unset" style={{ flexGrow: attribute.unset }}
+          title={`unset: ${attribute.unset.toLocaleString()}`} />
+      </span>
+      <span className="attribute-choices-line muted small">
+        {attribute.choices.map((c) => `${c.choice} ${c.boxes.toLocaleString()}`).join(" · ")}
+        {attribute.unset > 0 && ` · unset ${attribute.unset.toLocaleString()}`}
+      </span>
+      <button type="button" className="ghost small" onClick={props.onEdit} aria-label={`Edit ${props.label}'s ${attribute.name}`}>
+        Edit
+      </button>
+    </div>
+  );
+}
+
+function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState) => void; onAddAttribute: () => void }) {
   const windows = useWindows();
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const reason = props.pool.open_in ? "The Pool is open in another command" : null;
-  const split = props.pool.label_split;
-  const splitReason = split
-    ? `${split.old} is being split already: continue or cancel it with Sort Boxes`
-    : props.pool.open_in
-      ? "The Pool is open in another command"
-      : props.pool.label_counts.some((count) => count.boxes > 0)
-        ? null
-        : "No Label has Boxes to split yet";
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -175,9 +201,9 @@ function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState)
           <button type="button" onClick={() => setAdding(true)} disabled={reason !== null} title={reason ?? undefined}>
             + Add Label
           </button>
-          <button type="button" onClick={props.onSplit} disabled={splitReason !== null}
-            title={splitReason ?? "Sort the Boxes of one Label into new ones, such as hand into left_hand and right_hand"}>
-            Split Label
+          <button type="button" onClick={props.onAddAttribute} disabled={reason !== null}
+            title={reason ?? "Describe a Label's Boxes, such as a hand's orientation: left or right; Sort Boxes sets it"}>
+            + Add Attribute
           </button>
         </div>
       )}

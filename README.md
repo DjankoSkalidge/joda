@@ -304,36 +304,38 @@ and refuses public ones. Only the printed link signs in. It is plain HTTP, so an
 the Wi-Fi's traffic could see the link and the images: use it on your own network. A firewall may
 need port 8360 opened. It needs the `dashboard` extras, and the page built (`npm run build`).
 
-### Split a Label
+### Attributes and Sort Boxes
 
 ```bash
-jdas split-label ~/projects/hands --label hand --into left_hand,right_hand   # start, and sort in a window
-jdas split-label ~/projects/hands                                            # continue where you left off
-jdas split-label ~/projects/hands --remote                                   # on a phone or tablet
-jdas split-label ~/projects/hands --cancel                                   # every Box back to hand
+jdas attribute add ~/projects/hands --label hand --name orientation --choices left,right
+jdas attribute add ~/projects/hands --label hand --name maturity --choices baby,kid,adult
+jdas sort-boxes ~/projects/hands --label hand --attribute orientation           # sort in a window
+jdas sort-boxes ~/projects/hands --label hand --attribute orientation --remote  # on a phone or tablet
 ```
 
-A Label split sorts the Boxes of one Label into 2 to 6 new ones, a Box at a time (ADR 0046): a
-`hand` detector's Boxes into `left_hand` and `right_hand`, say. The new Labels join the Label set
-right after the old one. Each Box is shown in a window, as annotate's images are, on its whole
-image and in a crop around it; press its new Label's number or button, or Skip it, Delete it (not
-a hand at all) or go Back. Every decision is saved at once, so a split can take several sessions,
-and it finishes on its own when the last Box is sorted: the old Label then leaves the Label set.
+An Attribute is a question a Label's Boxes answer with one of 2 to 6 Choices (ADR 0050): a `hand`
+has an `orientation`, left or right, and a `maturity`, baby, kid or adult. A Box keeps its Label
+and carries a value per Attribute, or none yet: unset. Sort Boxes sets one Attribute on the
+Label's unset Boxes, a Box at a time: each is shown on its whole image and in a crop around it,
+with its other values; press its Choice's number or button, or Skip it, Delete it (not a hand at
+all) or go Back. Every decision is saved at once, so sorting can take several sessions.
 
-- **Checked Labels carry over:** an image checked for `hand` with no `hand` Box left is checked
-  for the new Labels too, so a split never makes the Pool Incomplete.
-- **While it runs:** annotate shows the old Label's Boxes locked and draws the new Labels instead,
-  and leaves images with Boxes still to sort to the split. `train` and `test` refuse the split's
-  Labels; `--only-labels` the others still trains.
-- **Cancel** turns every Box of the new Labels back into the old Label. Boxes deleted while sorting
-  stay deleted.
-- **On the Dashboard:** *Split Label* in the Annotations panel starts one; while it runs, *Sort
-  Boxes* loops on the Annotations hexagon, to continue or cancel it. Boxes are sorted right over
-  the Dashboard (it holds the Pool until you Close, or leave the page), or, with *Sort on a phone
-  or tablet*, on a device by QR code, as annotate is (ADR 0047).
+- **Changing them:** `jdas attribute rename`, `add-choice`, `rename-choice`, `remove-choice` and
+  `delete`, with `--label`, `--name` and `--choice`/`--to` as needed. Removing a Choice unsets it
+  on its Boxes, and deleting an Attribute takes its values off every Box; both ask first, with
+  how many Boxes lose a value (`-y` answers yes).
+- **Annotate** keeps a Box's values when it is moved or resized, drops them when its Label changes,
+  and shows them read-only. New Boxes start unset. An unset value never makes an image Incomplete.
+- **Training by one:** `jdas train ... --classes hand:orientation` makes each Choice a class of its
+  own (`hand_left`, `hand_right`); see *Train*.
+- **On the Dashboard:** *Add Attribute* in the Annotations panel adds one and can start sorting at
+  once; under each Label a bar per Attribute counts its Choices and unset Boxes, and clicking it
+  edits the Attribute. While any value is unset, *Sort Boxes* loops on the Annotations hexagon.
+  Boxes are sorted right over the Dashboard (it holds the Pool until you Close, or leave the page),
+  or, with *Sort on a phone or tablet*, on a device by QR code, as annotate is (ADR 0047).
 
-The new names must be new: not the old Label, and not one in the Label set already. Runs trained
-on the old Label keep their scores, but cannot be tested again once it has left the Label set.
+`split-label` is gone: a Pool with a Label split still in progress is refused. Finish or cancel it
+with the jdas version that started it first.
 
 ## Train
 
@@ -365,6 +367,7 @@ Each runs through `uvx` in an environment of its own, so PyTorch is never part o
 | `--count N` | Pool only: use N images for train and val instead of all of them, with the Background ratio inside the N |
 | `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
 | `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Background image, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
+| `--classes LABEL:ATTRIBUTE` | Pool only: train these Labels by an Attribute, comma-separated, e.g. `hand:orientation`: each Choice is a class of its own (`hand_left`, `hand_right`), in the Label's place. Refused while any Box of the Label has it unset. The run records its classes; `jdas test`, inspect and `--suggest-from` read the Pool's Boxes as them; `--suggest-from` such a run suggests plain `hand` Boxes, leaving orientation for Sort Boxes. Each class has its own scores and threshold. A run whose Choice was renamed or removed since keeps its scores, but cannot be tested again (ADR 0050) |
 | `--without-folders FOLDERS` | Pool only: leave out the pictures picked from these Source folders (as add-to-pool recorded them in the Manifest), comma-separated, with everything under them; `by-hand` names the pictures added by hand or dropped on the Dashboard. Only train and val lose them: the test Split is still the whole Test reserve, so the scores compare with every run (ADR 0028) |
 
 **From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its
@@ -630,9 +633,9 @@ Dashboard logs the command that does the same from a terminal, with `"dashboard"
 `train` logs a line when a run starts and one when it ends, with how it ended and its score; and deleting
 a run from the Dashboard logs what the run was (ADR 0038). Pools outside a Project have none.
 
-Its API can also start commands: `add-to-pool`, `annotate --remote`, `split-label --remote`, `train`,
+Its API can also start commands: `add-to-pool`, `annotate --remote`, `sort-boxes --remote`, `train`,
 `quantize` and `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
-stopped, with or without testing. Annotating, inspecting and sorting a Label split's Boxes on this
+stopped, with or without testing. Annotating, inspecting and sorting Boxes by an Attribute on this
 computer are held by `jdas serve` itself and shown over the page, so they need no display (ADR 0041,
 ADR 0047); only the folder dialog opens a window on this machine, and not when `jdas serve` runs over SSH. The commands started
 are remembered until `jdas serve` stops (ADR 0015). `jdas serve --api-docs` adds `/docs`, where
@@ -686,5 +689,5 @@ from; a test fails until you do:
 ```bash
 uv run python -m jdas.dashboard.schema > frontend/openapi.json
 uv run python -m jdas.annotate_web.schema > frontend/openapi-annotate.json   # annotate --remote's page
-uv run python -m jdas.label_split_web.schema > frontend/openapi-label_split.json         # split-label's page
+uv run python -m jdas.sorting_web.schema > frontend/openapi-sort_boxes.json      # sort-boxes --remote's page
 ```

@@ -76,7 +76,8 @@ def test_suggestions_come_with_the_boxes_and_are_saved_as_the_page_sends_them(tm
 
     state = client.get("/api/state").json()
     assert state["suggesting_from"] == "001-yolo26m"
-    assert state["boxes"] == [{"label": "cat", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2, "suggested": True}]
+    assert state["boxes"] == [
+        {"label": "cat", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2, "values": {}, "suggested": True}]
     state = post(client, "/api/save", {"position": 1, "boxes": state["boxes"]}).json()
 
     assert (state["summary"]["suggested"], state["summary"]["kept"]) == (1, 1)
@@ -127,7 +128,7 @@ def test_locked_boxes_stay_when_saving_for_some_labels_only(tmp_path):
     state = client.get("/api/state").json()
     assert state["only"] is True and state["label"] == "dog"
     assert [label["checking"] for label in state["labels"]] == [False, True]
-    assert state["locked"] == [{"label": "cat", "cx": .5, "cy": .5, "w": .2, "h": .2}]
+    assert state["locked"] == [{"label": "cat", "cx": .5, "cy": .5, "w": .2, "h": .2, "values": {}}]
     assert post(client, "/api/save", {"position": 1, "boxes": [{"label": "cat", "cx": .2, "cy": .2, "w": .1, "h": .1}]}
                 ).status_code == 400
     post(client, "/api/save", {"position": 1, "boxes": [{"label": "dog", "cx": .2, "cy": .2, "w": .1, "h": .1}]})

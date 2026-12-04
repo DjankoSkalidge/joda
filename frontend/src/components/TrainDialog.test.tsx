@@ -7,7 +7,7 @@ import { TrainDialog } from "./TrainDialog";
 
 const TRAIN = "/api/commands/train";
 
-function dialog(props: { labels?: string[]; withoutFolders?: string[] | null } = {}) {
+function dialog(props: { labels?: string[]; withoutFolders?: string[] | null; attributes?: Record<string, string[]> } = {}) {
   answer((r) => (r.method === "POST" && r.path === TRAIN ? { status: 202, body: { id: "c1", run: "004-yolo26m" } } : undefined));
   const onStarted = vi.fn();
   render(
@@ -15,6 +15,7 @@ function dialog(props: { labels?: string[]; withoutFolders?: string[] | null } =
       open
       config={config}
       labels={props.labels ?? ["cat", "dog"]}
+      attributes={props.attributes}
       withoutFolders={props.withoutFolders ?? null}
       folderCount={3}
       onShowFolders={vi.fn()}
@@ -37,6 +38,7 @@ describe("the Train dialog", () => {
       family: "yolo", model: null, only_labels: null, without_folders: null, val: null, seed: null,
     });
     expect(optionsSent()).toEqual({}); // toMatchObject would let any options through
+    expect(bodyOf("POST", TRAIN)).toMatchObject({ by_attribute: {} });
     expect(onStarted).toHaveBeenCalledWith("004-yolo26m");
   });
 
@@ -138,5 +140,15 @@ describe("the Train dialog", () => {
   test("a setting's help is its field's description, shown on hover", () => {
     dialog();
     expect(screen.getByLabelText("Epochs")).toHaveAccessibleDescription("Train at most N epochs.");
+  });
+
+  test("trains a Label by one of its Attributes: a class per Choice (ADR 0050)", async () => {
+    const { user } = dialog({ attributes: { cat: ["size", "pose"], dog: [] } });
+    expect(screen.queryByLabelText("dog's classes")).toBeNull(); // no Attributes: always one class
+
+    await user.selectOptions(screen.getByLabelText("cat's classes"), "by pose");
+    await start(user);
+
+    expect(bodyOf("POST", TRAIN)).toMatchObject({ by_attribute: { cat: "pose" } });
   });
 });

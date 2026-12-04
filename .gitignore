@@ -21,3 +21,5 @@ jaco_files/
 .idea/
 # Throwaway demos and prototypes, kept next to the code but never committed.
 demos/
+# The lock stress test (stress_test/README.md), kept next to the code but never committed.
+stress_test/

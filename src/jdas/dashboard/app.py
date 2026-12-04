@@ -41,7 +41,8 @@ from jdas.dashboard.commands import (
     quantize_args,
     reshuffle_args,
     reshuffle_preview,
-    split_label_args,
+    change_attribute,
+    sort_boxes_args,
     test_args,
     stop_run,
     train_args,
@@ -51,8 +52,8 @@ from jdas.dashboard.commands import (
 from jdas.annotate_web.models import AnnotateAt, AnnotateCounts, AnnotateSaveRequest, AnnotateState, boxes_of
 from jdas.dashboard.annotating import NoAnnotating, Annotating
 from jdas.dashboard.inspections import WAIT_LONGEST, Inspections, NoSuchInspection
-from jdas.dashboard.label_splitting import NoLabelSplitting, LabelSplitting
-from jdas.label_split_web.models import SplitAt, SplitCounts, SplitSortRequest, SplitState
+from jdas.dashboard.sorting import NoSorting, Sorting
+from jdas.sorting_web.models import SortAt, SortCounts, SortRequest, SortState
 from jdas.dashboard.models import (
     POOL_RUNNING_LOW,
     AddToPoolConfig,
@@ -70,9 +71,11 @@ from jdas.dashboard.models import (
     InspectionState,
     InspectionSummary,
     InspectRequest,
-    LabelSplitConfig,
+    AttributesConfig,
     MarkRequest,
-    SplitLabelRequest,
+    AttributeChanged,
+    AttributeRequest,
+    SortBoxesCommandRequest,
     OptionConfig,
     LogEvent,
     BackgroundRatio,
@@ -112,10 +115,12 @@ from jdas.dashboard.reading import (
 from jdas.errors import JdasError
 from jdas.inspection import DEFAULT_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
-from jdas.pool import DEFAULT_RESERVE_BACKGROUND_RATIO, DEFAULT_RESERVE_FRACTION, MAX_SPLIT_INTO, MIN_SPLIT_INTO, Pool
+from jdas.attributes import MAX_CHOICES, MIN_CHOICES
+from jdas.pool import DEFAULT_RESERVE_BACKGROUND_RATIO, DEFAULT_RESERVE_FRACTION, Pool
 from jdas.project import project_name, set_project_name
 from jdas.project_layout import POOL_DIR
 from jdas.scoring import MAX_THRESHOLD, MIN_THRESHOLD
+from jdas.classes import Classes
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, current_test_fingerprint
 from jdas.training_run import FAMILIES, OPTIONS, SETTINGS, family_options
 
@@ -143,19 +148,19 @@ def built_page() -> Path:
 def create_app(
     project: Path, token: str, port: int, page: Path | None = None, commands: Commands | None = None,
     api_docs: bool = False, dev_page: str | None = None, inspections: Inspections | None = None,
-    label_splitting: LabelSplitting | None = None, annotating: Annotating | None = None,
+    sorting: Sorting | None = None, annotating: Annotating | None = None,
 ) -> FastAPI:
     """The app for one Project. `page` is the built front end's folder (default: the bundled one).
 
     `commands` starts and follows the commands its buttons start; `inspections` holds the Inspections
-    open in the page (ADR 0041); `annotating` and `label_splitting` hold Annotate and Sort Boxes on this computer
+    open in the page (ADR 0041); `annotating` and `sorting` hold Annotate and Sort Boxes on this computer
     (ADR 0047); `api_docs` serves /docs, which loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite
     dev server whose requests are accepted.
     """
     page = built_page() if page is None else page
     commands = Commands() if commands is None else commands
     inspections = Inspections() if inspections is None else inspections
-    label_splitting = LabelSplitting() if label_splitting is None else label_splitting
+    sorting = Sorting() if sorting is None else sorting
     annotating = Annotating() if annotating is None else annotating
     origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", *([dev_page] if dev_page else [])}
     # Cookies are shared between ports, so each server's has its own name.
@@ -213,8 +218,8 @@ def create_app(
     async def no_such_inspection(request: Request, error: NoSuchInspection) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=404)
 
-    @app.exception_handler(NoLabelSplitting)
-    async def no_sorting(request: Request, error: NoLabelSplitting) -> JSONResponse:
+    @app.exception_handler(NoSorting)
+    async def no_sorting(request: Request, error: NoSorting) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=404)
 
     @app.exception_handler(NoAnnotating)
@@ -286,16 +291,16 @@ def create_app(
             draw = None  # the run still shows; whether it is from an earlier Reserve draw cannot be told
         return run_detail(run, fingerprint, project / POOL_DIR, draw)
 
-    def fingerprint(labels: list[str] | None) -> str | None:
-        """The current Test reserve's fingerprint for `labels`, kept while the Pool is unchanged."""
+    def fingerprint(classes: Classes | None) -> str | None:
+        """The current Test reserve's fingerprint for a run's classes, kept while the Pool is unchanged."""
         version = pool_version(project)
-        key = repr(labels)
+        key = repr(classes)
         with fingerprints_lock:  # requests are answered on several threads
             if fingerprints.get("version") != version:
                 fingerprints.clear()
                 fingerprints["version"] = version
             if key not in fingerprints:
-                fingerprints[key] = current_test_fingerprint(Pool.open(project / POOL_DIR), labels)
+                fingerprints[key] = current_test_fingerprint(Pool.open(project / POOL_DIR), classes)
             return fingerprints[key]
 
     def find_run(name: str) -> Path:
@@ -313,9 +318,9 @@ def create_app(
     def get_nudge() -> Nudges:
         """The Nudge for each step (Add to Pool, Annotate, Train): why to take it now, or null for none."""
 
-        def fingerprint(labels: list[str] | None) -> str | None:
-            key = f"{pool_version(project)}-{labels!r}"
-            return fingerprint_cache.get(key, lambda: current_test_fingerprint(Pool.open(project / POOL_DIR), labels))
+        def fingerprint(classes: Classes | None) -> str | None:
+            key = f"{pool_version(project)}-{classes!r}"
+            return fingerprint_cache.get(key, lambda: current_test_fingerprint(Pool.open(project / POOL_DIR), classes))
 
         def pool() -> PoolSummary:
             return pool_cache.get(pool_version(project), lambda: project_summary(project)).pool
@@ -352,7 +357,7 @@ def create_app(
             test_reserve=TestReserveConfig(fraction=DEFAULT_RESERVE_FRACTION,
                                            background_ratio=DEFAULT_RESERVE_BACKGROUND_RATIO),
             windows=Windows(available=commands.windows_reason is None, reason=commands.windows_reason),
-            label_split=LabelSplitConfig(min_into=MIN_SPLIT_INTO, max_into=MAX_SPLIT_INTO),
+            attributes=AttributesConfig(min_choices=MIN_CHOICES, max_choices=MAX_CHOICES),
         )
 
     @app.get("/api/commands", name="listCommands", dependencies=[Depends(signed_in)])
@@ -421,25 +426,35 @@ def create_app(
         return commands.start("annotate", annotate_args(project, labels, request, suggest_from),
                               window=not request.remote)
 
-    @app.post("/api/commands/split-label", name="startSplitLabel", status_code=202,
+    @app.post("/api/commands/sort-boxes", name="startSortBoxes", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
-    def start_split_label(request: SplitLabelRequest) -> Command:
-        """Start or continue the Label split on another device (split-label --remote) or in its Tk window, or cancel it.
+    def start_sort_boxes(request: SortBoxesCommandRequest) -> Command:
+        """Sort a Label's Boxes for one Attribute on another device (sort-boxes --remote) or in its Tk window.
 
         A device's link and QR code come in the command's detail once it has printed them. The window
-        needs a display (409 otherwise). Sorting over the Dashboard is POST /api/label-split, held by
-        jdas serve itself (ADR 0046, ADR 0047).
+        needs a display (409 otherwise). Sorting over the Dashboard is POST /api/sort-boxes, held by
+        jdas serve itself (ADR 0050, ADR 0047).
         """
-        window = request.action != "cancel" and not request.remote
-        if window and commands.windows_reason:
+        if not request.remote and commands.windows_reason:
             raise Refused(commands.windows_reason)
         check_pool_free(project)
-        return commands.start("split-label", split_label_args(project, request), window=window)
+        return commands.start("sort-boxes", sort_boxes_args(project, request), window=not request.remote)
+
+    @app.post("/api/attributes", name="changeAttribute", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def change_attribute_(request: AttributeRequest) -> AttributeChanged:
+        """Add, rename or delete a Label's Attribute, or change its Choices, as `jdas attribute` does (ADR 0050).
+
+        Done by jdas serve itself, holding the Pool's lock for the moment it takes; refused (409) while
+        another command has the Pool open. Removing a Choice or deleting an Attribute is not asked about
+        here: the page asks first.
+        """
+        boxes = change_attribute(project, request)
+        return AttributeChanged(boxes=boxes)
 
     @app.post("/api/commands/{id}/stop", name="stopCommand", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def stop_command(id: str) -> None:
-        """End annotate on another device (annotate --remote), or a split-label session, that this server started."""
+        """End annotate on another device (annotate --remote), or a sort-boxes session, that this server started."""
         commands.stop(id)
 
     @app.post("/api/commands/train", name="startTrain", status_code=202,
@@ -605,54 +620,54 @@ def create_app(
         """Close Annotate: its Project log line is written, and the Pool is free again. Unsaved Boxes are dropped."""
         return annotating.close()
 
-    # --- Sort Boxes in the page (ADR 0046, ADR 0047) -------------------------------------------
+    # --- Sort Boxes in the page (ADR 0050, ADR 0047) -------------------------------------------
 
-    @app.post("/api/label-split", name="openSortBoxes", status_code=201, dependencies=[Depends(signed_in)],
+    @app.post("/api/sort-boxes", name="openSortBoxes", status_code=201, dependencies=[Depends(signed_in)],
               responses=_REFUSALS)
-    def open_sort_boxes(request: SortBoxesRequest) -> SplitState:
-        """Start the Label split, or continue it, and sort its Boxes over the Dashboard.
+    def open_sort_boxes(request: SortBoxesRequest) -> SortState:
+        """Sort a Label's Boxes for one Attribute over the Dashboard.
 
-        It holds the Pool's lock until it is closed (DELETE /api/label-split), so nothing else changes the
-        Pool meanwhile; refused at once as `jdas split-label` would refuse it.
+        It holds the Pool's lock until it is closed (DELETE /api/sort-boxes), so nothing else changes the
+        Pool meanwhile; refused at once as `jdas sort-boxes` would refuse it.
         """
-        return label_splitting.open(project, request)
+        return sorting.open(project, request)
 
-    @app.get("/api/label-split", name="getSortBoxes", dependencies=[Depends(signed_in)])
-    def get_sort_boxes() -> SplitState:
+    @app.get("/api/sort-boxes", name="getSortBoxes", dependencies=[Depends(signed_in)])
+    def get_sort_boxes() -> SortState:
         """Sort Boxes now: the Box to sort, and its image's other Boxes; 404 when it is not open."""
-        return label_splitting.state()
+        return sorting.state()
 
-    @app.get("/api/label-split/images/{position}", name="getSortBoxesImage", dependencies=[Depends(signed_in)],
+    @app.get("/api/sort-boxes/images/{position}", name="getSortBoxesImage", dependencies=[Depends(signed_in)],
              responses={200: {"content": {"image/jpeg": {}}}})
     def get_sort_boxes_image(position: int) -> Response:
         """The image of the Box at `position` in the queue, upright, as a JPEG at most 2560 pixels on a side."""
         # A later Sort Boxes can have another image at this position.
-        return Response(label_splitting.image(position), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        return Response(sorting.image(position), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
-    @app.post("/api/label-split/sort", name="sortBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
-    def sort_box(request: SplitSortRequest) -> SplitState:
-        """Give the Box at `position` a new Label, saved at once, and show the next one."""
-        return label_splitting.sort(request.position, request.option)
+    @app.post("/api/sort-boxes/sort", name="sortBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def sort_box(request: SortRequest) -> SortState:
+        """Give the Box at `position` a Choice, saved at once, and show the next one."""
+        return sorting.sort(request.position, request.option)
 
-    @app.post("/api/label-split/delete", name="deleteSortedBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
-    def delete_sorted_box(request: SplitAt) -> SplitState:
-        """Delete the Box at `position`: it is not one of the old Label."""
-        return label_splitting.delete(request.position)
+    @app.post("/api/sort-boxes/delete", name="deleteSortedBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def delete_sorted_box(request: SortAt) -> SortState:
+        """Delete the Box at `position`: it is not one of the Label's."""
+        return sorting.delete(request.position)
 
-    @app.post("/api/label-split/skip", name="skipBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
-    def skip_box(request: SplitAt) -> SplitState:
-        """Leave the Box at `position` undecided, for a later session."""
-        return label_splitting.skip(request.position)
+    @app.post("/api/sort-boxes/skip", name="skipBox", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def skip_box(request: SortAt) -> SortState:
+        """Leave the Box at `position` unset, for a later session."""
+        return sorting.skip(request.position)
 
-    @app.post("/api/label-split/back", name="sortBack", dependencies=[Depends(signed_in)], responses=_REFUSALS)
-    def sort_back(request: SplitAt) -> SplitState:
+    @app.post("/api/sort-boxes/back", name="sortBack", dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def sort_back(request: SortAt) -> SortState:
         """Undo the last decision, and show its Box again."""
-        return label_splitting.back(request.position)
+        return sorting.back(request.position)
 
-    @app.delete("/api/label-split", name="closeSortBoxes", dependencies=[Depends(signed_in)])
-    def close_sort_boxes() -> SplitCounts:
+    @app.delete("/api/sort-boxes", name="closeSortBoxes", dependencies=[Depends(signed_in)])
+    def close_sort_boxes() -> SortCounts:
         """Close Sort Boxes: its Project log line is written, and the Pool is free again. Every decision is saved."""
-        return label_splitting.close()
+        return sorting.close()
 
     @app.get("/api/reshuffle", name="planReshuffle", dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def plan_reshuffle(

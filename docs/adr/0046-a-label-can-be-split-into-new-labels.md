@@ -1,5 +1,7 @@
 # A Label can be split into new Labels
 
+Superseded by ADR 0050: a Box keeps its Label and carries Attributes instead, and `split-label` is gone. Sort Boxes, its three homes and its screen stay, sorting by Attribute.
+
 A Pool annotated for `hand` can be the start of a `left_hand` / `right_hand` detector, but nothing in jdas could take a Label apart: the Label set only ever grew (`_merge_labels`), and the loader refuses a Box or a Checked Label that is not in it. Redrawing every hand would throw the Boxes away. So `jdas split-label` sorts the Boxes of one Label into new ones, a Box at a time, keeping each Box's place on the image.
 
 ## How a split runs

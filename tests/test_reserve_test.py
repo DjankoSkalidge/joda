@@ -9,6 +9,7 @@ from jdas.cli import main
 from jdas.lock import hold
 from jdas.pool import Pool
 from jdas.project_layout import PROJECT_FILENAME
+from jdas.classes import Classes
 from jdas.structure import current_test_fingerprint
 from jdas.training_run import LOCK_FILENAME, TEST_LOCK_FILENAME
 
@@ -56,7 +57,8 @@ def test_a_run_is_tested_on_the_current_test_reserve_and_the_test_is_added_to_it
     after = record(project)
     assert after["metrics"] == own  # the run's own test is never changed
     [tested] = after["tests"]
-    assert tested["test_fingerprint"] == current_test_fingerprint(Pool.open(project / "pool"), ["cat", "dog"])
+    now = current_test_fingerprint(Pool.open(project / "pool"), Classes.plain(["cat", "dog"]))
+    assert tested["test_fingerprint"] == now
     assert tested["test_fingerprint"] != after["test_fingerprint"]
     assert tested["images"] == 10 and tested["confidence"] == 0.18 and tested["overall"]["f1"] == 1.0
     assert tested["scorer"] == "jdas"
@@ -122,7 +124,7 @@ def test_a_run_trained_on_some_labels_is_tested_on_those_only(tmp_path):
     run_test([str(project), "001-yolo26m"])
 
     [tested] = record(project)["tests"]
-    assert tested["test_fingerprint"] == current_test_fingerprint(Pool.open(project / "pool"), ["cat"])
+    assert tested["test_fingerprint"] == current_test_fingerprint(Pool.open(project / "pool"), Classes.plain(["cat"]))
     folder = next((project / "runs" / "001-yolo26m" / "tests").iterdir())
     assert (folder / "training_set" / "data.yaml").read_text().endswith('names:\n  0: "cat"\n')
 

@@ -34,6 +34,15 @@
             "title": "Label",
             "type": "string"
           },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "its Choice of each of its Label's Attributes that is set; the page sends them back as they came, and drops them when it gives the Box another Label (ADR 0050)",
+            "title": "Values",
+            "type": "object"
+          },
           "w": {
             "title": "W",
             "type": "number"
@@ -113,6 +122,15 @@
             "description": "a Suggestion, as the model drew it: saved unless deleted (ADR 0045); the page sends it back as a plain Box",
             "title": "Suggested",
             "type": "boolean"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "its Choice of each of its Label's Attributes that is set; the page sends them back as they came, and drops them when it gives the Box another Label (ADR 0050)",
+            "title": "Values",
+            "type": "object"
           },
           "w": {
             "title": "W",

@@ -23,11 +23,12 @@ from jdas.pool import (
     Pool,
     describe_background_ratio,
 )
-from jdas.project_log import append_event
 from jdas.project_log import now as log_now
 from jdas.annotate_setup import AnnotateOptions, open_annotation
 from jdas.annotation import AnnotationSession, Summary, log_annotate
-from jdas.label_split import SplitSession, log_split
+from jdas.attribute_changes import ACTIONS
+from jdas.classes import parse_by
+from jdas.sorting import SortSession, log_sort
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.source_folders import BY_HAND
 from jdas.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP
@@ -171,7 +172,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="--remote: the port to listen on; a taken one moves to the next free one (default 8360)",
     )
 
-    _add_split_label(sub)
+    _add_attribute(sub)
+    _add_sort_boxes(sub)
     _add_add_to_pool(sub)
     _add_inspect(sub)
     _add_train(sub)
@@ -182,30 +184,42 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _add_split_label(sub: argparse._SubParsersAction) -> None:
+def _add_attribute(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser(
-        "split-label",
-        help="sort the Boxes of one Label into new ones, a Box at a time",
+        "attribute",
+        help="add, rename or delete an Attribute of a Label, or change its Choices",
         description=(
-            "Start a Label split with --label and --into: the new Labels join the Label set right after the old "
-            "one, and each Box of the old Label is shown, in a window, to be given one of them. "
-            "Every decision is saved at once. Without --label, continue the split in progress; it finishes on "
-            "its own when no Box of the old Label is left, and the old Label then leaves the Label set. While "
-            "it runs, annotate never draws the old Label, and train and test refuse the split's Labels (ADR 0046)."
+            "An Attribute is a named property of one Label's Boxes, with 2 to 6 Choices, such as hand's "
+            "orientation: left or right. Add one, then set it on the Boxes with 'jdas sort-boxes'; a Box drawn "
+            "later starts unset. Renaming moves the values along; removing a Choice unsets the Boxes that had it, "
+            "and deleting an Attribute takes its value off every Box, after asking (ADR 0050)."
+        ),
+    )
+    parser.add_argument("action", choices=ACTIONS, help="what to change")
+    parser.add_argument("folder", type=Path, help="the Pool, or its Project")
+    parser.add_argument("--label", required=True, metavar="LABEL", help="the Label the Attribute belongs to")
+    parser.add_argument("--name", required=True, metavar="NAME", help="the Attribute, e.g. 'orientation'")
+    parser.add_argument("--choices", type=_parse_labels, default=[], metavar="CHOICES",
+                        help="add: its Choices, 2 to 6, comma-separated, e.g. 'left,right'")
+    parser.add_argument("--choice", metavar="CHOICE", help="add-choice, rename-choice, remove-choice: the Choice")
+    parser.add_argument("--to", metavar="NAME", help="rename, rename-choice: the new name")
+    parser.add_argument("-y", "--yes", action="store_true",
+                        help="remove-choice, delete: go ahead without asking")
+
+
+def _add_sort_boxes(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser(
+        "sort-boxes",
+        help="set one Attribute on a Label's Boxes, a Box at a time",
+        description=(
+            "Show each Box of --label whose --attribute is unset, in a window, to be given one of its Choices "
+            "(keys 1 to 6), skipped, or deleted. Every decision is saved at once; run it again to go on with the "
+            "skipped ones and the Boxes drawn since (ADR 0050)."
         ),
     )
     parser.add_argument("folder", type=Path, help="the Pool, or its Project")
-    parser.add_argument("--label", metavar="LABEL", help="start a Label split of this Label")
-    parser.add_argument(
-        "--into", type=_parse_labels, metavar="LABELS",
-        help="with --label: the new Labels, 2 to 6 of them, comma-separated, e.g. 'left_hand,right_hand'; "
-        "new names, not the old one or any Label in the Label set",
-    )
-    parser.add_argument(
-        "--cancel", action="store_true",
-        help="cancel the Label split in progress: every Box of the new Labels goes back to the old Label, and "
-        "the new Labels leave the Label set; Boxes deleted during it stay deleted",
-    )
+    parser.add_argument("--label", required=True, metavar="LABEL", help="the Label whose Boxes to sort")
+    parser.add_argument("--attribute", required=True, metavar="NAME", help="the Attribute to set")
     parser.add_argument(
         "--remote", action="store_true",
         help="sort on a phone, tablet or another computer on this network instead of in a window: prints a "
@@ -366,6 +380,12 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             help="train on these Labels only, comma-separated, e.g. pigeon,sparrow; Boxes of other Labels "
             "are left out, so an image with only those is a Background image, and images need only be "
             "checked for these (default: the whole Label set)",
+        )
+        pool.add_argument(
+            "--classes", type=_parse_labels, metavar="LABEL:ATTRIBUTE",
+            help="train these Labels by an Attribute, comma-separated, e.g. hand:orientation: each Choice is a "
+            "class of its own (hand_left, hand_right), and every Box of the Label must have it set "
+            "(default: each Label is one class; ADR 0050)",
         )
         pool.add_argument(
             "--without-folders", type=_parse_folders, metavar="FOLDERS",
@@ -571,16 +591,16 @@ def _default_remote_ui(session: AnnotationSession, host: str | None, port: int |
     run_remote_session(session, host=host, port=port, project=project)
 
 
-def _default_label_split_ui(session: SplitSession) -> None:
-    from jdas.label_split_ui import run_split_window  # Tkinter is only needed here
+def _default_sort_ui(session: SortSession) -> None:
+    from jdas.sorting_ui import run_sort_window  # Tkinter is only needed here
 
-    run_split_window(session)
+    run_sort_window(session)
 
 
-def _default_label_split_remote_ui(session: SplitSession, host: str | None, port: int | None, project: str) -> None:
-    from jdas.label_split_web.serve import run_split_session  # FastAPI is only needed here
+def _default_sort_remote_ui(session: SortSession, host: str | None, port: int | None, project: str) -> None:
+    from jdas.sorting_web.serve import run_sort_session  # FastAPI is only needed here
 
-    run_split_session(session, host=host, port=port, project=project)
+    run_sort_session(session, host=host, port=port, project=project)
 
 
 def _default_inspect_ui(session: InspectionSession, labels: list[str]) -> None:
@@ -603,8 +623,8 @@ def main(
     trainer: Trainer | None = None,
     ask: Callable[[str], bool | None] | None = None,
     remote_ui: Callable[[AnnotationSession, str | None, int | None, str], None] = _default_remote_ui,
-    label_split_ui: Callable[[SplitSession], None] = _default_label_split_ui,
-    label_split_remote_ui: Callable[[SplitSession, str | None, int | None, str], None] = _default_label_split_remote_ui,
+    sort_ui: Callable[[SortSession], None] = _default_sort_ui,
+    sort_remote_ui: Callable[[SortSession, str | None, int | None, str], None] = _default_sort_remote_ui,
 ) -> int:
     args = _build_parser().parse_args(argv)
     command_line = shlex.join(["jdas", *(sys.argv[1:] if argv is None else argv)])
@@ -625,8 +645,10 @@ def main(
             return _quantize(args, command_line)
         if args.command == "reshuffle":
             return _reshuffle(args, command_line, ask)
-        if args.command == "split-label":
-            return _split_label(args, label_split_ui, label_split_remote_ui, command_line)
+        if args.command == "attribute":
+            return _attribute(args, command_line, ask)
+        if args.command == "sort-boxes":
+            return _sort_boxes(args, sort_ui, sort_remote_ui, command_line)
         if args.remote:
             ui = _remote(args, remote_ui)
         elif args.host is not None or args.port is not None:
@@ -775,59 +797,73 @@ def _annotate(args: argparse.Namespace, ui: Callable[[AnnotationSession], None],
         return 0
 
 
-def _split_label(args: argparse.Namespace, ui: Callable[[SplitSession], None],
-                 remote_ui: Callable[[SplitSession, str | None, int | None, str], None], command_line: str) -> int:
+def _attribute(args: argparse.Namespace, command_line: str, ask: Callable[[str], bool | None] | None) -> int:
+    from jdas.attribute_changes import ASKS, AttributeChange, log_attribute
+    from jdas.lock import hold_pool
+    from jdas.project import resolve_pool
+    from jdas.train import ask_in_terminal
+
+    change = AttributeChange(args.action, args.label, args.name, list(args.choices), args.choice, args.to)
+    change.check_complete()
+    folder = resolve_pool(args.folder)
+    _require_pool(folder)
+    with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
+        started = log_now()
+        pool = Pool.open(folder)
+        if change.action in ASKS and not args.yes:
+            boxes = change.affected(pool)
+            answer = (ask or (lambda question: ask_in_terminal(question, default=False)))(change.question(boxes))
+            if answer is None:
+                raise JdasError(f"no terminal to ask; pass -y to {change.action.replace('-', ' ')}")
+            if not answer:
+                print("Nothing changed")
+                return 0
+        boxes = change.apply(pool)
+        log_attribute(folder, started, command_line, change, boxes)
+    attribute = change.to if change.action == "rename" and change.to else change.attribute
+    if change.action == "delete":
+        print(f"Deleted {change.label}'s {change.attribute}; {boxes} Boxes lost their value")
+        return 0
+    defined = pool.attribute(change.label, attribute)
+    changed = f" ({boxes} Boxes changed)" if boxes else ""
+    print(f"{change.label}'s {attribute}: {', '.join(defined.choices)}{changed}")
+    if unset := len(pool.unset(change.label, attribute)):
+        print(f"{unset} {change.label} Boxes without {attribute}; set it with "
+              f"'jdas sort-boxes {args.folder} --label {change.label} --attribute {attribute}'")
+    return 0
+
+
+def _sort_boxes(args: argparse.Namespace, ui: Callable[[SortSession], None],
+                remote_ui: Callable[[SortSession, str | None, int | None, str], None], command_line: str) -> int:
     from jdas.lock import hold_pool
     from jdas.project import resolve_pool
 
-    starting = args.label is not None or args.into is not None
-    if starting and (args.label is None or args.into is None):
-        raise JdasError("--label and --into go together: the Label to split, and the new Labels")
-    if args.cancel and starting:
-        raise JdasError("--cancel cancels the Label split in progress; it takes no --label or --into")
-    if args.cancel and (args.remote or args.host or args.port is not None):
-        raise JdasError("--cancel opens no window, so --remote, --host and --port do not go with it")
     if args.remote:
-        ui = _remote(args, remote_ui, "split-label")
+        ui = _remote(args, remote_ui, "sort-boxes")
     elif args.host is not None or args.port is not None:
-        raise JdasError("--host and --port are for split-label --remote")
-
+        raise JdasError("--host and --port are for sort-boxes --remote")
     folder = resolve_pool(args.folder)
     if not folder.is_dir():
         raise JdasError(f"{folder} is not a folder")
     _require_pool(folder)
     with hold_pool(folder, command_line):  # one command changes a Pool at a time (ADR 0014)
         started = log_now()
-        pool = Pool.open(folder)
-        if args.cancel:
-            split = pool.cancel_label_split()
-            print(f"Cancelled the Label split of {split.old}: its Boxes are {split.old} again, and "
-                  f"{', '.join(split.new)} left the Label set")
-            append_event(folder, {"event": "split-label", "action": "cancel", "started": started,
-                                  "ended": log_now(), "command": command_line, "old": split.old,
-                                  "new": list(split.new)})
-            return 0
-        if starting:
-            split = pool.start_label_split(args.label.strip(), args.into)
-            print(f"Started a Label split of {split.old} into {', '.join(split.new)}: "
-                  f"{len(pool.split_queue())} Boxes to sort")
-        elif pool.label_split is None:
-            raise JdasError("no Label split is in progress; start one with --label LABEL --into NEW,NEW")
-        session = SplitSession(pool)
+        session = SortSession(Pool.open(folder), args.label, args.attribute)
         try:
             ui(session)
         finally:
-            log_split(folder, started, command_line, session, "start" if starting else "continue")
+            log_sort(folder, started, command_line, session)
         summary = session.summary
+
         def boxes(count: int) -> str:
             return f"{count} {'Box' if count == 1 else 'Boxes'}"
 
         print(f"Sorted {boxes(summary.sorted_total)}, deleted {summary.deleted}, skipped {summary.skipped}")
-        if session.finished:
-            print(f"The Label split is finished: {session.split.old} has left the Label set")
+        if left := session.boxes_left:
+            print(f"{boxes(left)} of {args.label} without {args.attribute} left; continue with "
+                  f"'jdas sort-boxes {args.folder} --label {args.label} --attribute {args.attribute}'")
         else:
-            print(f"{boxes(session.boxes_left)} of {session.split.old} left; continue with "
-                  f"'jdas split-label {args.folder}'")
+            print(f"Every {args.label} Box has its {args.attribute} now")
         return 0
 
 
@@ -981,7 +1017,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         raise JdasError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'jdas annotate' "
                         f"on it first) nor a Training set (it has no {DATA_YAML})")
     pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "backgrounds", "count", "seed", "only_labels",
-                                                                     "without_folders")
+                                                                     "classes", "without_folders")
                     if getattr(args, name) is not None]
     if not is_pool:
         if pool_options:
@@ -996,6 +1032,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         count=args.count,
         only_labels=args.only_labels,
         without_folders=args.without_folders,
+        by=parse_by(args.classes) if args.classes else None,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)

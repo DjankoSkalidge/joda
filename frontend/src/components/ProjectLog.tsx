@@ -19,7 +19,7 @@ const COMMAND_STACKS: Record<Command["command"], Stack> = {
   "add-to-pool": "pool",
   reshuffle: "pool",
   annotate: "annotations",
-  "split-label": "annotations",
+  "sort-boxes": "annotations",
   inspect: "models",
   train: "models",
   test: "models",
@@ -34,20 +34,21 @@ const COMMAND_WORDS: Record<Command["command"], string> = {
   test: "Tested again on the current Test reserve",
   quantize: "Quantized a model",
   reshuffle: "Reshuffled the Test reserve",
-  "split-label": "Sorted Boxes of a Label split",
+  "sort-boxes": "Sorted Boxes",
 };
 
 const EVENT_STACKS: Record<LogEvent["event"], Stack> = {
   "add-to-pool": "pool",
   reshuffle: "pool",
   annotate: "annotations",
-  "split-label": "annotations",
+  attribute: "annotations",
+  "sort-boxes": "annotations",
   train: "models",
   "delete-run": "models",
 };
 
 /** In the log file (ADR 0016, 0038), so a command that ended well is shown from there. */
-const LOGGED_COMMANDS: Command["command"][] = ["annotate", "add-to-pool", "reshuffle", "split-label"];
+const LOGGED_COMMANDS: Command["command"][] = ["annotate", "add-to-pool", "reshuffle", "sort-boxes"];
 
 function eventState(event: LogEvent): Entry["state"] {
   if (event.event === "train") {
@@ -219,6 +220,10 @@ function Hive({ entries }: { entries: Entry[] }) {
   );
 }
 
+function boxes(count: number, label?: string | null): string {
+  return `${count.toLocaleString()} ${label ? `${label} ` : ""}${count === 1 ? "Box" : "Boxes"}`;
+}
+
 function plural(count: number, word: string): string {
   return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 }
@@ -236,7 +241,8 @@ function EventLine({ event }: { event: LogEvent }) {
       </span>
     );
   }
-  if (event.event === "split-label") return <SplitLine event={event} />;
+  if (event.event === "attribute") return <AttributeLine event={event} />;
+  if (event.event === "sort-boxes") return <SortLine event={event} />;
   if (event.event === "add-to-pool") {
     const written = event.written ?? 0;
     return (
@@ -274,28 +280,38 @@ function EventLine({ event }: { event: LogEvent }) {
   );
 }
 
-/** A Label split's session, its start or its cancelling (ADR 0046). */
-function SplitLine({ event }: { event: LogEvent }) {
-  const into = (event.new ?? []).join(", ");
-  if (event.action === "cancel") {
-    return <span>Cancelled the Label split of <strong>{event.old}</strong> <span className="muted">into {into}</span></span>;
+/** A change to a Label's Attribute (ADR 0050). */
+function AttributeLine({ event }: { event: LogEvent }) {
+  const what = <><strong>{event.label}</strong>'s <strong>{event.attribute}</strong></>;
+  const changed = (event.boxes ?? 0) > 0 ? <span className="muted"> · {boxes(event.boxes ?? 0)}</span> : null;
+  switch (event.action) {
+    case "add":
+      return <span>Added the Attribute {what}: {(event.choices ?? []).join(", ")}</span>;
+    case "rename":
+      return <span>Renamed {what} to <strong>{event.to}</strong>{changed}</span>;
+    case "add-choice":
+      return <span>Added the Choice <strong>{event.choice}</strong> to {what}</span>;
+    case "rename-choice":
+      return <span>Renamed {what}'s Choice {event.choice} to <strong>{event.to}</strong>{changed}</span>;
+    case "remove-choice":
+      return <span>Removed the Choice <strong>{event.choice}</strong> from {what}{changed}</span>;
+    default:
+      return <span>Deleted the Attribute {what}{changed}</span>;
   }
+}
+
+/** A Sort Boxes session (ADR 0050). */
+function SortLine({ event }: { event: LogEvent }) {
   const parts = [
     (event.deleted ?? 0) > 0 && `${event.deleted} deleted`,
     (event.skipped ?? 0) > 0 && `${event.skipped} skipped`,
+    (event.left ?? 0) > 0 && `${event.left} still unset`,
   ].filter(Boolean);
   return (
-    <>
-      {event.action === "start" && (
-        <div>Started splitting <strong>{event.old}</strong> into <strong>{into}</strong></div>
-      )}
-      <span>
-        Sorted <strong>{(event.sorted ?? 0).toLocaleString()} {event.old} {event.sorted === 1 ? "Box" : "Boxes"}</strong>
-        {event.action !== "start" && <> into {into}</>}
-        {parts.length > 0 && <span className="muted"> · {parts.join(", ")}</span>}
-      </span>
-      {event.finished && <div>The split is finished: <strong>{event.old}</strong> left the Label set</div>}
-    </>
+    <span>
+      Set <strong>{event.attribute}</strong> on <strong>{boxes(event.sorted ?? 0, event.label)}</strong>
+      {parts.length > 0 && <span className="muted"> · {parts.join(", ")}</span>}
+    </span>
   );
 }
 

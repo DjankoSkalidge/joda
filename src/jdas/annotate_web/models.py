@@ -3,7 +3,7 @@
 Two servers hold an AnnotationSession: `jdas annotate --remote`, for a phone or tablet, and
 `jdas serve`, which shows it over the Dashboard. Both answer with these models, so the page's
 types (ADR 0012) are the same for both, and the page is one component, as for a Label split
-(jdas.label_split_web.models).
+(jdas.sorting_web.models).
 """
 
 from __future__ import annotations
@@ -23,6 +23,9 @@ class AnnotateBox(BaseModel):
     cy: float
     w: float
     h: float
+    values: dict[str, str] = Field(default={}, description="its Choice of each of its Label's Attributes that is "
+                                   "set; the page sends them back as they came, and drops them when it gives the "
+                                   "Box another Label (ADR 0050)")
 
 
 class AnnotateEditableBox(AnnotateBox):
@@ -121,8 +124,8 @@ def why_stale(session: AnnotationSession, position: int, previous: bool = False)
 
 
 def boxes_of(request: AnnotateSaveRequest) -> list[Box]:
-    return [Box(b.label, b.cx, b.cy, b.w, b.h) for b in request.boxes]
+    return [Box(b.label, b.cx, b.cy, b.w, b.h).with_values(b.values) for b in request.boxes]
 
 
 def _box(box: Box) -> AnnotateBox:
-    return AnnotateBox(label=box.label, cx=box.cx, cy=box.cy, w=box.w, h=box.h)
+    return AnnotateBox(label=box.label, cx=box.cx, cy=box.cy, w=box.w, h=box.h, values=box.values)

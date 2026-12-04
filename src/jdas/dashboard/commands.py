@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import os
 import shutil
+import shlex
 import signal
 import subprocess
 import sys
@@ -33,7 +34,8 @@ from jdas.dashboard.models import (
     QuantizeRequest,
     ReshufflePreview,
     ReshuffleRequest,
-    SplitLabelRequest,
+    AttributeRequest,
+    SortBoxesCommandRequest,
     TrainRequest,
 )
 from jdas.dashboard.reading import run_tests, trained_from_pool
@@ -41,12 +43,14 @@ from jdas.errors import JdasError
 from jdas.annotate_setup import AnnotateOptions
 from jdas.annotate_setup import annotate_args as annotate_command_args
 from jdas.inspect_setup import InspectOptions
-from jdas.label_split import split_label_args as split_command_args
-from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, holder_of
+from jdas.lock import POOL_LOCK_FILENAME, LockHeld, hold, hold_pool, holder_of
 from jdas.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
-from jdas.pool import Pool, check_label_split
+from jdas.pool import Pool
 from jdas.project_layout import POOL_DIR, RUNS_DIR
 from jdas.project_log import append_run_event, now
+from jdas.sorting import sort_boxes_args as sort_command_args
+from jdas.attribute_changes import ASKS, AttributeChange, log_attribute
+from jdas.classes import choose_classes
 from jdas.device.serve import LINK_PREFIX
 from jdas.reshuffle import scored_runs
 from jdas.training_run import (
@@ -172,16 +176,16 @@ class Commands:
                              link=link, link_qr=qr_data_uri(link) if link else None)
 
     def stop(self, id: str) -> None:
-        """End a running annotate --remote or split-label, as Ctrl+C does in a terminal (ADR 0036, 0046).
+        """End a running annotate --remote or sort-boxes, as Ctrl+C does in a terminal (ADR 0036, 0050).
 
-        Annotate drops unsaved Boxes; split-label has saved every decision already.
+        Annotate drops unsaved Boxes; sort-boxes has saved every decision already.
         """
         with self._lock:
             started = self._started.get(id)
         if started is None:
             raise Refused(f"no command {id} was started here")
         if not serves_a_page(started.record):
-            raise Refused("only annotate on another device, and split-label, can be stopped here; close the window "
+            raise Refused("only annotate on another device, and sort-boxes, can be stopped here; close the window "
                           "to end annotate")
         what = started.record.command
         if started.record.exit_code is not None or started.process.poll() is not None:
@@ -354,34 +358,51 @@ def annotate_args(project: Path, labels: list[str], request: AnnotateRequest,
 
 
 def serves_a_page(record: Command) -> bool:
-    """annotate --remote or split-label --remote: a command that prints a link to its page and stops on SIGINT."""
-    return record.command in ("annotate", "split-label") and "--remote" in record.args
+    """annotate --remote or sort-boxes --remote: a command that prints a link to its page and stops on SIGINT."""
+    return record.command in ("annotate", "sort-boxes") and "--remote" in record.args
 
 
-def split_label_args(project: Path, request: SplitLabelRequest) -> list[str]:
-    """`jdas split-label`: sort on another device (`remote`) or in its Tk window, or cancel the Label split
-    (ADR 0046, ADR 0047); refused at once as it would be.
+def sort_boxes_args(project: Path, request: SortBoxesCommandRequest) -> list[str]:
+    """`jdas sort-boxes`: on another device (`remote`) or in its Tk window (ADR 0050, ADR 0047); refused at once
+    as it would be.
 
-    Sorting over the Dashboard is held by jdas serve itself (jdas.dashboard.label_splitting), not a command.
+    Sorting over the Dashboard is held by jdas serve itself (jdas.dashboard.sorting), not a command.
     """
     pool = Pool.open(project / POOL_DIR)
-    split = pool.label_split
-    if request.action == "start":
-        if request.label is None:
-            raise BadRequest("starting a Label split needs the Label to split")
-        into = [label.strip() for label in request.into]
-        try:
-            check_label_split(pool.labels, request.label, into, split)
-        except JdasError as e:
-            raise (Refused if split is not None else BadRequest)(str(e)) from None
-        if not any(box.label == request.label for name in pool.images() for box in pool.annotation(name) or []):
-            raise Refused(f"no Box has the Label {request.label!r}, so there is nothing to split")
-        return split_command_args(project / POOL_DIR, request.label, into, remote=request.remote)
-    if split is None:
-        raise Refused("no Label split is in progress")
-    if request.action == "continue":
-        return split_command_args(project / POOL_DIR, remote=request.remote)
-    return ["--cancel", "--", str(project / POOL_DIR)]
+    try:
+        pool.attribute(request.label, request.attribute)
+    except JdasError as e:
+        raise BadRequest(str(e)) from None
+    if not pool.unset(request.label, request.attribute):
+        raise Refused(f"every {request.label} Box has its {request.attribute} set already; nothing to sort")
+    return sort_command_args(project / POOL_DIR, request.label, request.attribute, remote=request.remote)
+
+
+# Who holds the Pool's lock while the Dashboard changes an Attribute, as other commands show it.
+ATTRIBUTE_HOLDER = "an Attribute change in the Dashboard (jdas serve)"
+
+
+def change_attribute(project: Path, request: AttributeRequest) -> int:
+    """Change a Label's Attribute as `jdas attribute` would, held by jdas serve itself; the Boxes it changed.
+
+    The page asks before removing a Choice or deleting an Attribute, with the counts it shows (ADR 0050).
+    """
+    change = AttributeChange(request.action, request.label, request.attribute, [c.strip() for c in request.choices],
+                             request.choice, request.to)
+    folder = project / POOL_DIR
+    try:
+        with hold_pool(folder, ATTRIBUTE_HOLDER):
+            started = now()
+            try:
+                boxes = change.apply(Pool.open(folder))
+            except JdasError as e:
+                raise BadRequest(str(e)) from None
+            asks = ["-y"] if change.action in ASKS else []
+            command = shlex.join(["jdas", "attribute", *change.args(), *asks, "--", str(folder)])
+            log_attribute(folder, started, command, change, boxes, dashboard=True)
+    except LockHeld as e:
+        raise Refused(str(e)) from None
+    return boxes
 
 
 def remote_link(stdout: str) -> str | None:
@@ -425,6 +446,17 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
     without = request.without_folders
     if without is not None and (not without or any(not f.strip() or "," in f for f in without)):
         raise BadRequest("--without-folders needs one or more Source folders, without commas")
+    if request.by_attribute:  # as train --classes checks them, before anything starts (ADR 0050)
+        pool = Pool.open(project / POOL_DIR)
+        trained = [label for label in pool.labels if only is None or label in only]
+        try:
+            classes = choose_classes(pool, trained, request.by_attribute)
+        except JdasError as e:
+            raise BadRequest(str(e)) from None
+        try:
+            classes.check_sorted(pool, pool.images(), "train by it")
+        except JdasError as e:
+            raise Refused(str(e)) from None
     try:  # checked as train will, so a bad value is refused before anything starts
         run_settings(family, request.options, model)
     except ValueError as e:
@@ -444,6 +476,8 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         *_opt("seed", request.seed),
         *_opt("only-labels", ",".join(only) if only is not None else None),
         *_opt("without-folders", ",".join(without) if without is not None else None),
+        *_opt("classes", ",".join(f"{label}:{attribute}" for label, attribute in request.by_attribute.items())
+              if request.by_attribute else None),
         *options,
         "-y",  # nobody is at a terminal to answer (ADR 0013)
         "--", str(project),

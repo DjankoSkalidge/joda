@@ -61,8 +61,8 @@ def open_annotation(folder: Path, options: AnnotateOptions, load_model: LoadMode
                     say: Callable[[str], None] = lambda message: None) -> OpenedAnnotation:
     """Change the Label set if asked, decide the Test reserve, and open a session on the queue.
 
-    Refused before the Pool changes: Labels to check that the Label set lacks, the old Label of a
-    Label split, and a model that cannot suggest. `say` tells of a slow step (loading the model).
+    Refused before the Pool changes: Labels to check that the Label set lacks, and a model that
+    cannot suggest. `say` tells of a slow step (loading the model).
     """
     labels_before = Pool.open(folder).labels if options.labels else None
     # Checked before the Label set changes: a refused command changes nothing.
@@ -70,17 +70,11 @@ def open_annotation(folder: Path, options: AnnotateOptions, load_model: LoadMode
     if options.only and (unknown := [label for label in options.only if label not in label_set]):
         raise JdasError(f"--only-labels names {', '.join(unknown)}, which the Label set "
                         f"({', '.join(label_set)}) does not have")
-    split = Pool.open(folder).label_split
-    if split is not None and options.only and split.old in options.only:
-        raise JdasError(f"{split.old} is being split into {', '.join(split.new)}: its Boxes are sorted with "
-                        f"'jdas split-label', and annotate checks the new Labels instead (ADR 0046)")
     suggester = None
     if options.suggest_from is not None:  # a model that cannot suggest is refused before the Pool changes
         from jdas.suggestions import open_suggester
 
-        # The old Label of a Label split is never checked by annotate (ADR 0046).
-        checking = [label for label in label_set if (options.only is None or label in options.only)
-                    and (split is None or label != split.old)]
+        checking = [label for label in label_set if options.only is None or label in options.only]
         suggester = open_suggester(options.suggest_from, checking, load_model, say)
 
     pool = Pool.open(folder, labels=options.labels)

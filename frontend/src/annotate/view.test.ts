@@ -80,11 +80,21 @@ describe("Boxes on screen", () => {
   });
 });
 
+describe("a Box's values (ADR 0050)", () => {
+  const hand = { label: "hand", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2, values: { orientation: "left" } };
+
+  it("are kept when the Box is moved or resized, and sent back", () => {
+    expect(move(hand, 0.1, 0).values).toEqual({ orientation: "left" });
+    expect(resize(hand, "se", { x: 0.7, y: 0.7 }).values).toEqual({ orientation: "left" });
+    expect(plainBox(hand).values).toEqual({ orientation: "left" });
+  });
+});
+
 describe("Suggestions (ADR 0045)", () => {
   const suggestion = { label: "cat", cx: 0.5, cy: 0.5, w: 0.2, h: 0.2 };
 
   it("sends a Suggestion back as a plain Box", () => {
-    expect(plainBox({ ...suggestion, suggested: true } as typeof suggestion)).toEqual(suggestion);
+    expect(plainBox({ ...suggestion, suggested: true } as typeof suggestion)).toEqual({ ...suggestion, values: {} });
   });
 
   it("is no longer one once moved, resized or given another Label", () => {

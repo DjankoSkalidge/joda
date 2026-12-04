@@ -1,5 +1,7 @@
-// What part of the image each view shows (ADR 0046): the whole image, and a crop around the Box.
-import type { SplitBox as BoxModel } from "./client";
+// What part of the image each view shows (ADR 0050): the whole image, and a crop around the Box.
+import type { SortBox } from "./client";
+
+type BoxModel = Pick<SortBox, "label" | "cx" | "cy" | "w" | "h">;
 
 /** A rectangle in normalised image coordinates (0-1): left, top, width, height. */
 export type Region = { x: number; y: number; w: number; h: number };

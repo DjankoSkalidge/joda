@@ -6,7 +6,7 @@ import { useCloseOnLeave } from "./overlay";
 
 /**
  * Annotate held by jdas serve itself, over the whole Dashboard (ADR 0047): the view annotate
- * --remote shows on a phone, with the Dashboard's session, as LabelSplitOverlay is for Sort Boxes. It
+ * --remote shows on a phone, with the Dashboard's session, as SortBoxesOverlay is for Sort Boxes. It
  * holds the Pool's lock while open, so it closes when the page closes it, and when the page is
  * left: nothing is left open unattended. Like closing the window, that drops unsaved Boxes.
  */

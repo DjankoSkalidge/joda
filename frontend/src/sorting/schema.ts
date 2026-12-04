@@ -55,7 +55,7 @@ export interface paths {
         put?: never;
         /**
          * Deletebox
-         * @description Delete the Box: it is not one of the old Label.
+         * @description Delete the Box: it is not one of the Label's.
          */
         post: operations["deleteBox"];
         delete?: never;
@@ -115,7 +115,7 @@ export interface paths {
         put?: never;
         /**
          * Skip
-         * @description Leave the Box undecided, for a later session.
+         * @description Leave the Box unset, for a later session.
          */
         post: operations["skip"];
         delete?: never;
@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Sort
-         * @description Give the Box a new Label, saved at once, and show the next one.
+         * @description Give the Box a Choice, saved at once, and show the next one.
          */
         post: operations["sort"];
         delete?: never;
@@ -182,18 +182,18 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
-         * SplitAt
+         * SortAt
          * @description Where the page thinks the session is: a request for another position is refused (409).
          */
-        SplitAt: {
+        SortAt: {
             /** Position */
             position: number;
         };
         /**
-         * SplitBox
+         * SortBox
          * @description A Box, YOLO-style: centre, width and height, normalised to the upright image (0-1).
          */
-        SplitBox: {
+        SortBox: {
             /** Cx */
             cx: number;
             /** Cy */
@@ -202,36 +202,39 @@ export interface components {
             h: number;
             /** Label */
             label: string;
+            /**
+             * Values
+             * @description its Choice of each of its Label's Attributes that is set
+             * @default {}
+             */
+            values: {
+                [key: string]: string;
+            };
             /** W */
             w: number;
         };
         /**
-         * SplitCounts
+         * SortCounts
          * @description What happened to Boxes in this session so far.
          */
-        SplitCounts: {
+        SortCounts: {
             /** Deleted */
             deleted: number;
             /** Skipped */
             skipped: number;
             /**
              * Sorted
-             * @description Boxes given a new Label
+             * @description Boxes given a Choice
              */
             sorted: number;
         };
-        /** SplitOption */
-        SplitOption: {
+        /** SortOption */
+        SortOption: {
             /**
-             * Color
-             * @description the colour it is drawn in, as in annotate
+             * Choice
+             * @description a Choice of the Attribute
              */
-            color: string;
-            /**
-             * Label
-             * @description a new Label of the split
-             */
-            label: string;
+            choice: string;
             /**
              * Number
              * @description its option number, from 1: the key that chooses it
@@ -243,30 +246,40 @@ export interface components {
              */
             sorted: number;
         };
-        /** SplitSortRequest */
-        SplitSortRequest: {
+        /** SortRequest */
+        SortRequest: {
             /**
              * Option
-             * @description the option number of the new Label, from 1
+             * @description the option number of the Choice, from 1
              */
             option: number;
             /** Position */
             position: number;
         };
         /**
-         * SplitState
+         * SortState
          * @description The session as it is now: the Box to sort, its image, and where in the queue it is.
          */
-        SplitState: {
-            /** @description the Box to sort; null once done */
-            box: components["schemas"]["SplitBox"] | null;
+        SortState: {
+            /**
+             * Attribute
+             * @description the Attribute being set
+             */
+            attribute: string;
+            /** @description the Box to sort, with its other values; null once done */
+            box: components["schemas"]["SortBox"] | null;
             /**
              * Boxes Left
-             * @description Boxes of the old Label left in the whole Pool, skipped ones included
+             * @description Boxes of the Label with the Attribute unset in the whole Pool, skipped ones included
              */
             boxes_left: number;
             /** Can Go Back */
             can_go_back: boolean;
+            /**
+             * Color
+             * @description the Label's colour, as in annotate
+             */
+            color: string;
             /**
              * Colors
              * @description the colour of every Label, to draw `others` in
@@ -276,41 +289,34 @@ export interface components {
             };
             /**
              * Done
-             * @description every Box of the queue has been dealt with, or the split has finished
+             * @description every Box of the queue has been dealt with
              */
             done: boolean;
-            /**
-             * Finished
-             * @description the split has finished: no Box of the old Label is left in the Pool, and the old Label has left the Label set
-             */
-            finished: boolean;
             /**
              * Image
              * @description the current Box's image; null once done
              */
             image: string | null;
             /**
+             * Label
+             * @description the Label whose Boxes are sorted
+             */
+            label: string;
+            /**
              * Next Image
              * @description the next Box's image, to fetch ahead; null at the end of the queue
              */
             next_image: string | null;
             /**
-             * Old
-             * @description the Label being split
-             */
-            old: string;
-            /** Old Color */
-            old_color: string;
-            /**
              * Options
-             * @description the new Labels, in order
+             * @description the Attribute's Choices, in order
              */
-            options: components["schemas"]["SplitOption"][];
+            options: components["schemas"]["SortOption"][];
             /**
              * Others
              * @description the image's other Boxes, for context
              */
-            others: components["schemas"]["SplitBox"][];
+            others: components["schemas"]["SortBox"][];
             /**
              * Position
              * @description the current Box's place in the queue, from 1; total + 1 once done
@@ -321,7 +327,7 @@ export interface components {
              * @description the Project's folder name
              */
             project: string;
-            summary: components["schemas"]["SplitCounts"];
+            summary: components["schemas"]["SortCounts"];
             /** Total */
             total: number;
         };
@@ -356,7 +362,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SplitAt"];
+                "application/json": components["schemas"]["SortAt"];
             };
         };
         responses: {
@@ -366,7 +372,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitState"];
+                    "application/json": components["schemas"]["SortState"];
                 };
             };
             /** @description Bad Request */
@@ -440,7 +446,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitState"];
+                    "application/json": components["schemas"]["SortState"];
                 };
             };
             /** @description Bad Request */
@@ -499,7 +505,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SplitAt"];
+                "application/json": components["schemas"]["SortAt"];
             };
         };
         responses: {
@@ -509,7 +515,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitState"];
+                    "application/json": components["schemas"]["SortState"];
                 };
             };
             /** @description Bad Request */
@@ -728,7 +734,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SplitAt"];
+                "application/json": components["schemas"]["SortAt"];
             };
         };
         responses: {
@@ -738,7 +744,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitState"];
+                    "application/json": components["schemas"]["SortState"];
                 };
             };
             /** @description Bad Request */
@@ -806,7 +812,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SplitSortRequest"];
+                "application/json": components["schemas"]["SortRequest"];
             };
         };
         responses: {
@@ -816,7 +822,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitState"];
+                    "application/json": components["schemas"]["SortState"];
                 };
             };
             /** @description Bad Request */
@@ -890,7 +896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SplitState"];
+                    "application/json": components["schemas"]["SortState"];
                 };
             };
             /** @description Bad Request */

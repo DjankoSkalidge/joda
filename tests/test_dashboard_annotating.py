@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from jdas.box import Box  # noqa: E402
 from jdas.dashboard.annotating import HOLDER, Annotating  # noqa: E402
 from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.label_splitting import LabelSplitting  # noqa: E402
+from jdas.dashboard.sorting import Sorting  # noqa: E402
 from jdas.lock import POOL_LOCK_FILENAME, hold_pool, holder_of  # noqa: E402
 from jdas.pool import Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
@@ -41,9 +41,9 @@ def annotating():
     made.close_all()
 
 
-def client(project, annotating, label_splitting=None):
+def client(project, annotating, sorting=None):
     app = create_app(project, TOKEN, PORT, page=project / "no-page", annotating=annotating,
-                     label_splitting=label_splitting)
+                     sorting=sorting)
     c = TestClient(app, base_url=ORIGIN)
     c.cookies.set(f"jdas_token_{PORT}", TOKEN)
     return c
@@ -97,7 +97,7 @@ def test_save_skip_discard_and_previous(project, annotating):
     assert state["position"] == 2 and state["summary"]["annotated"] == 1
     assert Pool.open(project / "pool").annotation("002.jpg") == [Box("dog", 0.5, 0.5, 0.2, 0.2)]
     state = post(c, "/api/annotate/previous", {"position": 2}).json()
-    assert state["position"] == 1 and state["boxes"] == [{**DOG, "suggested": False}]
+    assert state["position"] == 1 and state["boxes"] == [{**DOG, "values": {}, "suggested": False}]
     assert post(c, "/api/annotate/skip", {"position": 1}).json()["position"] == 2
     state = post(c, "/api/annotate/discard", {"position": 2}).json()
     assert state["done"] and state["summary"]["discarded"] == 1
@@ -174,34 +174,26 @@ def test_nothing_to_annotate_is_refused(project, annotating):
     assert lock_holder(project) is None
 
 
-def test_the_old_label_of_a_split_is_refused(project, annotating):
-    Pool.open(project / "pool").start_label_split("cat", ["kitten", "tomcat"])
-
-    response = post(client(project, annotating), "/api/annotate", {"only_labels": ["cat"]})
-
-    assert response.status_code == 409 and "being split" in response.json()["detail"]
-    assert lock_holder(project) is None
-
-
 def test_only_one_is_open_at_a_time_and_sort_boxes_waits_for_it(project, annotating):
-    label_splitting = LabelSplitting()
-    c = client(project, annotating, label_splitting)
+    Pool.open(project / "pool").add_attribute("cat", "age", ["kitten", "adult"])
+    sorting = Sorting()
+    c = client(project, annotating, sorting)
     post(c, "/api/annotate")
 
     again = post(c, "/api/annotate")
-    sort = post(c, "/api/label-split", {"action": "start", "label": "cat", "into": ["kitten", "tomcat"]})
+    sort = post(c, "/api/sort-boxes", {"label": "cat", "attribute": "age"})
 
     assert again.status_code == 409 and "open already" in again.json()["detail"]
     assert sort.status_code == 409 and HOLDER in sort.json()["detail"]
-    label_splitting.close_all()
+    sorting.close_all()
 
 
 def test_it_is_refused_while_a_command_has_the_pool(project, annotating):
-    with hold_pool(project / "pool", "jdas split-label"):
+    with hold_pool(project / "pool", "jdas sort-boxes"):
         response = post(client(project, annotating), "/api/annotate")
 
     assert response.status_code == 409
-    assert "jdas split-label" in response.json()["detail"]
+    assert "jdas sort-boxes" in response.json()["detail"]
 
 
 def test_when_jdas_serve_stops_it_is_closed_and_logged(project, annotating):

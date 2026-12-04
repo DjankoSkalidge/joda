@@ -68,11 +68,11 @@ export async function openHere<T>(
   return result.ok ? { ok: true, data: { view: result.data } } : result;
 }
 
-const TOOLS: Record<string, string> = { annotate: "Annotate", inspect: "Inspect", "split-label": "Sort Boxes" };
+const TOOLS: Record<string, string> = { annotate: "Annotate", inspect: "Inspect", "sort-boxes": "Sort Boxes" };
 
-/** A command that opened a tool's window here (not on a device, not a cancel). */
+/** A command that opened a tool's window here (not on a device). */
 export function isWindowCommand(command: Command): boolean {
-  return command.command in TOOLS && !command.args.includes("--remote") && !command.args.includes("--cancel");
+  return command.command in TOOLS && !command.args.includes("--remote");
 }
 
 export function toolName(command: Command): string {

@@ -5,11 +5,12 @@ export type Size = { w: number; h: number };
 export type Point = { x: number; y: number };
 /** Screen = (x, y) + image pixel × s. */
 export type View = { s: number; x: number; y: number };
-export type Box = { label: string; cx: number; cy: number; w: number; h: number };
+/** `values`: its Attributes' Choices (ADR 0050), carried along as they came; a new Label drops them. */
+export type Box = { label: string; cx: number; cy: number; w: number; h: number; values?: Record<string, string> };
 
-/** Only a Box's Label and geometry: what the page edits and sends back, whatever else the server said of it. */
-export function plainBox(box: Box): Box {
-  return { label: box.label, cx: box.cx, cy: box.cy, w: box.w, h: box.h };
+/** A Box's Label, geometry and values: what the page edits and sends back, whatever else the server said of it. */
+export function plainBox(box: Box): Box & { values: Record<string, string> } {
+  return { label: box.label, cx: box.cx, cy: box.cy, w: box.w, h: box.h, values: box.values ?? {} };
 }
 
 /** Whether two Boxes are the same: a Suggestion moved, resized or given another Label is no longer one (ADR 0045). */
@@ -131,7 +132,7 @@ export function cornerAt(rect: Rect, p: Point, reach: number): Corner | null {
 export function resize(box: Box, corner: Corner, p: Point): Box {
   const r = corners(box);
   const fixed = { x: corner.endsWith("w") ? r.x1 : r.x0, y: corner.startsWith("n") ? r.y1 : r.y0 };
-  return fromCorners(box.label, fixed, p);
+  return { ...fromCorners(box.label, fixed, p), values: box.values };
 }
 
 /** `box` moved by a normalised distance, kept on the image whole. */

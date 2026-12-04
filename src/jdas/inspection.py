@@ -14,6 +14,7 @@ from typing import Protocol
 from PIL import Image, ImageOps
 
 from jdas.box import Box, iou
+from jdas.classes import Classes
 from jdas.detector import Prediction
 from jdas.media import SOURCE_IMAGE_EXTENSIONS
 from jdas.pool import METADATA_FILENAME, Pool
@@ -81,14 +82,17 @@ class GroundTruth(Protocol):
 class PoolBoxes:
     """Ground Truth from the Metadata file in the folder's root.
 
-    `labels` are the Labels an image is judged by, e.g. the model's: an image checked
-    for those is complete, and one with no Boxes of them is a Background image, as in a
-    Training set with only those Labels (ADR 0017). Every Box is still returned, to show.
+    `classes` are the model's (None: the Label set's, each Label its own class). Their Labels are
+    the ones an image is judged by: an image checked for those is complete, and one with no Boxes
+    of them is a Background image, as in a Training set with only those Labels (ADR 0017). Each
+    Box is named by its class, as the model learned it (ADR 0050); a Box of no class keeps its
+    Label. Every Box is still returned, to show.
     """
 
-    def __init__(self, pool: Pool, labels: list[str] | None = None):
+    def __init__(self, pool: Pool, classes: Classes | None = None):
         self.pool = pool
-        self.labels = [label for label in pool.labels if labels is None or label in labels] or list(pool.labels)
+        self.classes = classes or Classes.plain(list(pool.labels))
+        self.labels = [label for label in pool.labels if label in self.classes.labels] or list(pool.labels)
 
     def lookup(self, name: str) -> tuple[GroundTruthStatus, list[Box]]:
         if self.pool.is_discarded(name):
@@ -96,10 +100,15 @@ class PoolBoxes:
         boxes = self.pool.annotation(name)
         if boxes is None:
             return GroundTruthStatus.UNANNOTATED, []
+        boxes = [self._named(box) for box in boxes]
         if not set(self.labels) <= set(self.pool.checked_labels(name) or []):
             return GroundTruthStatus.INCOMPLETE, boxes
-        judged = any(box.label in self.labels for box in boxes)
+        judged = any(box.label in self.labels or self.classes.named(box.label) for box in boxes)
         return (GroundTruthStatus.ANNOTATED if judged else GroundTruthStatus.BACKGROUND), boxes
+
+    def _named(self, box: Box) -> Box:
+        name = self.classes.of(box)
+        return box if name is None else Box(name, box.cx, box.cy, box.w, box.h)
 
     def in_test_reserve(self, name: str) -> bool:
         return self.pool.is_reserved(name)
@@ -145,15 +154,16 @@ class YoloLabelBoxes:
         return self._names[root]
 
 
-def ground_truth_for(folder: Path, images: list[str], model_labels: list[str]) -> GroundTruth | None:
+def ground_truth_for(folder: Path, images: list[str], classes: Classes | None) -> GroundTruth | None:
     """Where the folder's Ground Truth comes from, or None if it has none.
 
     A Metadata file in the folder's root wins; otherwise YOLO label files are
-    used when at least one image has one.
+    used when at least one image has one. `classes`: the model's; None before
+    a model is loaded.
     """
     if (folder / METADATA_FILENAME).exists():
-        return PoolBoxes(Pool.open(folder), model_labels or None)
-    source = YoloLabelBoxes(folder, model_labels)
+        return PoolBoxes(Pool.open(folder), classes)
+    source = YoloLabelBoxes(folder, classes.names if classes is not None else [])
     for name in images:
         path = yolo_label_path(source.folder / name)
         if path is not None and path.is_file():

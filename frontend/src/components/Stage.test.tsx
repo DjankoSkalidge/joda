@@ -60,7 +60,7 @@ describe("Sort Boxes", () => {
     const { container, rerender } = stage();
     expect(container.querySelector(".step-link-loop")).toBeNull();
     rerender(<Stage pool={pool} runs={[]} onOpen={() => {}} addToPool={lead} annotate={lead} train={lead}
-      split={{ label: "Sort Boxes", onClick: () => {} }} />);
+      sort={{ label: "Sort Boxes", onClick: () => {} }} />);
     expect(container.querySelector(".cell-annotations .step-link-loop button")?.textContent).toBe("Sort Boxes");
   });
 

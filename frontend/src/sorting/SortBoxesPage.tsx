@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { api, call } from "./client";
-import { LabelSplitView, type LabelSplitBackend } from "./LabelSplitView";
+import { SortBoxesView, type SortBoxesBackend } from "./SortBoxesView";
 
-/** The split page of `jdas split-label` (ADR 0046): its session, on a phone, a tablet or a tab, one device at a time. */
-export function LabelSplitPage() {
-  const backend = useMemo<LabelSplitBackend>(() => ({
+/** The page of `jdas sort-boxes --remote` (ADR 0050): its session, on a phone or a tablet, one device at a time. */
+export function SortBoxesPage() {
+  const backend = useMemo<SortBoxesBackend>(() => ({
     load: () => call(() => api.GET("/api/state")),
     act: (what, position) => call(() => {
       if (what.kind === "sort") return api.POST("/api/sort", { body: { position, option: what.option } });
@@ -24,8 +24,8 @@ export function LabelSplitPage() {
       return "finished";
     },
     claim: () => call(() => api.POST("/api/claim")),
-    signedOut: "Open the link, or scan the QR code, that jdas split-label printed for this session.",
+    signedOut: "Open the link, or scan the QR code, that jdas sort-boxes printed for this session.",
     finishName: "Finish",
   }), []);
-  return <LabelSplitView backend={backend} />;
+  return <SortBoxesView backend={backend} />;
 }

@@ -501,6 +501,27 @@ table.numbers th, table.numbers td { padding: 0.35rem 0.5rem; border-bottom: 1px
 table.numbers .number { text-align: right; }
 table.numbers .is-total td { font-weight: 600; }
 
+/* A Label's Attribute under its row (ADR 0050): one bar, a segment per Choice in the series colours, unset last. */
+table.numbers .attribute-row td { border-bottom: 1px dashed var(--line); padding-left: 1.25rem; }
+.attribute { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "name bar edit" "line line line"; gap: 0.2rem 0.6rem; align-items: center; }
+.attribute-name { grid-area: name; white-space: nowrap; }
+.attribute-bar { grid-area: bar; display: flex; height: 0.5rem; border-radius: 999px; overflow: hidden; background: var(--line); min-width: 4rem; }
+.attribute-segment { flex-basis: 0; min-width: 0; }
+.attribute-segment.shade-0 { background: var(--series-1); }
+.attribute-segment.shade-1 { background: var(--series-2); }
+.attribute-segment.shade-2 { background: var(--series-3); }
+.attribute-segment.shade-3 { background: var(--series-4); }
+.attribute-segment.shade-4 { background: var(--series-5); }
+.attribute-segment.shade-5 { background: var(--series-6); }
+.attribute-segment.unset { background: transparent; }
+.attribute-choices-line { grid-area: line; }
+.attribute button { grid-area: edit; padding: 0.15rem 0.5rem; }
+.attribute-choices { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.attribute-choices li { display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px dashed var(--line); padding-bottom: 0.3rem; }
+.attribute-choices .spacer { flex: 1; }
+.radio-row { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.2rem 0; }
+.radio-row .muted { margin-left: auto; }
+
 .epoch-chart { margin: 1rem 0; }
 .epoch-chart figcaption { font-size: 0.9rem; margin-bottom: 0.5rem; }
 .chart-box { position: relative; padding-left: 2.8rem; padding-bottom: 1.8rem; }
@@ -567,6 +588,8 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--failed
 .field { display: grid; gap: 0.3rem; border: none; padding: 0; margin: 0; min-width: 0; }
 .field > label, .field > legend { color: var(--muted); font-size: 0.85rem; padding: 0; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
+/* Train dialog: a Label, and whether it is one class or a class per Choice of an Attribute (ADR 0050) */
+.field-row.by-attribute { grid-template-columns: minmax(6rem, auto) 1fr; align-items: center; margin-bottom: 0.4rem; }
 /* A field whose help shows on hovering or focusing the ? beside its name, over the field below it */
 .has-tip { position: relative; }
 .field-label { display: flex; align-items: center; gap: 0.4rem; }
@@ -972,6 +995,6 @@ button.ghost:hover { color: var(--fg); }
 /* --- Annotate and Sort Boxes over the Dashboard (ADR 0047): their views, over everything ---------- */
 
 .view-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); color: var(--fg); overflow: hidden; }
-.view-overlay > .label-split-view.split, .view-overlay > .annotate-view.annotate { height: 100%; }
-.view-overlay > .label-split-view.message, .view-overlay > .annotate-view.message { height: 100%; overflow: auto; }
+.view-overlay > .sort-view.sorting, .view-overlay > .annotate-view.annotate { height: 100%; }
+.view-overlay > .sort-view.message, .view-overlay > .annotate-view.message { height: 100%; overflow: auto; }
 html:has(.view-overlay) { overflow: hidden; } /* the page behind does not scroll meanwhile */

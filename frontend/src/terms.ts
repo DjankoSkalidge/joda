@@ -19,13 +19,16 @@ export const TERM_GROUPS: TermGroup[] = [
         text: "The Labels an image has been looked at for. An image is Incomplete until it is checked for every Label, such as after a Label is added.",
       },
       {
-        term: "Split Label",
-        also: "Label split",
-        text: "Turning one Label into two to six new ones, such as hand into left_hand and right_hand. Its Boxes keep their place; only their Label is decided anew.",
+        term: "Attribute",
+        text: "A property of one Label's Boxes, set after they are drawn, such as a hand's orientation. A Box without a value for it is unset. A Training run can train on a Label by one of its Attributes: each Choice becomes a class, such as hand_left and hand_right.",
+      },
+      {
+        term: "Choice",
+        text: "One of the two to six values an Attribute can have, such as left or right.",
       },
       {
         term: "Sort Boxes",
-        text: "Going through the Boxes of a Label being split, one at a time, and giving each a new Label. The split finishes when none of the old Label is left; until then, no run trains on those Labels.",
+        text: "Going through a Label's Boxes whose Attribute is unset, one at a time, and giving each a Choice. Boxes drawn later start unset, and the Nudge counts them.",
       },
     ],
   },

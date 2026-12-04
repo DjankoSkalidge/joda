@@ -11,6 +11,7 @@ from conftest import make_image
 from jdas.box import Box
 from jdas.errors import JdasError
 from jdas.pool import Pool, TestReserve
+from jdas.classes import Classes
 from jdas.structure import current_test_fingerprint, plan_training_set, write_yolo
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
@@ -618,9 +619,9 @@ def test_the_test_fingerprint_follows_the_test_split_and_nothing_else(tmp_path, 
 
     assert len(first) == 16
     assert other == first  # other train and val Splits, the same Test split
-    assert current_test_fingerprint(pool, only) == first
+    assert current_test_fingerprint(pool, only and Classes.plain(only)) == first
     pool.save_annotation("p009.jpg", [CAT, CAT])  # a reserved image's Boxes change
-    assert current_test_fingerprint(pool, only) != first
+    assert current_test_fingerprint(pool, only and Classes.plain(only)) != first
 
 
 def test_the_test_fingerprint_differs_from_a_run_on_the_whole_label_set(tmp_path):

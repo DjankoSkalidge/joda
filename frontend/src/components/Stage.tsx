@@ -27,8 +27,8 @@ export function Stage(props: {
   addToPool: Lead;
   annotate: Lead;
   train: Lead;
-  /** Sort Boxes, from Annotations back into Annotations: only while a Label split is in progress (ADR 0046). */
-  split?: Lead | null;
+  /** Sort Boxes, from Annotations back into Annotations: once a Label has an Attribute (ADR 0050). */
+  sort?: Lead | null;
   /** Export, out of Models to the right: a Quantized model of a run (ADR 0048). */
   export?: Lead | null;
 }) {
@@ -74,7 +74,7 @@ export function Stage(props: {
             <span className="small">annotated for every Label</span>
           </span>
         </Hexagon>
-        {props.split && <Link lead={props.split} tone="annotations" direction="loop" />}
+        {props.sort && <Link lead={props.sort} tone="annotations" direction="loop" />}
       </div>
 
       <Link lead={props.train} tone="models" direction="up" />

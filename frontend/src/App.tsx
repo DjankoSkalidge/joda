@@ -1,7 +1,7 @@
 // The Dashboard: three circles (Pool → Annotations → Models) with the steps between them, project
 // details and log below, and an overlay per circle (dashboard_design/design.md).
 import { useCallback, useEffect, useState } from "react";
-import { api, problemOf, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type InspectionResult, type InspectionState, type InspectionSummary, type LogEvent, type Nudges, type Problem, type SplitCounts, type SplitNudge, type SplitState, type AnnotateCounts, type AnnotateState, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
+import { api, problemOf, type Command, type Config, type AddToPoolNudge, type AnnotateNudge, type InspectionResult, type InspectionState, type InspectionSummary, type LogEvent, type Nudges, type Problem, type SortCounts, type SortNudge, type SortState, type AttributeCount, type AnnotateCounts, type AnnotateState, type TrainNudge, type ProjectSummary, type RunSummary, type Session } from "./api/client";
 import { AddToPoolDialog } from "./components/AddToPoolDialog";
 import { AnnotateDialog } from "./components/AnnotateDialog";
 import { CommandStatus } from "./components/CommandStatus";
@@ -15,8 +15,8 @@ import { ModelsPanel } from "./components/ModelsPanel";
 import { Overlay, type Side } from "./components/Overlay";
 import { PoolPanel } from "./components/PoolPanel";
 import { RemoteAnnotate } from "./components/RemoteAnnotate";
-import { LabelSplitOverlay } from "./components/LabelSplitOverlay";
-import { SortBoxesDialog, LabelSplitDialog, SplitStatus } from "./components/LabelSplitDialog";
+import { SortBoxesOverlay } from "./components/SortBoxesOverlay";
+import { AddAttributeDialog, EditAttributeDialog, SortBoxesDialog, SortStatus } from "./components/AttributeDialogs";
 import { Stage, type Circle } from "./components/Stage";
 import { Terminology } from "./components/Terminology";
 import { TrainDialog } from "./components/TrainDialog";
@@ -101,14 +101,15 @@ export function App() {
   const [annotateView, setAnnotateView] = useState<AnnotateState | null>(null);
   const [annotateElsewhere, setAnnotateElsewhere] = useState<AnnotateState | null>(null);
   const [annotated, setAnnotated] = useState<AnnotateCounts | null>(null);
-  // The Label split (ADR 0046): Split Label's dialog, Sort Boxes' dialog, the split-label command started
-  // here (on a device, or a cancel), Sort Boxes over this page, one open in another tab, and how the last closed.
-  const [splittingDialog, setSplittingDialog] = useState(false);
+  // Attributes (ADR 0050): Add Attribute's dialog, the Attribute being edited, Sort Boxes' dialog, the sort-boxes
+  // command started here (on a device), Sort Boxes over this page, one open in another tab, and how the last closed.
+  const [attributeDialog, setAttributeDialog] = useState(false);
+  const [editing, setEditing] = useState<{ label: string; attribute: string } | null>(null);
   const [sortingDialog, setSortingDialog] = useState(false);
-  const [splitId, setSplitId] = useState<string | null>(null);
-  const [labelSplitView, setLabelSplitView] = useState<SplitState | null>(null);
-  const [labelSplitElsewhere, setLabelSplitElsewhere] = useState<SplitState | null>(null);
-  const [sorted, setSorted] = useState<SplitCounts | null>(null);
+  const [sortId, setSortId] = useState<string | null>(null);
+  const [sortView, setSortView] = useState<SortState | null>(null);
+  const [sortElsewhere, setSortElsewhere] = useState<SortState | null>(null);
+  const [sorted, setSorted] = useState<SortCounts | null>(null);
   // The Inspection shown over the page, the last one closed here, and those open in jdas serve (ADR 0041).
   const [inspection, setInspection] = useState<InspectionState | null>(null);
   const [inspected, setInspected] = useState<InspectionResult | null>(null);
@@ -230,7 +231,7 @@ export function App() {
   const annotating = (commands.data ?? []).find((c) => c.command === "annotate" && c.exit_code === null);
   const addingNow = (commands.data ?? []).find((c) => c.command === "add-to-pool" && c.exit_code === null);
   const quantizing = (runs.data ?? []).find((run) => run.quantizing);
-  const sorting = (commands.data ?? []).find((c) => c.command === "split-label" && c.exit_code === null);
+  const sorting = (commands.data ?? []).find((c) => c.command === "sort-boxes" && c.exit_code === null);
   const annotatingInWindow = annotating !== undefined && isWindowCommand(annotating);
   const sortingInWindow = sorting !== undefined && isWindowCommand(sorting);
   // A tool's window open now, from this page or from before it was loaded again.
@@ -241,45 +242,43 @@ export function App() {
   const inWindow = preferWindows && config.data?.windows.available === true;
   const windowStarted = (id: string) => {
     setAnnotatingDialog(false);
-    setSplittingDialog(false);
+    setAttributeDialog(false);
     setSortingDialog(false);
     setOpen(null);
     setWindowId(id);
     refresh();
   };
-  const split = pool?.label_split ?? null;
+  const hasAttributes = (pool?.label_counts ?? []).some((count) => count.attributes.length > 0);
+  const editingAttribute: AttributeCount | null = editing
+    ? (pool?.label_counts.find((c) => c.label === editing.label)?.attributes.find((a) => a.name === editing.attribute) ?? null)
+    : null;
   const poolBusy = pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another jdas command"}` : null;
 
-  const splitStarted = (id: string) => {
-    setSplittingDialog(false);
+  const sortStarted = (id: string) => {
+    setAttributeDialog(false);
     setSortingDialog(false);
     setOpen(null);
-    setSplitId(id);
+    setSortId(id);
     refresh();
   };
-  const splitOpened = (state: SplitState) => {
-    setSplittingDialog(false);
+  const sortOpened = (state: SortState) => {
+    setAttributeDialog(false);
     setSortingDialog(false);
     setOpen(null);
     setSorted(null);
-    setLabelSplitElsewhere(null);
-    setLabelSplitView(state);
+    setSortElsewhere(null);
+    setSortView(state);
     refresh();
   };
-  const splitClosed = useCallback((counts: SplitCounts | null) => {
-    setLabelSplitView(null);
+  const sortClosed = useCallback((counts: SortCounts | null) => {
+    setSortView(null);
     setSorted(counts);
     refresh();
   }, [refresh]);
-  const closeLabelSplitElsewhere = async () => {
-    const { data } = await api.DELETE("/api/label-split");
-    setLabelSplitElsewhere(null);
+  const closeSortElsewhere = async () => {
+    const { data } = await api.DELETE("/api/sort-boxes");
+    setSortElsewhere(null);
     if (data) setSorted(data);
-    refresh();
-  };
-  const splitCancelled = (id: string) => {
-    setSortingDialog(false);
-    setSplitId(id);
     refresh();
   };
 
@@ -310,16 +309,16 @@ export function App() {
   // Annotate or Sort Boxes open in another tab (or left open by a page that could not close it): offered to
   // resume or close. Either holds the Pool, so only while it is held; at most one of them answers.
   const heldSince = pool?.open_in?.started ?? null;
-  const showing = Boolean(labelSplitView || annotateView);
+  const showing = Boolean(sortView || annotateView);
   useEffect(() => {
     if (!heldSince || showing) {
-      setLabelSplitElsewhere(null);
+      setSortElsewhere(null);
       setAnnotateElsewhere(null);
       return;
     }
     let live = true;
-    void api.GET("/api/label-split").then(({ data }) => {
-      if (live) setLabelSplitElsewhere(data ?? null);
+    void api.GET("/api/sort-boxes").then(({ data }) => {
+      if (live) setSortElsewhere(data ?? null);
     }, () => undefined);
     void api.GET("/api/annotate").then(({ data }) => {
       if (live) setAnnotateElsewhere(data ?? null);
@@ -331,7 +330,7 @@ export function App() {
 
   return (
     <WindowsContext.Provider value={{ inWindow, onWindow: windowStarted }}>
-      <div className={`page ${open || training || adding || exporting || annotatingDialog || splittingDialog || sortingDialog || terms ? "is-behind" : ""}`}>
+      <div className={`page ${open || training || adding || exporting || annotatingDialog || attributeDialog || sortingDialog || editing || terms ? "is-behind" : ""}`}>
         <header className="top">
           <h1>{project.data ? project.data.name : "jdas"}</h1>
           <LabelCloud pool={pool} />
@@ -364,14 +363,12 @@ export function App() {
             busy: running ? `Training ${running.name}…` : null,
             disabled: running ? `${running.name} is training; open Models to follow or stop it` : null,
           }}
-          split={split || sorting ? {
+          sort={hasAttributes || sorting ? {
             label: "Sort Boxes",
             onClick: () => setSortingDialog(true),
-            invite: nudge.data?.split ? splitInvitation(nudge.data.split, split?.old ?? "") : null,
-            busy: sorting
-              ? (sorting.args.includes("--cancel") ? "Cancelling…" : sortingInWindow ? "Sorting Boxes in a window…" : "Sorting Boxes on a device…")
-              : null,
-            disabled: sorting ? "split-label is running" : poolBusy,
+            invite: nudge.data?.sort ? sortInvitation(nudge.data.sort) : null,
+            busy: sorting ? (sortingInWindow ? "Sorting Boxes in a window…" : "Sorting Boxes on a device…") : null,
+            disabled: sorting ? "sort-boxes is running" : poolBusy,
           } : null}
           export={{
             label: "Export",
@@ -384,18 +381,18 @@ export function App() {
           <CommandStatus id={addId} running="Adding pictures to the Pool…" done="Added to the Pool." onEnd={refresh} />
           <CommandStatus id={exportId} running="Quantizing: converting, then scoring the export and the copy…"
             done="Quantized: the Quantized model is in the run's fold-out in Models." onEnd={refresh} />
-          {/* split-label started here (on a device, or a cancel), or one still running from before the page was loaded again. */}
-          <SplitStatus id={splitId ?? (sorting && !sortingInWindow ? sorting.id : null)} onEnd={refresh} />
+          {/* sort-boxes started here on a device, or one still running from before the page was loaded again. */}
+          <SortStatus id={sortId ?? (sorting && !sortingInWindow ? sorting.id : null)} onEnd={refresh} />
           {/* A tool open in its window ("Prefer Tk windows"), started here or before the page was loaded again. */}
           <WindowStatus id={windowId ?? openWindow?.id ?? null} onEnd={refresh} onAnnotate={annotateOpened} />
-          {labelSplitElsewhere && (
+          {sortElsewhere && (
             <p className="inspection-resume">
               <span>
-                Sort Boxes is open in another tab of the Dashboard ({labelSplitElsewhere.old}, Box {Math.min(labelSplitElsewhere.position, labelSplitElsewhere.total)}{" "}
-                of {labelSplitElsewhere.total}); the Pool is held until it is closed.
+                Sort Boxes is open in another tab of the Dashboard ({sortElsewhere.label}: {sortElsewhere.attribute}, Box{" "}
+                {Math.min(sortElsewhere.position, sortElsewhere.total)} of {sortElsewhere.total}); the Pool is held until it is closed.
               </span>
-              <button type="button" className="primary" onClick={() => splitOpened(labelSplitElsewhere)}>Resume here</button>
-              <button type="button" onClick={() => void closeLabelSplitElsewhere()}>Close it</button>
+              <button type="button" className="primary" onClick={() => sortOpened(sortElsewhere)}>Resume here</button>
+              <button type="button" onClick={() => void closeSortElsewhere()}>Close it</button>
             </p>
           )}
           {sorted && (
@@ -478,7 +475,8 @@ export function App() {
           )}
           {circle === "annotations" && (
             <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onAnnotate={annotateOpened} onInspect={showInspection}
-              onSplit={() => setSplittingDialog(true)} />
+              onAddAttribute={() => setAttributeDialog(true)}
+              onEditAttribute={(label, attribute) => setEditing({ label, attribute: attribute.name })} />
           )}
           {circle === "models" && (
             <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setTraining(true)} onStarted={refresh} onInspect={showInspection} focus={focusRun} />
@@ -514,23 +512,30 @@ export function App() {
       )}
 
       {annotateView && <AnnotateOverlay initial={annotateView} onClosed={annotateClosed} />}
-      {labelSplitView && <LabelSplitOverlay initial={labelSplitView} onClosed={splitClosed} />}
+      {sortView && <SortBoxesOverlay initial={sortView} onClosed={sortClosed} />}
 
-      <LabelSplitDialog
-        open={splittingDialog}
+      <AddAttributeDialog
+        open={attributeDialog}
         pool={pool}
         config={config.data}
-        onClose={() => setSplittingDialog(false)}
-        onOpened={splitOpened}
-        onStarted={splitStarted}
+        onClose={() => setAttributeDialog(false)}
+        onAdded={refresh}
+        onOpened={sortOpened}
+        onStarted={sortStarted}
+      />
+      <EditAttributeDialog
+        label={editingAttribute ? (editing?.label ?? null) : null}
+        attribute={editingAttribute}
+        config={config.data}
+        onClose={() => setEditing(null)}
+        onChanged={refresh}
       />
       <SortBoxesDialog
         open={sortingDialog}
         pool={pool}
         onClose={() => setSortingDialog(false)}
-        onOpened={splitOpened}
-        onStarted={splitStarted}
-        onCancelled={splitCancelled}
+        onOpened={sortOpened}
+        onStarted={sortStarted}
       />
 
       <AddToPoolDialog
@@ -562,8 +567,7 @@ export function App() {
 
       <AnnotateDialog
         open={annotatingDialog}
-        // annotate never checks a Label being split: its Boxes are sorted with Sort Boxes (ADR 0046)
-        labels={(pool?.labels ?? []).filter((label) => label !== split?.old)}
+        labels={pool?.labels ?? []}
         runs={runs.data ?? []}
         onClose={() => setAnnotatingDialog(false)}
         onOpened={annotateOpened}
@@ -574,7 +578,7 @@ export function App() {
         open={training}
         config={config.data}
         labels={pool?.labels}
-        splitting={split ? [split.old, ...split.new] : []}
+        attributes={Object.fromEntries((pool?.label_counts ?? []).map((count) => [count.label, count.attributes.map((a) => a.name)]))}
         withoutFolders={withoutFolders(folders, off)}
         folderCount={folders.length}
         onShowFolders={() => {
@@ -621,11 +625,11 @@ function annotateInvitation(nudge: AnnotateNudge): { note: string; title: string
   };
 }
 
-/** What the Sort Boxes Nudge says under its button, and in its tooltip (ADR 0046). */
-function splitInvitation(nudge: SplitNudge, old: string): { note: string; title: string } {
+/** What the Sort Boxes Nudge says under its button, and in its tooltip (ADR 0050). */
+function sortInvitation(nudge: SortNudge): { note: string; title: string } {
   return {
-    note: `${nudge.boxes_left.toLocaleString()} ${old} ${nudge.boxes_left === 1 ? "Box" : "Boxes"} left to sort`,
-    title: "A Label split is in progress: it finishes once every Box of its Label has a new one.",
+    note: `${nudge.boxes_left.toLocaleString()} ${nudge.boxes_left === 1 ? "value" : "values"} left to set`,
+    title: "Boxes with an Attribute of their Label unset: drawn since it was added, or skipped while sorting.",
   };
 }
 

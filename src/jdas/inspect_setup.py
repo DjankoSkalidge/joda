@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from jdas.classes import Classes, classes_of_model
 from jdas.errors import JdasError
 from jdas.inspection import (
     DEFAULT_THRESHOLD,
@@ -78,16 +79,18 @@ def open_inspection(options: InspectOptions, load_model: LoadModel, say: Say) ->
     if (o.test_reserve or o.status) and not (o.folder / METADATA_FILENAME).exists():
         flag = "--test-reserve" if o.test_reserve else "--status"
         raise JdasError(f"{flag} needs a Pool, a folder with a {METADATA_FILENAME}; {o.folder} has none")
-    if o.mistakes and ground_truth_for(o.folder, images, []) is None:  # refused before the model loads
+    if o.mistakes and ground_truth_for(o.folder, images, None) is None:  # refused before the model loads
         _count_judged(o.folder, images, None, say)
 
     model = load_model(o.model, MIN_THRESHOLD)
     say(f"Model {o.model.name} on the {model.device}, Labels: {', '.join(model.labels)}")
+    # The Pool's Boxes are read as the model's classes: a Label trained by an Attribute by its Choice (ADR 0050).
+    classes = classes_of_model(o.model, list(model.labels))
     if o.test_reserve:
-        images = _images_in_test_reserve(o.folder, images, model.labels, say)
+        images = _images_in_test_reserve(o.folder, images, classes.labels, say)
     if o.status:
-        images = _images_with_status(o.folder, images, o.status, model.labels, say)
-    ground_truth = ground_truth_for(o.folder, images, model.labels)
+        images = _images_with_status(o.folder, images, o.status, classes, say)
+    ground_truth = ground_truth_for(o.folder, images, classes)
     if o.mistakes:
         _count_judged(o.folder, images, ground_truth, say)
     start = _start_index(o, images)
@@ -161,9 +164,9 @@ def _images_in_test_reserve(folder: Path, images: list[str], model_labels: list[
     return kept
 
 
-def _images_with_status(folder: Path, images: list[str], statuses: list[str], model_labels: list[str],
+def _images_with_status(folder: Path, images: list[str], statuses: list[str], classes: Classes,
                         say: Say) -> list[str]:
-    pool = PoolBoxes(Pool.open(folder), model_labels or None)
+    pool = PoolBoxes(Pool.open(folder), classes)
     wanted = {STATUSES[s] for s in statuses}
     kept = [name for name in images if pool.lookup(name)[0] in wanted]
     if not kept:

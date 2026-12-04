@@ -336,7 +336,7 @@ def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluati
 
 def _record(family, model, training_set: YoloFolder, device, command_line, note, settings: dict) -> dict:
     """The run's record as it starts; the steps fill in the rest."""
-    pool = seed = fingerprint = without_folders = reserve_draw = None
+    pool = seed = fingerprint = without_folders = reserve_draw = classes = None
     structure = training_set.root / STRUCTURE_RECORD
     if structure.is_file():
         try:
@@ -345,6 +345,7 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
             fingerprint = structured.get("test_fingerprint")
             reserve_draw = structured.get("reserve_draw")
             without_folders = (structured.get("options") or {}).get("without_folders")
+            classes = (structured.get("options") or {}).get("classes")
         except (OSError, ValueError, AttributeError):
             pass
     return {
@@ -360,6 +361,8 @@ def _record(family, model, training_set: YoloFolder, device, command_line, note,
         "pool": pool,
         "training_set": str(training_set.root),
         "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
+        # What each class is, when some Label is trained by an Attribute (ADR 0050); None: each is a Label.
+        "classes": classes,
         "without_folders": without_folders,  # the Source folders left out of train and val (ADR 0028)
         "structure_seed": seed,
         "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)

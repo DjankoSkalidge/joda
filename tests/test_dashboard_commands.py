@@ -20,12 +20,13 @@ from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD  # noqa: E402
+from jdas.box import Box  # noqa: E402
 from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE  # noqa: E402
 from jdas.dashboard.app import create_app  # noqa: E402
 from jdas.dashboard.commands import Commands, is_jdas_train  # noqa: E402
 from jdas.inspection import DEFAULT_THRESHOLD, STATUSES  # noqa: E402
 from jdas.lock import hold, hold_pool  # noqa: E402
-from jdas.pool import DEFAULT_RESERVE_FRACTION  # noqa: E402
+from jdas.pool import DEFAULT_RESERVE_FRACTION, Pool  # noqa: E402
 from jdas.project import init_project  # noqa: E402
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL  # noqa: E402
 from jdas.training_run import FAMILIES, SETTINGS, family_options  # noqa: E402
@@ -364,7 +365,7 @@ def test_annotate_opens_its_window_for_those_who_prefer_windows(project, command
 
 @pytest.mark.parametrize("path, body", [
     ("/api/commands/annotate", {}),
-    ("/api/commands/split-label", {"action": "continue"}),
+    ("/api/commands/sort-boxes", {"label": "dog", "attribute": "size"}),
 ])
 def test_without_a_display_no_window_command_starts(project, path, body):
     no_display = Commands(program=[sys.executable, "-c", "pass"], windows="no display: started over SSH")
@@ -573,6 +574,34 @@ def test_train_passes_only_labels(project, commands):
     detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "only_labels": ["dog", "cat"]}))
 
     assert "--only-labels=dog,cat" in args_of(detail)
+
+
+def a_sized_cat(project, size="big"):
+    pool = Pool.open(project / "pool")
+    pool.add_attribute("cat", "size", ["big", "small"])
+    pool.save_annotation("001.jpg", [Box("cat", 0.5, 0.5, 0.2, 0.2).with_value("size", size) if size else
+                                     Box("cat", 0.5, 0.5, 0.2, 0.2)])
+
+
+def test_train_passes_the_labels_trained_by_an_attribute(project, commands):
+    a_sized_cat(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "by_attribute": {"cat": "size"}}))
+
+    assert "--classes=cat:size" in args_of(detail)
+
+
+@pytest.mark.parametrize(("by", "size", "status"), [
+    ({"cat": "colour"}, "big", 400), ({"fox": "size"}, "big", 400), ({"cat": "size"}, None, 409),
+])
+def test_train_by_an_attribute_is_refused_before_it_starts(project, commands, by, size, status):
+    a_sized_cat(project, size)
+
+    response = post(client(project, commands), "/api/commands/train", {"family": "yolo", "by_attribute": by})
+
+    assert response.status_code == status
+    assert commands.list() == []
 
 
 def test_train_passes_without_folders(project, commands):
@@ -1224,7 +1253,7 @@ def test_reshuffle_settings_outside_0_to_below_1_are_refused(project, commands, 
     assert commands.list() == []
 
 
-# --- the Label split (ADR 0046) -------------------------------------------------------------
+# --- Attributes and Sort Boxes (ADR 0050) ----------------------------------------------------------
 
 
 def with_dog_boxes(project):
@@ -1234,69 +1263,62 @@ def with_dog_boxes(project):
     pool = Pool.open(project / "pool")
     pool.save_annotation("001.jpg", [Box("dog", 0.5, 0.5, 0.2, 0.2)])
     pool.save_annotation("002.jpg", [])
+    pool.add_attribute("dog", "size", ["big", "small"])
     return pool
 
 
-def test_split_label_starts_on_a_device_with_the_label_and_the_new_ones(project, commands):
+def test_sort_boxes_starts_on_a_device_or_in_its_window(project, commands):
     with_dog_boxes(project)
     c = client(project, commands)
 
-    body = {"action": "start", "label": "dog", "into": ["big", " small "], "remote": True}
-    detail = finished(c, commands, post(c, "/api/commands/split-label", body))
-
-    assert args_of(detail) == ["split-label", "--label=dog", "--into=big,small", "--remote", "--",
+    detail = finished(c, commands, post(c, "/api/commands/sort-boxes",
+                                        {"label": "dog", "attribute": "size", "remote": True}))
+    assert args_of(detail) == ["sort-boxes", "--label=dog", "--attribute=size", "--remote", "--",
                                str(project / "pool")]
+    detail = finished(c, commands, post(c, "/api/commands/sort-boxes", {"label": "dog", "attribute": "size"}))
+    assert args_of(detail) == ["sort-boxes", "--label=dog", "--attribute=size", "--", str(project / "pool")]
 
 
 @pytest.mark.parametrize("body, status", [
-    ({"action": "start", "label": "dog", "into": ["big"], "remote": True}, 400),
-    ({"action": "start", "label": "dog", "into": ["cat", "small"], "remote": True}, 400),
-    ({"action": "start", "label": "cat", "into": ["a", "b"], "remote": True}, 409),  # no cat Box
-    ({"action": "continue", "remote": True}, 409),  # no split in progress
-    ({"action": "cancel"}, 409),
+    ({"label": "dog", "attribute": "colour", "remote": True}, 400),
+    ({"label": "cat", "attribute": "size", "remote": True}, 400),
 ])
-def test_split_label_is_refused_at_once_as_the_command_would(project, commands, body, status):
+def test_sort_boxes_is_refused_at_once_as_the_command_would(project, commands, body, status):
     with_dog_boxes(project)
-    response = post(client(project, commands), "/api/commands/split-label", body)
+    response = post(client(project, commands), "/api/commands/sort-boxes", body)
 
     assert response.status_code == status, response.text
     assert commands.list() == []
 
 
-def test_split_label_continues_on_a_device_or_in_its_window_and_cancels(project, commands):
-    with_dog_boxes(project).start_label_split("dog", ["big", "small"])
-    c = client(project, commands)
+def test_sort_boxes_with_nothing_unset_is_refused(project, commands):
+    from jdas.box import Box
 
-    detail = finished(c, commands, post(c, "/api/commands/split-label", {"action": "continue", "remote": True}))
-    assert args_of(detail) == ["split-label", "--remote", "--", str(project / "pool")]
-    detail = finished(c, commands, post(c, "/api/commands/split-label", {"action": "continue"}))
-    assert args_of(detail) == ["split-label", "--", str(project / "pool")]
-    detail = finished(c, commands, post(c, "/api/commands/split-label", {"action": "cancel"}))
-    assert args_of(detail) == ["split-label", "--cancel", "--", str(project / "pool")]
+    pool = with_dog_boxes(project)
+    dog = Box("dog", 0.5, 0.5, 0.2, 0.2)
+    pool.replace_box("001.jpg", dog, dog.with_value("size", "big"))
+    response = post(client(project, commands), "/api/commands/sort-boxes", {"label": "dog", "attribute": "size"})
+    assert response.status_code == 409 and "nothing to sort" in response.json()["detail"]
 
 
-def test_the_project_shows_the_split_and_counts_its_images_apart(project, commands):
-    with_dog_boxes(project).start_label_split("dog", ["big", "small"])
-    c = client(project, commands)
-
-    pool = c.get("/api/project").json()["pool"]
-    assert pool["labels"] == ["cat", "dog", "big", "small"]
-    assert pool["label_split"] == {"old": "dog", "new": ["big", "small"], "boxes_left": 1, "images_left": 1}
-    assert pool["images"]["to_split"] == 1 and pool["images"]["incomplete"] == 0
-    assert {count["label"]: count["to_check"] for count in pool["label_counts"]}["big"] == 0
-    assert c.get("/api/nudge").json()["split"] == {"boxes_left": 1}
-    assert c.get("/api/config").json()["label_split"] == {"min_into": 2, "max_into": 6}
+def test_the_config_gives_the_choices_an_attribute_has(project, commands):
+    assert client(project, commands).get("/api/config").json()["attributes"] == {"min_choices": 2, "max_choices": 6}
 
 
-def test_the_log_shows_a_split_session(project, commands):
+def test_the_log_shows_attribute_changes_and_sort_sessions(project, commands):
     from jdas.project_log import append_event
 
-    append_event(project / "pool", {"event": "split-label", "action": "start", "started": "2026-11-29T10:00:00",
-                                    "ended": "2026-11-29T10:05:00", "command": "jdas split-label", "old": "dog",
-                                    "new": ["big", "small"], "sorted": 3, "deleted": 1, "skipped": 0,
-                                    "finished": False})
-    event = client(project, commands).get("/api/log").json()[-1]
+    append_event(project / "pool", {"event": "attribute", "action": "add", "started": "2026-11-29T09:00:00",
+                                    "ended": "2026-11-29T09:00:00", "command": "jdas attribute add", "label": "dog",
+                                    "attribute": "size", "choices": ["big", "small"], "boxes": 0})
+    append_event(project / "pool", {"event": "sort-boxes", "started": "2026-11-29T10:00:00",
+                                    "ended": "2026-11-29T10:05:00", "command": "jdas sort-boxes", "label": "dog",
+                                    "attribute": "size", "sorted": 3, "deleted": 1, "skipped": 0, "left": 2})
+    added, sorted_ = client(project, commands).get("/api/log").json()[-2:]
 
-    assert {k: event[k] for k in ("event", "action", "old", "new", "sorted", "deleted", "skipped", "finished")} == {
-        "event": "split-label", "action": "start", "old": "dog", "new": ["big", "small"], "sorted": 3,
-        "deleted": 1, "skipped": 0, "finished": False}
+    assert {k: added[k] for k in ("event", "action", "label", "attribute", "choices", "boxes")} == {
+        "event": "attribute", "action": "add", "label": "dog", "attribute": "size", "choices": ["big", "small"],
+        "boxes": 0}
+    assert {k: sorted_[k] for k in ("event", "label", "attribute", "sorted", "deleted", "skipped", "left")} == {
+        "event": "sort-boxes", "label": "dog", "attribute": "size", "sorted": 3, "deleted": 1, "skipped": 0,
+        "left": 2}

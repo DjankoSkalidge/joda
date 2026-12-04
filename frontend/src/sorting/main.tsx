@@ -1,10 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { LabelSplitPage } from "./LabelSplitPage";
+import { SortBoxesPage } from "./SortBoxesPage";
 import "../annotate/page.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <LabelSplitPage />
+    <SortBoxesPage />
   </StrictMode>,
 );

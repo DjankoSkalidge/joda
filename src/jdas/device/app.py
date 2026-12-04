@@ -1,6 +1,6 @@
 """What the servers that a phone or tablet reaches share: signing in, one device at a time, and the page (ADR 0036).
 
-`annotate --remote` and `split-label` (ADR 0046) each serve one session to one device. Both
+`annotate --remote` and `sort-boxes` (ADR 0050) each serve one session to one device. Both
 listen beyond this machine, so they trust less than the Dashboard does (ADR 0012), and can do less:
 - a request needs the session's token, which only the printed link and QR code carry; it is
   swapped for a SameSite=Strict cookie on /signin, as in the Dashboard;

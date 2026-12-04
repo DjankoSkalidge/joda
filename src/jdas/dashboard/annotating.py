@@ -1,6 +1,6 @@
 """Annotate on this computer, held by `jdas serve` itself and shown over the Dashboard (ADR 0047).
 
-The same as Sort Boxes (jdas.dashboard.label_splitting) for a Label split. An image is annotated in an
+The same as Sort Boxes (jdas.dashboard.sorting) for an Attribute. An image is annotated in an
 AnnotationSession. On a phone or tablet it is served by a `jdas annotate --remote` process of its
 own, which listens on the home network and so exposes much less than the Dashboard (ADR 0036).
 On this computer there is no such reason, so, as with an Inspection (ADR 0041), the Dashboard

@@ -1,6 +1,6 @@
-/* The device pages' base (annotate --remote and split-label --remote, ADR 0036): the Dashboard's dark
+/* The device pages' base (annotate --remote and sort-boxes --remote, ADR 0036): the Dashboard's dark
    look, made for touch first. Over the Dashboard, its own styles.css gives the same. The views' own
-   rules are in annotate.css and label_split.css, each under its view's class. */
+   rules are in annotate.css and sorting.css, each under its view's class. */
 :root {
   --bg: #000;
   --surface: #0e0b0d;

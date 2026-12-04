@@ -11,8 +11,7 @@ export function TrainDialog(props: {
   open: boolean;
   config?: Config;
   labels?: string[];
-  /** The Labels of a Label split in progress: never trained on until it finishes (ADR 0046). */
-  splitting?: string[];
+  attributes?: Record<string, string[]>; // each Label's Attributes, to train it by one (ADR 0050)
   withoutFolders: string[] | null; // Source folders switched off in the Pool panel (ADR 0028)
   folderCount: number;
   onShowFolders: () => void;
@@ -34,11 +33,13 @@ export function TrainDialog(props: {
   const [typed, setTyped] = useState<Record<string, string>>({}); // the training settings' fields, by key
   const [leftOut, setLeftOut] = useState<string[]>([]); // Labels not trained on (ADR 0017)
   const labels = props.labels ?? [];
-  const splitting = props.splitting ?? [];
-  const trained = labels.filter((label) => !leftOut.includes(label) && !splitting.includes(label));
+  const trained = labels.filter((label) => !leftOut.includes(label));
   const narrowed = trained.length < labels.length;
   const toggleLabel = (label: string) =>
     setLeftOut((now) => (now.includes(label) ? now.filter((l) => l !== label) : [...now, label]));
+  const [by, setBy] = useState<Record<string, string>>({}); // Labels trained by an Attribute: a class per Choice
+  const byAttribute = Object.fromEntries(Object.entries(by).filter(([label, a]) => a && trained.includes(label)));
+  const sortable = trained.filter((label) => (props.attributes?.[label] ?? []).length > 0);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
@@ -73,6 +74,7 @@ export function TrainDialog(props: {
       seed: intOrNull(seed),
       only_labels: narrowed ? trained : null,
       without_folders: props.withoutFolders,
+      by_attribute: byAttribute,
       options: Object.fromEntries(
         options
           .filter((o) => !disabled(o))
@@ -161,28 +163,43 @@ export function TrainDialog(props: {
           <label htmlFor="train-note">Why this run</label>
           <input id="train-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. fixed loose Boxes" />
         </div>
-        <details className="advanced" open={narrowed || undefined}>
+        <details className="advanced" open={narrowed || Object.keys(byAttribute).length > 0 || undefined}>
           <summary>Advanced</summary>
           {labels.length > 1 && (
             <fieldset className="field">
               <legend>Labels to train on</legend>
               <div className="checks">
-                {labels.map((label) => {
-                  const split = splitting.includes(label);
-                  return (
-                    <label key={label} className="check" title={split ? "Being split: left out until the Label split is finished" : undefined}>
-                      <input type="checkbox" checked={!split && !leftOut.includes(label)} disabled={split}
-                        onChange={() => toggleLabel(label)} />
-                      {label}
-                    </label>
-                  );
-                })}
+                {labels.map((label) => (
+                  <label key={label} className="check">
+                    <input type="checkbox" checked={!leftOut.includes(label)} onChange={() => toggleLabel(label)} />
+                    {label}
+                  </label>
+                ))}
               </div>
               <p className="hint">
-                {splitting.length > 0 && `${splitting.join(", ")} are left out while their Label split is in progress. `}
                 {!narrowed
                   ? "All of them. Untick one to leave its Boxes out: images with only those become Background images."
                   : "Boxes of unticked Labels are left out, and images need only be checked for the ticked ones. Scores compare only with runs on the same Labels."}
+              </p>
+            </fieldset>
+          )}
+          {sortable.length > 0 && (
+            <fieldset className="field">
+              <legend>Classes</legend>
+              {sortable.map((label) => (
+                <div key={label} className="field-row by-attribute">
+                  <span>{label}</span>
+                  <select aria-label={`${label}'s classes`} value={by[label] ?? ""} onChange={(e) => setBy((now) => ({ ...now, [label]: e.target.value }))}>
+                    <option value="">as {label}</option>
+                    {(props.attributes?.[label] ?? []).map((attribute) => (
+                      <option key={attribute} value={attribute}>by {attribute}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+              <p className="hint">
+                By an Attribute, each Choice is a class of its own, such as {sortable[0]}_left; every Box needs it set.
+                Scores compare only with runs on the same classes.
               </p>
             </fieldset>
           )}

@@ -1,8 +1,8 @@
-"""Tkinter window for sorting a Label split's Boxes (ADR 0046, as ADR 0001 for annotate).
+"""Tkinter window for Sort Boxes: one Attribute on a Label's Boxes (ADR 0050, as ADR 0001 for annotate).
 
-Deliberately thin, as the annotate window is: it draws the SplitSession's state and forwards
+Deliberately thin, as the annotate window is: it draws the SortSession's state and forwards
 the buttons and keys to it, which holds all behaviour and is what the tests cover. It shows what
-the split page shows: the whole image with the Box, a crop around it, and a button per new Label.
+the sorting page shows: the whole image with the Box, a crop around it, and a button per Choice.
 """
 
 from __future__ import annotations
@@ -16,23 +16,22 @@ from PIL import Image, ImageTk
 
 from jdas.annotation import read_upright
 from jdas.box import Box
-from jdas.label_split import SplitSession, crop_around
+from jdas.sorting import SortSession, crop_around
 from jdas.palette import CANVAS_BG, label_color
 
 Region = tuple[float, float, float, float]  # left, top, width, height, normalised to the image
 WHOLE: Region = (0.0, 0.0, 1.0, 1.0)
 
 
-class SplitWindow:
-    def __init__(self, root: tk.Tk, session: SplitSession):
+class SortWindow:
+    def __init__(self, root: tk.Tk, session: SortSession):
         self.root = root
         self.session = session
         self.colors = {label: label_color(i) for i, label in enumerate(session.labels)}
         self.photos: list[ImageTk.PhotoImage] = []  # Tk shows a PhotoImage only while it is referenced
         self._read: dict[Path, tuple[Image.Image | None, str | None]] = {}
 
-        split = session.split
-        root.title(f"jdas split-label: {split.old}")
+        root.title(f"jdas sort-boxes: {session.label} {session.attribute.name}")
         root.geometry("1200x800")
         root.protocol("WM_DELETE_WINDOW", root.destroy)  # every decision is saved already
         self._build()
@@ -58,10 +57,11 @@ class SplitWindow:
         options = tk.Frame(self.main)
         options.pack(fill="x", padx=8, pady=4)
         self.option_buttons: list[tk.Button] = []
-        for number, label in enumerate(session.options, start=1):
+        color = self.colors[session.label]
+        for number, _choice in enumerate(session.options, start=1):
             options.columnconfigure(number - 1, weight=1, uniform="option")
-            button = tk.Button(options, font=("TkDefaultFont", 13, "bold"), height=2, bg=self.colors[label],
-                               activebackground=self.colors[label], command=partial(self.sort, number))
+            button = tk.Button(options, font=("TkDefaultFont", 13, "bold"), height=2, bg=color,
+                               activebackground=color, command=partial(self.sort, number))
             button.grid(row=0, column=number - 1, sticky="ew", padx=2)
             self.option_buttons.append(button)
 
@@ -71,7 +71,7 @@ class SplitWindow:
         self.back_button.pack(side="left", padx=(0, 4))
         tk.Button(actions, text="Skip (S)", command=self.skip).pack(side="left", padx=4)
         tk.Button(actions, text="Delete Box (D)", command=self.delete).pack(side="left", padx=4)
-        keys = f"1–{len(session.options)}: give the Box that new Label; every decision is saved at once"
+        keys = f"1–{len(session.options)}: give the Box that {session.attribute.name}; every decision is saved at once"
         tk.Label(actions, text=keys, fg="gray").pack(side="left", padx=12)
         tk.Button(actions, text="Close", command=root.destroy).pack(side="right")
 
@@ -95,18 +95,21 @@ class SplitWindow:
             return
         self.back_button.config(state="normal" if self.session.can_go_back else "disabled")
         summary = self.session.summary
-        for number, (label, button) in enumerate(zip(self.session.options, self.option_buttons, strict=True), start=1):
-            button.config(text=f"{number}  {label}  ({summary.sorted[label]})")
+        for number, (choice, button) in enumerate(zip(self.session.options, self.option_buttons, strict=True), start=1):
+            button.config(text=f"{number}  {choice}  ({summary.sorted[choice]})")
         self.render()
 
     def render(self) -> None:
         if self.session.done:
             return
         index, total = self.session.position
-        split = self.session.split
-        self.status.config(text=f"Splitting {split.old} into {', '.join(split.new)}    Box {index} / {total}    "
-                                f"{self.session.image_name}    {self.session.boxes_left} Boxes of {split.old} left")
-        box = self.session.box
+        session = self.session
+        box = session.box
+        assert box is not None
+        others = [f"{name}: {choice}" for name, choice in box.attributes]
+        self.status.config(text=f"{session.label}: {session.attribute.name}?    Box {index} / {total}    "
+                                f"{session.image_name}    {session.boxes_left} without {session.attribute.name} left"
+                                + (f"    ({', '.join(others)})" if others else ""))
         assert box is not None and self.session.image_name is not None
         image, error = self._image(self.session.pool.folder / self.session.image_name)
         self.photos = []
@@ -157,7 +160,7 @@ class SplitWindow:
 
     def show_summary(self) -> None:
         s = self.session.summary
-        split = self.session.split
+        session = self.session
         self.main.destroy()
         frame = tk.Frame(self.root, padx=40, pady=40)
         frame.pack(fill="both", expand=True)
@@ -165,14 +168,14 @@ class SplitWindow:
             self.root.unbind(f"<KeyPress-{number}>")
         for key in ("<KeyPress-s>", "<KeyPress-d>", "<Delete>"):
             self.root.unbind(key)
-        title = "The Label split is finished" if self.session.finished else "All done"
-        tk.Label(frame, text=title, font=("TkDefaultFont", 18, "bold")).pack(pady=(0, 8))
-        text = (f"{split.old} has left the Label set." if self.session.finished
-                else f"Every Box of this session has been dealt with; {self.session.boxes_left} of {split.old} left, "
-                     "skipped ones included.")
+        left = session.boxes_left
+        tk.Label(frame, text="All done", font=("TkDefaultFont", 18, "bold")).pack(pady=(0, 8))
+        text = (f"Every {session.label} Box has its {session.attribute.name} now." if not left
+                else f"Every Box of this session has been dealt with; {left} {session.label} Boxes without "
+                     f"{session.attribute.name} left, skipped ones included.")
         tk.Label(frame, text=text, font=("TkDefaultFont", 12)).pack(pady=(0, 16))
-        for label in split.new:
-            tk.Label(frame, text=f"{label}: {s.sorted[label]}", font=("TkDefaultFont", 12)).pack()
+        for choice in session.options:
+            tk.Label(frame, text=f"{choice}: {s.sorted[choice]}", font=("TkDefaultFont", 12)).pack()
         tk.Label(frame, text=f"Deleted: {s.deleted}", font=("TkDefaultFont", 12)).pack()
         tk.Label(frame, text=f"Skipped: {s.skipped}", font=("TkDefaultFont", 12)).pack()
         buttons = tk.Frame(frame)
@@ -219,7 +222,7 @@ class SplitWindow:
         self.show()
 
 
-def run_split_window(session: SplitSession) -> None:
+def run_sort_window(session: SortSession) -> None:
     root = tk.Tk()
-    SplitWindow(root, session)
+    SortWindow(root, session)
     root.mainloop()

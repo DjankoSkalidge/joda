@@ -25,7 +25,8 @@ from jdas.dashboard.models import (
     Epoch,
     ImageCounts,
     LabelCount,
-    LabelSplitSummary,
+    AttributeCount,
+    ChoiceCount,
     LockHolder,
     LogEvent,
     OwnScores,
@@ -38,10 +39,12 @@ from jdas.dashboard.models import (
     RunTest,
     Scores,
     SourceFolder,
-    SplitNudge,
+    SortNudge,
     TestReserveSummary,
     TrainNudge,
 )
+from jdas.attribute_changes import ACTIONS as ATTRIBUTE_ACTIONS
+from jdas.classes import Classes, classes_of
 from jdas.errors import JdasError
 from jdas.inspection import GroundTruthStatus, PoolBoxes
 from jdas.lock import POOL_LOCK_FILENAME, holder_of
@@ -125,22 +128,15 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
     checked: dict[str, int] = {label: 0 for label in pool.labels}
     with_annotation = 0  # images with an Annotation, whatever it was checked for
     reserved_with_boxes = reserved_backgrounds = 0
-    to_split = 0  # images whose new Labels wait for their Boxes of a Label split's old Label (ADR 0046)
-    waiting: dict[str, int] = {}  # of those, per new Label, the ones not checked for it: the split's, not annotate's
+    # Per Label, per Attribute: the Boxes with each Choice, None counting the unset ones (ADR 0050).
+    values: dict[str, dict[str, dict[str | None, int]]] = {
+        label: {a.name: {} for a in pool.attributes(label)} for label in pool.labels}
     names = pool.images()
     reserved = pool.reserved()
-    split = pool.label_split
     for name in names:
         status, image_boxes = lookup(name)
         checked_labels = pool.checked_labels(name)
-        splitting = split is not None and pool.to_split(name)
-        if splitting and status is GroundTruthStatus.INCOMPLETE and not pool.is_incomplete(name):
-            to_split += 1  # annotate leaves it alone: it is the split's to finish
-        else:
-            counts[status] += 1
-        if split is not None and splitting:
-            for label in split.new:
-                waiting[label] = waiting.get(label, 0) + (label not in (checked_labels or ()))
+        counts[status] += 1
         with_annotation += checked_labels is not None
         for label in checked_labels or ():
             checked[label] += 1
@@ -148,6 +144,9 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
             images_with[label] = images_with.get(label, 0) + 1
         for box in image_boxes:
             boxes[box.label] = boxes.get(box.label, 0) + 1
+            for attribute, tally in values.get(box.label, {}).items():
+                value = box.value(attribute)
+                tally[value] = tally.get(value, 0) + 1
         if name in reserved:
             if image_boxes:
                 reserved_with_boxes += 1
@@ -163,18 +162,17 @@ def pool_summary(pool_dir: Path, choice: NewestChoice | None = None) -> PoolSumm
             incomplete=counts[GroundTruthStatus.INCOMPLETE],
             unannotated=counts[GroundTruthStatus.UNANNOTATED],
             discarded=counts[GroundTruthStatus.DISCARDED],
-            to_split=to_split,
         ),
         missing=len(pool.missing_images(names)),
         label_counts=[
             LabelCount(label=label, boxes=boxes[label], images=images_with[label], checked=checked.get(label, 0),
-                       to_check=with_annotation - checked.get(label, 0) - waiting.get(label, 0))
+                       to_check=with_annotation - checked.get(label, 0),
+                       attributes=[AttributeCount(
+                           name=a.name, unset=values[label][a.name].get(None, 0),
+                           choices=[ChoiceCount(choice=c, boxes=values[label][a.name].get(c, 0)) for c in a.choices],
+                       ) for a in pool.attributes(label)])
             for label in boxes
         ],
-        label_split=None if split is None else LabelSplitSummary(
-            old=split.old, new=list(split.new), boxes_left=len(pool.split_queue()),
-            images_left=len({name for name, _ in pool.split_queue()}),
-        ),
         test_reserve=TestReserveSummary(
             fraction=pool.reserve_fraction,
             background_ratio=pool.reserve_background_ratio,
@@ -216,20 +214,20 @@ def trained_from_pool(record: dict, pool: Path) -> bool:
     return isinstance(source, str) and Path(source) == pool.resolve()
 
 
-def run_detail(run_dir: Path, fingerprint: Callable[[list[str]], str | None] | None = None,
+def run_detail(run_dir: Path, fingerprint: Callable[[Classes], str | None] | None = None,
                pool: Path | None = None, draw: int | None = None) -> RunDetail:
-    """`fingerprint` gives the current Test reserve's fingerprint for a list of Labels; `pool` is the Project's,
+    """`fingerprint` gives the current Test reserve's fingerprint for a run's classes; `pool` is the Project's,
     and `draw` its Reserve draw (None when it cannot be read)."""
     record = read_record(run_dir)
     fields = _summary_fields(run_dir, record)
     record = record or {}
     tests = run_tests(record)
     settings = _dict(record.get("settings"))
-    labels = fields["labels"]
+    classes = classes_of(record)
     return RunDetail(
         **fields,
         tests=tests,
-        current_fingerprint=fingerprint(labels) if fingerprint and labels else None,
+        current_fingerprint=fingerprint(classes) if fingerprint and classes else None,
         from_pool=pool is not None and trained_from_pool(record, pool),
         earlier_draw=draw is not None and fields["reserve_draw"] < draw,
         command=_str(record.get("command")),
@@ -471,7 +469,8 @@ def _str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-LOG_EVENTS = ("annotate", "add-to-pool", "reshuffle", "train-started", "train", "delete-run", "split-label")
+LOG_EVENTS = ("annotate", "add-to-pool", "reshuffle", "train-started", "train", "delete-run", "attribute",
+              "sort-boxes")
 
 
 def log_events(project: Path) -> list[LogEvent]:
@@ -523,12 +522,16 @@ def log_events(project: Path) -> list[LogEvent]:
             split=_str(raw.get("split")),
             map50_95=_score(raw.get("map50_95")),
             trained=_str(raw.get("trained")),
-            action=action if (action := raw.get("action")) in ("start", "continue", "cancel") else None,
-            old=_str(raw.get("old")),
-            new=_labels(raw.get("new")),
+            action=action if (action := raw.get("action")) in ATTRIBUTE_ACTIONS else None,
+            label=_str(raw.get("label")),
+            attribute=_str(raw.get("attribute")),
+            choices=_labels(raw.get("choices")),
+            choice=_str(raw.get("choice")),
+            to=_str(raw.get("to")),
+            boxes=_int(raw.get("boxes")),
             sorted=_int(raw.get("sorted")),
             deleted=_int(raw.get("deleted")),
-            finished=finished if isinstance(finished := raw.get("finished"), bool) else None,
+            left=_int(raw.get("left")),
         ))
     return events
 
@@ -541,7 +544,7 @@ def _score(value: object) -> float | None:
 
 def nudges(
     project: Path,
-    test_fingerprint: Callable[[list[str] | None], str | None],
+    test_fingerprint: Callable[[Classes | None], str | None],
     pool: Callable[[], PoolSummary],
 ) -> Nudges:
     """The Nudge for each step: Add to Pool, Annotate and Train (see the functions below)."""
@@ -551,8 +554,14 @@ def nudges(
         add_to_pool=add_to_pool_nudge(images),
         annotate=annotate_nudge(images),
         train=train_nudge(project, test_fingerprint, pool),
-        split=SplitNudge(boxes_left=summary.label_split.boxes_left) if summary.label_split else None,
+        sort=sort_nudge(summary),
     )
+
+
+def sort_nudge(summary: PoolSummary) -> SortNudge | None:
+    """While any Box has an Attribute of its Label unset (ADR 0050)."""
+    left = sum(a.unset for count in summary.label_counts for a in count.attributes)
+    return SortNudge(boxes_left=left) if left else None
 
 
 def add_to_pool_nudge(images: ImageCounts) -> AddToPoolNudge | None:
@@ -570,7 +579,7 @@ def annotate_nudge(images: ImageCounts) -> AnnotateNudge | None:
 
 def train_nudge(
     project: Path,
-    test_fingerprint: Callable[[list[str] | None], str | None],
+    test_fingerprint: Callable[[Classes | None], str | None],
     pool: Callable[[], PoolSummary],
 ) -> TrainNudge | None:
     """The Train Nudge, or None when there is no reason to train now.
@@ -607,7 +616,7 @@ def _new_data(project: Path, run: Path, record: dict, test_fingerprint) -> Train
     if not annotated + background:
         return None  # only Discarded or Skipped images, or Labels added: no new data
     try:
-        changed = test_fingerprint(_labels(record.get("labels"))) != _str(record.get("test_fingerprint"))
+        changed = test_fingerprint(classes_of(record)) != _str(record.get("test_fingerprint"))
     except (JdasError, OSError):
         changed = None
     return TrainNudge(kind="new_data", run=run.name, annotated=annotated, background=background,

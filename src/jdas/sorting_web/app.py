@@ -1,9 +1,9 @@
-"""The split-label server's web app: one SplitSession, shown to one device (ADR 0046).
+"""The sort-boxes server's web app: one SortSession, shown to one device (ADR 0050).
 
 Signing in, one device at a time and the checks on every request are the device servers' own
 (jdas.device.app), as for annotate --remote (ADR 0036). Images are asked for by their Box's
 place in the queue, never by a name or a path. `jdas serve` holds a session on this computer
-itself (jdas.dashboard.label_splitting, ADR 0047); this server is for a phone or tablet.
+itself (jdas.dashboard.sorting, ADR 0047); this server is for a phone or tablet.
 """
 
 from __future__ import annotations
@@ -15,33 +15,33 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 
 from jdas.device.app import ErrorDetail, Stale, device_app, finish_routes
-from jdas.label_split_web.models import SplitAt, SplitSortRequest, SplitState, split_state, why_stale
-from jdas.label_split import SplitSession
+from jdas.sorting import SortSession
+from jdas.sorting_web.models import SortAt, SortRequest, SortState, sort_state, why_stale
 from jdas.web_images import Images, Unreadable
 
-PAGE = "label_split.html"
-COMMAND = "jdas split-label --remote"
+PAGE = "sort_boxes.html"
+COMMAND = "jdas sort-boxes --remote"
 
 
-def create_split_app(
-    session: SplitSession, token: str, host: str, port: int, project: str = "",
+def create_sort_app(
+    session: SortSession, token: str, host: str, port: int, project: str = "",
     finish: Callable[[], None] = lambda: None, page: Path | None = None,
 ) -> FastAPI:
     """The app for one session, reached at http://`host`:`port`. `finish` ends the session (the Finish button)."""
     images = Images()
 
-    def state() -> SplitState:
-        return split_state(session, project)
+    def state() -> SortState:
+        return sort_state(session, project)
 
-    served = device_app(COMMAND, COMMAND, token, host, port, PAGE, state, SplitState, page)
+    served = device_app(COMMAND, COMMAND, token, host, port, PAGE, state, SortState, page)
     app, this_device, lock = served.app, served.this_device, served.lock
 
-    def at(request: SplitAt, back: bool = False) -> None:
+    def at(request: SortAt, back: bool = False) -> None:
         if reason := why_stale(session, request.position, back):
             raise Stale(reason)
 
     @app.get("/api/state", name="getState", dependencies=[Depends(this_device)])
-    def get_state() -> SplitState:
+    def get_state() -> SortState:
         """The Box to sort now, and its image's other Boxes."""
         with lock:
             return state()
@@ -60,15 +60,15 @@ def create_split_app(
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/sort", name="sort", dependencies=[Depends(this_device)])
-    def sort(request: SplitSortRequest) -> SplitState:
-        """Give the Box a new Label, saved at once, and show the next one."""
+    def sort(request: SortRequest) -> SortState:
+        """Give the Box a Choice, saved at once, and show the next one."""
         with lock:
             at(request)
             session.sort(request.option)
             return state()
 
-    def action(name: str, act: Callable[[], None]) -> Callable[[SplitAt], SplitState]:
-        def run(request: SplitAt) -> SplitState:
+    def action(name: str, act: Callable[[], None]) -> Callable[[SortAt], SortState]:
+        def run(request: SortAt) -> SortState:
             with lock:
                 at(request)
                 act()
@@ -77,12 +77,12 @@ def create_split_app(
         return run
 
     app.post("/api/delete", name="deleteBox", dependencies=[Depends(this_device)],
-             description="Delete the Box: it is not one of the old Label.")(action("deleteBox", session.delete))
+             description="Delete the Box: it is not one of the Label's.")(action("deleteBox", session.delete))
     app.post("/api/skip", name="skip", dependencies=[Depends(this_device)],
-             description="Leave the Box undecided, for a later session.")(action("skip", session.skip))
+             description="Leave the Box unset, for a later session.")(action("skip", session.skip))
 
     @app.post("/api/back", name="back", dependencies=[Depends(this_device)])
-    def back(request: SplitAt) -> SplitState:
+    def back(request: SortAt) -> SortState:
         """Undo the last decision, and show its Box again."""
         with lock:
             at(request, back=True)

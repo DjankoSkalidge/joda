@@ -14,12 +14,13 @@ describe("Prefer Tk windows (ADR 0047)", () => {
     expect(result.ok).toBe(false);
   });
 
-  test("a window command is a tool's, not on a device, and not a cancel", () => {
+  test("a window command is a tool's, not on a device", () => {
     const of = (command: string, args: string[]) => ({ command, args }) as unknown as Command;
     expect(isWindowCommand(of("annotate", ["--", "/p/pool"]))).toBe(true);
     expect(isWindowCommand(of("inspect", ["--", "m.onnx", "/p/pool"]))).toBe(true);
     expect(isWindowCommand(of("annotate", ["--remote", "--", "/p/pool"]))).toBe(false);
-    expect(isWindowCommand(of("split-label", ["--cancel", "--", "/p/pool"]))).toBe(false);
+    expect(isWindowCommand(of("sort-boxes", ["--label=hand", "--attribute=side", "--", "/p/pool"]))).toBe(true);
+    expect(isWindowCommand(of("sort-boxes", ["--remote", "--", "/p/pool"]))).toBe(false);
     expect(isWindowCommand(of("train", ["-y"]))).toBe(false);
   });
 });
