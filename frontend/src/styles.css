@@ -13,6 +13,9 @@
   --pool: var(--pink);
   --annotations: var(--rose);
   --models: var(--red);
+  /* Inspect stands beside the steps, not in them: a lavender on the far side of pink from red */
+  --violet: #b48cff;
+  --inspect: var(--violet);
   /* status: reserved for run states, always next to their word */
   --running: #79c0ff;
   --finished: #6fe0a5;
@@ -155,6 +158,48 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .step-link-out .lead-arrow { width: 7rem; height: 4rem; align-self: flex-start; }
 .step-link-out .lead-what { align-items: flex-end; }
 .step-link-out .lead-note { text-align: right; }
+
+/* Inspect: a small stretched hexagon with glasses, above between Pool and Models; quieter than the steps */
+.cell-annotations { position: relative; }
+.inspect-lead {
+  position: absolute;
+  top: 3.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  z-index: 1;
+  color: var(--inspect);
+}
+.inspect-name { font-size: 0.68rem; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.75; white-space: nowrap; }
+.inspect-button {
+  width: clamp(5.5rem, 8vw, 7.5rem);
+  aspect-ratio: 100 / 34;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 0.2s, filter 0.2s;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--inspect) 40%, transparent));
+}
+.inspect-button svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.inspect-button polygon, .inspect-button line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.inspect-button .inspect-shape { fill: color-mix(in srgb, var(--inspect) 10%, #000); }
+.inspect-button:hover:not(:disabled), .inspect-button:focus-visible {
+  outline: none;
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--inspect) 70%, transparent)) drop-shadow(0 0 18px color-mix(in srgb, var(--inspect) 50%, transparent));
+}
+.inspect-button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .hex {
   --tone: var(--pool);
@@ -433,7 +478,7 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .overlay-body { flex: 1; overflow-y: auto; padding: 0.6rem 1.6rem 2rem; }
 
 .panel-columns { display: grid; gap: 2rem; }
-.overlay.is-expanded .panel-columns, .overlay-bottom .panel-columns.three { grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
+.overlay.is-expanded .panel-columns, .overlay-bottom .panel-columns.two { grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
 .panel-columns > section + section { border-top: 1px solid var(--line); padding-top: 1.4rem; }
 .overlay.is-expanded .panel-columns > section + section,
 .overlay-bottom .panel-columns > section + section { border-top: none; padding-top: 0; }
@@ -679,7 +724,7 @@ button.ghost:hover { color: var(--fg); }
 
 /* --- the train and annotate popups (ADR 0044) ----------------------------------------- */
 
-.train-dialog, .annotate-dialog, .pool-dialog {
+.train-dialog, .annotate-dialog, .pool-dialog, .inspect-dialog {
   width: min(34rem, 94vw);
   max-height: 92vh;
   padding: 0 0 1.4rem;
@@ -689,14 +734,19 @@ button.ghost:hover { color: var(--fg); }
   border-radius: 14px;
   box-shadow: 0 0 60px color-mix(in srgb, var(--models) 35%, transparent);
 }
-.train-dialog::backdrop, .annotate-dialog::backdrop, .pool-dialog::backdrop { background: rgb(0 0 0 / 0.5); backdrop-filter: blur(7px); }
-.train-dialog .form, .annotate-dialog .form, .pool-dialog .form { padding: 0 1.6rem; }
-.train-dialog .overlay-head, .annotate-dialog .overlay-head, .pool-dialog .overlay-head { padding: 1.2rem 0 0.2rem; }
+.train-dialog::backdrop, .annotate-dialog::backdrop, .pool-dialog::backdrop, .inspect-dialog::backdrop { background: rgb(0 0 0 / 0.5); backdrop-filter: blur(7px); }
+.train-dialog .form, .annotate-dialog .form, .pool-dialog .form, .inspect-dialog .form { padding: 0 1.6rem; }
+.train-dialog .overlay-head, .annotate-dialog .overlay-head, .pool-dialog .overlay-head, .inspect-dialog .overlay-head { padding: 1.2rem 0 0.2rem; }
 .train-dialog .overlay-head h2 { color: var(--models); font-size: 1.2rem; }
 .annotate-dialog { width: min(28rem, 94vw); border-color: var(--annotations); box-shadow: 0 0 60px color-mix(in srgb, var(--annotations) 35%, transparent); }
 .annotate-dialog .overlay-head h2 { color: var(--annotations); font-size: 1.2rem; }
 .pool-dialog { border-color: var(--pool); box-shadow: 0 0 60px color-mix(in srgb, var(--pool) 35%, transparent); }
 .pool-dialog .overlay-head h2 { color: var(--pool); font-size: 1.2rem; }
+.inspect-dialog { border-color: var(--inspect); box-shadow: 0 0 60px color-mix(in srgb, var(--inspect) 35%, transparent); }
+.inspect-dialog .overlay-head h2 { color: var(--inspect); font-size: 1.2rem; }
+.inspect-dialog .choice-card.is-chosen { border-color: var(--inspect); background: color-mix(in srgb, var(--inspect) 9%, transparent); }
+.inspect-dialog button.primary { background: linear-gradient(90deg, var(--pink), var(--violet)); }
+.inspect-dialog input[type="checkbox"] { accent-color: var(--inspect); }
 /* Where to annotate stands out as a card of its own, lit while it is on */
 .remote-card {
   display: flex; align-items: center; gap: 1rem;

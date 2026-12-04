@@ -578,6 +578,9 @@ class InspectRequest(BaseModel):
     status: list[StatusName] = Field(default=[], description="with on=pool: only images with these statuses")
     min_confidence: float | None = None
     mistakes: bool = Field(default=False, description="start with only the Mistakes shown (ADR 0025)")
+    start_from: str | None = Field(
+        default=None, description="open at this image, as --start-from: its file name, as printed when an "
+        "earlier Inspection closed; the images before it stay reachable")
     precision: Precision | None = Field(
         default=None, description="inspect with the run's Quantized model of this precision instead of its export, "
         "at that model's own thresholds (ADR 0048)")

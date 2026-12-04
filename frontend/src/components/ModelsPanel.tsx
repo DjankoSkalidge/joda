@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, problemOf, started, type Config, type InspectionState, type Precision, type RunDetail, type RunSummary, type Scores } from "../api/client";
+import { api, problemOf, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores } from "../api/client";
 import { formatDuration, formatScore, formatWhen } from "../numbers";
 import { usePoll } from "../usePoll";
 import { openHere, useWindows } from "../windows";
-import { MistakesCheck } from "./AnnotationsPanel";
+import { reserveOn } from "./InspectDialog";
 import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
-import { FolderField } from "./FolderField";
 import { QuantizedModels } from "./QuantizedModels";
 import { gpuBusy, onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
 
@@ -111,7 +110,7 @@ function RunBody(props: {
   summary: RunSummary; runs?: RunSummary[]; config: Config; poolLabels?: string[]; busy: string | null; onStarted: () => void;
   onInspect: (inspection: InspectionState) => void;
 }) {
-  const { summary, config } = props;
+  const { summary } = props;
   const name = summary.name;
   const load = useCallback(async () => {
     const { data, error, response } = await api.GET("/api/runs/{name}", { params: { path: { name } } });
@@ -193,7 +192,7 @@ function RunBody(props: {
       {detail && <RunTests detail={detail} busy={props.busy} onEnd={tested} />}
       {detail && <QuantizedModels summary={summary} detail={detail} runs={props.runs} onEnd={tested} />}
 
-      <RunActions summary={summary} detail={detail} config={config} onStarted={props.onStarted} onInspect={props.onInspect} />
+      <RunActions summary={summary} detail={detail} onStarted={props.onStarted} onInspect={props.onInspect} />
       <DeleteRun summary={summary} trainedFromIt={detail?.trained_from_it ?? []} onDeleted={props.onStarted} />
     </div>
   );
@@ -312,26 +311,21 @@ function OwnCell(props: { row: Scores }) {
 }
 
 function RunActions(props: {
-  summary: RunSummary; detail?: RunDetail; config: Config; onStarted: () => void;
+  summary: RunSummary; detail?: RunDetail; onStarted: () => void;
   onInspect: (inspection: InspectionState) => void;
 }) {
-  const { summary, detail, config } = props;
-  const windowsReason = config.windows.reason ?? null;
+  const { summary, detail } = props;
   const noModel = summary.onnx ? null : "This run has no ONNX model to inspect with";
   const windows = useWindows();
-  const [folder, setFolder] = useState("");
-  const [choosing, setChoosing] = useState(false);
-  const [mistakes, setMistakes] = useState(false);
-  const [precision, setPrecision] = useState<Precision | "">(""); // "": the ONNX export itself
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [stopping, setStopping] = useState<string | null>(null);
 
-  const inspect = async (on: "test" | "test_reserve" | "folder") => {
+  // On the Test reserve as it is now; every other Inspection starts from the Inspect button.
+  const inspect = async () => {
     setProblem(null);
     setOpening(true);
-    const quantized = detail?.quantized_models.some((m) => m.precision === precision) ? precision || null : null;
-    const body = { run: summary.name, on, folder: on === "folder" ? folder.trim() : null, status: [], mistakes, precision: quantized };
+    const body = { run: summary.name, on: reserveOn(detail), status: [], mistakes: false };
     const result = await openHere(windows.inWindow, () => api.POST("/api/inspections", { body }),
       () => api.POST("/api/commands/inspect", { body }));
     setOpening(false);
@@ -350,10 +344,7 @@ function RunActions(props: {
     props.onStarted();
   };
 
-  const inspectReason = noModel ?? (opening ? "Loading the model…" : null);
-  // Two buttons only when they would show different images or Boxes (ADR 0027).
-  const trainedOn = detail?.tests.find((t) => t.by === "train")?.test_fingerprint ?? null;
-  const reserveChanged = !!detail?.from_pool && !!detail.current_fingerprint && trainedOn !== detail.current_fingerprint;
+  const inspectReason = noModel ?? (!detail ? "Loading the run…" : opening ? "Loading the model…" : null);
   return (
     <div className="run-actions">
       {summary.state === "running" ? (
@@ -366,62 +357,14 @@ function RunActions(props: {
           </button>
         </div>
       ) : (
-        <>
-          {reserveChanged && (
-            <p className="hint">The Test reserve has changed since this run was trained: its images or Boxes differ from the run's test Split.</p>
-          )}
-          <div className="button-row">
-            {reserveChanged ? (
-              <>
-                <button type="button" className="primary" onClick={() => inspect("test_reserve")} disabled={inspectReason !== null} title={inspectReason ?? "The Pool's Test reserve with its Boxes as they are now, as jdas test scores it"}>
-                  Inspect the Test reserve (now)
-                </button>
-                <button type="button" onClick={() => inspect("test")} disabled={inspectReason !== null} title={inspectReason ?? "The copy the run was trained and first tested with, Boxes as they were then"}>
-                  Inspect its test Split (as trained)
-                </button>
-              </>
-            ) : (
-              <button type="button" className="primary" onClick={() => inspect("test")} disabled={inspectReason !== null} title={inspectReason ?? "The images every run is scored on"}>
-                Inspect on the Test reserve
-              </button>
-            )}
-            <button type="button" onClick={() => setChoosing(!choosing)} disabled={inspectReason !== null} title={inspectReason ?? undefined} aria-expanded={choosing}>
-              Inspect a folder…
-            </button>
-          </div>
-          <MistakesCheck checked={mistakes} onChange={setMistakes} />
-          {!!detail?.quantized_models.length && (
-            <label className="model-choice">
-              Inspect with{" "}
-              <select value={precision} onChange={(event) => setPrecision(event.target.value as Precision | "")}>
-                <option value="">the ONNX export (FP32)</option>
-                {detail.quantized_models.map((m) => (
-                  <option key={m.precision} value={m.precision}>its {m.precision.toUpperCase()} model</option>
-                ))}
-              </select>
-            </label>
-          )}
-          {choosing && (
-            <form
-              className="form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void inspect("folder");
-              }}
-            >
-              <FolderField
-                id={`inspect-folder-${summary.name}`}
-                label="Folder of images"
-                value={folder}
-                onChange={setFolder}
-                dialogTitle="Choose a folder of images to inspect"
-                windowsReason={windowsReason}
-                required
-              />
-              <button type="submit" className="primary">Inspect this folder</button>
-            </form>
-          )}
-        </>
+        <div className="button-row">
+          <button type="button" className="primary" onClick={inspect} disabled={inspectReason !== null}
+            title={inspectReason ?? (detail?.from_pool
+              ? "The Pool's Test reserve as it is now; the Inspect button above the hexagons has more choices"
+              : "Its test Split: it was not trained from this Pool. The Inspect button above the hexagons has more choices")}>
+            Inspect
+          </button>
+        </div>
       )}
       {stopping && summary.state === "running" && <p className="status is-running"><span className="pulse" aria-hidden="true" /> {stopping}</p>}
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}

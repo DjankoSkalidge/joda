@@ -9,6 +9,7 @@ import { ExportDialog, exportReason } from "./components/ExportDialog";
 import { AnnotateOverlay } from "./components/AnnotateOverlay";
 import { AnnotationsPanel, Marked } from "./components/AnnotationsPanel";
 import { BottomPanels } from "./components/BottomPanels";
+import { InspectDialog } from "./components/InspectDialog";
 import { InspectionView } from "./components/InspectionView";
 import { LabelCloud } from "./components/LabelCloud";
 import { ModelsPanel } from "./components/ModelsPanel";
@@ -106,6 +107,7 @@ export function App() {
   const [attributeDialog, setAttributeDialog] = useState(false);
   const [editing, setEditing] = useState<{ label: string; attribute: string } | null>(null);
   const [sortingDialog, setSortingDialog] = useState(false);
+  const [inspectingDialog, setInspectingDialog] = useState(false); // Inspect's config popup
   const [sortId, setSortId] = useState<string | null>(null);
   const [sortView, setSortView] = useState<SortState | null>(null);
   const [sortElsewhere, setSortElsewhere] = useState<SortState | null>(null);
@@ -330,7 +332,7 @@ export function App() {
 
   return (
     <WindowsContext.Provider value={{ inWindow, onWindow: windowStarted }}>
-      <div className={`page ${open || training || adding || exporting || annotatingDialog || attributeDialog || sortingDialog || editing || terms ? "is-behind" : ""}`}>
+      <div className={`page ${open || training || adding || exporting || annotatingDialog || attributeDialog || sortingDialog || inspectingDialog || editing || terms ? "is-behind" : ""}`}>
         <header className="top">
           <h1>{project.data ? project.data.name : "jdas"}</h1>
           <LabelCloud pool={pool} />
@@ -375,6 +377,11 @@ export function App() {
             onClick: () => setExporting(true),
             busy: quantizing ? `Quantizing ${quantizing.name}…` : null,
             disabled: quantizing ? `${quantizing.name} is being quantized; open Models to follow it` : exportReason(runs.data),
+          }}
+          inspect={{
+            label: "Inspect",
+            onClick: () => setInspectingDialog(true),
+            disabled: (runs.data ?? []).some((run) => run.onnx) ? null : "No Training run is exported to ONNX yet",
           }}
         />
         <div className="stage-status">
@@ -474,7 +481,7 @@ export function App() {
             />
           )}
           {circle === "annotations" && (
-            <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} expanded={expanded} onAnnotate={annotateOpened} onInspect={showInspection}
+            <AnnotationsPanel pool={pool} expanded={expanded} onAnnotate={annotateOpened}
               onAddAttribute={() => setAttributeDialog(true)}
               onEditAttribute={(label, attribute) => setEditing({ label, attribute: attribute.name })} />
           )}
@@ -565,6 +572,13 @@ export function App() {
         }}
       />
 
+      <InspectDialog
+        open={inspectingDialog}
+        runs={runs.data ?? []}
+        config={config.data}
+        onClose={() => setInspectingDialog(false)}
+        onOpened={showInspection}
+      />
       <AnnotateDialog
         open={annotatingDialog}
         labels={pool?.labels ?? []}

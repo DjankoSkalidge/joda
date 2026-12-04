@@ -568,7 +568,8 @@ def inspect_options(project: Path, run_dir: Path, request: InspectRequest) -> In
             raise BadRequest("inspecting a folder needs the folder")
         folder = _folder(request.folder, "the folder")
     return InspectOptions(model=onnx, folder=folder, min_confidence=request.min_confidence, status=status,
-                          test_reserve=request.on == "test_reserve", mistakes=request.mistakes)
+                          test_reserve=request.on == "test_reserve", mistakes=request.mistakes,
+                          start_from=(request.start_from or "").strip() or None)
 
 
 def run_onnx(run_dir: Path, to: str) -> Path:
@@ -590,6 +591,8 @@ def inspect_args(project: Path, run_dir: Path, request: InspectRequest) -> list[
         args += ["--status", *options.status]
     if options.mistakes:
         args.append("--mistakes")
+    if options.start_from:
+        args += ["--start-from", options.start_from]
     return [*args, "--", str(options.model), str(options.folder)]
 
 

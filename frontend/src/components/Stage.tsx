@@ -31,6 +31,8 @@ export function Stage(props: {
   sort?: Lead | null;
   /** Export, out of Models to the right: a Quantized model of a run (ADR 0048). */
   export?: Lead | null;
+  /** Inspect, above the step between Pool and Models: where every Inspection starts. */
+  inspect?: Lead | null;
 }) {
   const { pool, runs, onOpen } = props;
   const share = pool ? annotatedShare(pool) : null;
@@ -63,6 +65,7 @@ export function Stage(props: {
       <Link lead={props.annotate} tone="annotations" direction="down" />
 
       <div className="stage-cell cell-annotations">
+        {props.inspect && <InspectButton lead={props.inspect} />}
         <Hexagon
           tone="annotations"
           onOpen={onOpen}
@@ -226,6 +229,42 @@ function Link(props: { lead: Lead; tone: Circle; direction: keyof typeof ARROWS 
         <path d={arrow.body} />
         <path d={arrow.head} />
       </svg>
+    </div>
+  );
+}
+
+// A hexagon stretched sideways in a 100 × 34 box, and a pair of glasses of two small hexagons on it.
+const STRETCHED = "13,2 87,2 98,17 87,32 13,32 2,17";
+const LENS = 7;
+function lens(cx: number): string {
+  const h = LENS * (Math.sqrt(3) / 2);
+  const corners: [number, number][] = [
+    [cx - LENS, 17], [cx - LENS / 2, 17 - h], [cx + LENS / 2, 17 - h], [cx + LENS, 17], [cx + LENS / 2, 17 + h], [cx - LENS / 2, 17 + h],
+  ];
+  return corners.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+}
+
+/** Inspect: smaller and quieter than the three hexagons, its name above it. */
+function InspectButton({ lead }: { lead: Lead }) {
+  const reason = lead.disabled ?? null;
+  return (
+    <div className="inspect-lead">
+      <span className="inspect-name" aria-hidden="true">{lead.busy ?? lead.label}</span>
+      <button
+        type="button"
+        className={`inspect-button ${lead.busy ? "is-busy" : ""}`}
+        onClick={lead.onClick}
+        disabled={reason !== null}
+        title={reason ?? "Go through images with a model's Predictions drawn on"}
+        aria-label={lead.busy ?? lead.label}
+      >
+        <svg viewBox="0 0 100 34" aria-hidden="true">
+          <polygon className="inspect-shape" points={STRETCHED} />
+          <polygon className="inspect-glasses" points={lens(39)} />
+          <polygon className="inspect-glasses" points={lens(61)} />
+          <line className="inspect-glasses" x1={39 + LENS} y1={17} x2={61 - LENS} y2={17} />
+        </svg>
+      </button>
     </div>
   );
 }

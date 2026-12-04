@@ -117,6 +117,24 @@ def test_an_inspection_opens_in_the_server_without_a_display(project):
     assert view["mistakes"] == {"missed": 0, "extra": 0}
 
 
+def test_an_inspection_can_start_from_an_image(project):
+    c = client(project)
+
+    state = settled(c, open_on_pool(c, start_from="b.jpg"))
+
+    assert (state["position"], state["image"]) == (2, "b.jpg")
+
+
+def test_starting_from_an_image_not_there_is_refused(project):
+    c = client(project)
+
+    answer = c.post("/api/inspections", json={"run": "001-yolo26m", "on": "pool", "start_from": "nope.jpg"},
+                    headers=CHANGE)
+
+    assert answer.status_code == 409
+    assert "nope.jpg is not an image in" in answer.json()["detail"]
+
+
 def test_it_is_refused_as_inspect_would_refuse_it(project):
     c = client(project)
 

@@ -700,6 +700,16 @@ def test_inspect_can_show_only_the_mistakes(project, commands):
     assert args_of(detail) == ["inspect", "--mistakes", "--", str(run / "weights" / "best.onnx"), str(project / "pool")]
 
 
+def test_inspect_can_start_from_an_image(project, commands):
+    run = exported_run(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/inspect", {"run": run.name, "on": "pool", "start_from": " b.jpg "}))
+
+    assert args_of(detail) == ["inspect", "--start-from", "b.jpg", "--", str(run / "weights" / "best.onnx"),
+                               str(project / "pool")]
+
+
 def test_inspect_on_the_current_test_reserve_opens_the_pool(project, commands):
     run = exported_run(project, pool=project / "pool")
     c = client(project, commands)

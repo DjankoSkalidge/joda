@@ -1,32 +1,29 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, type AnnotateState, type AttributeCount, type Config, type InspectionState, type LabelSizes, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
-import { floatOrNull, formatPercent, usableImages } from "../numbers";
+import { api, type AnnotateState, type AttributeCount, type LabelSizes, type PoolSummary } from "../api/client";
+import { formatPercent, usableImages } from "../numbers";
 import { openHere, useWindows } from "../windows";
 import { BoxStatsSection, px, SizeStrip, spreadRange } from "./BoxStats";
 
 /**
- * How far each Label is annotated, the Pool's annotation numbers, Add Label, and inspecting the Pool;
+ * How far each Label is annotated, the Pool's annotation numbers and Add Label;
  * pulled out, a Label's Box statistics along the bottom.
  */
 export function AnnotationsPanel(props: {
   pool?: PoolSummary;
-  runs?: RunSummary[];
-  config?: Config;
   /** Pulled out over the whole screen: Box statistics of a Label show along the bottom. */
   expanded?: boolean;
   /** Annotate opened over the Dashboard (ADR 0047): Add Label's "Add and annotate". */
   onAnnotate: (state: AnnotateState) => void;
-  onInspect: (inspection: InspectionState) => void;
   /** Open Add Attribute's dialog (ADR 0050). */
   onAddAttribute: () => void;
   /** Open Edit Attribute's dialog for a Label's Attribute. */
   onEditAttribute: (label: string, attribute: AttributeCount) => void;
 }) {
-  const { pool, runs, config } = props;
-  if (!pool || !config) return <p className="muted">…</p>;
+  const { pool } = props;
+  if (!pool) return <p className="muted">…</p>;
   return (
     <>
-      <div className="panel-columns three">
+      <div className="panel-columns two">
         <section>
           <h3>Annotated per Label</h3>
           <LabelProgress pool={pool} />
@@ -35,10 +32,6 @@ export function AnnotationsPanel(props: {
         <section>
           <h3>Annotation numbers</h3>
           <AnnotationNumbers pool={pool} onEditAttribute={props.onEditAttribute} />
-        </section>
-        <section>
-          <h3>Inspect the Pool</h3>
-          <InspectPool runs={runs ?? []} config={config} onInspect={props.onInspect} />
         </section>
       </div>
       {props.expanded && <BoxStatsSection pool={pool} onAnnotate={props.onAnnotate} />}
@@ -264,102 +257,6 @@ function AddLabel(props: { pool: PoolSummary; onAnnotate: (state: AnnotateState)
         </p>
       )}
       {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-    </div>
-  );
-}
-
-const STATUS_WORDS: Record<StatusName, string> = {
-  annotated: "annotated",
-  background: "Background images",
-  incomplete: "Incomplete",
-  unannotated: "unannotated",
-  discarded: "Discarded",
-};
-
-function InspectPool(props: { runs: RunSummary[]; config: Config; onInspect: (inspection: InspectionState) => void }) {
-  const models = props.runs.filter((run) => run.onnx).reverse();
-  const [run, setRun] = useState("");
-  const windows = useWindows();
-  const [statuses, setStatuses] = useState<StatusName[]>(["unannotated"]);
-  const [confidence, setConfidence] = useState("");
-  const [mistakes, setMistakes] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
-  const inspect = props.config.inspect;
-  const chosen = run || models[0]?.name || "";
-  const reason = models.length === 0 ? "No Training run is exported to ONNX yet" : null;
-
-  const toggle = (status: StatusName) =>
-    setStatuses((now) => (now.includes(status) ? now.filter((s) => s !== status) : [...now, status]));
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setProblem(null);
-    setOpening(true);
-    const body = { run: chosen, on: "pool" as const, status: statuses, min_confidence: floatOrNull(confidence), mistakes };
-    const result = await openHere(windows.inWindow, () => api.POST("/api/inspections", { body }),
-      () => api.POST("/api/commands/inspect", { body }));
-    setOpening(false);
-    if (!result.ok) return setProblem(result.detail);
-    if ("window" in result.data) return windows.onWindow(result.data.window);
-    props.onInspect(result.data.view);
-  };
-
-  return (
-    <form className="form" onSubmit={submit}>
-      <p className="hint">Go through the Pool with a model's Predictions drawn on; mark images to fix later.</p>
-      <div className="field">
-        <label htmlFor="inspect-run">Model</label>
-        <select id="inspect-run" value={chosen} onChange={(e) => setRun(e.target.value)} disabled={models.length === 0}>
-          {models.map((model) => (
-            <option key={model.name} value={model.name}>
-              {model.name}
-              {model.note ? ` — ${model.note}` : ""}
-            </option>
-          ))}
-        </select>
-      </div>
-      <fieldset className="field">
-        <legend>Images to show</legend>
-        <div className="checks">
-          {inspect.statuses.map((status) => (
-            <label key={status} className="check">
-              <input type="checkbox" checked={statuses.includes(status)} onChange={() => toggle(status)} />
-              {STATUS_WORDS[status]}
-            </label>
-          ))}
-        </div>
-        <p className="hint">None ticked: every image.</p>
-      </fieldset>
-      <MistakesCheck checked={mistakes} onChange={setMistakes} />
-      <div className="field">
-        <label htmlFor="confidence">Confidence threshold to start with</label>
-        <input
-          id="confidence"
-          type="number"
-          step="0.05"
-          min={inspect.min_confidence_lowest}
-          max={inspect.min_confidence_highest}
-          value={confidence}
-          onChange={(e) => setConfidence(e.target.value)}
-          placeholder={`where the run's F1 was best, or ${inspect.min_confidence}`}
-        />
-      </div>
-      {problem && <p className="hint is-problem" role="alert">{problem}</p>}
-      <button type="submit" className="primary" disabled={reason !== null || opening} title={reason ?? undefined}>
-        {opening ? "Loading the model…" : "Inspect"}
-      </button>
-    </form>
-  );
-}
-
-/** "Only Mistakes" for an Inspection: W toggles it while inspecting too (ADR 0025). */
-export function MistakesCheck(props: { checked: boolean; onChange: (checked: boolean) => void }) {
-  return (
-    <div className="field">
-      <label className="check" title="Annotated images and Background images where the Predictions miss a Ground Truth Box or add one, at the Confidence threshold">
-        <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} /> Only Mistakes (W while inspecting)
-      </label>
     </div>
   );
 }

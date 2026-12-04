@@ -1621,6 +1621,18 @@
             "title": "Run",
             "type": "string"
           },
+          "start_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "open at this image, as --start-from: its file name, as printed when an earlier Inspection closed; the images before it stay reachable",
+            "title": "Start From"
+          },
           "status": {
             "default": [],
             "description": "with on=pool: only images with these statuses",
