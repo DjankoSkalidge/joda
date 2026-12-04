@@ -79,6 +79,8 @@ from jdas.dashboard.models import (
     OptionConfig,
     LogEvent,
     BackgroundRatio,
+    BoxStats,
+    LabelSizes,
     Nudges,
     PickedFolder,
     PickFolderRequest,
@@ -102,6 +104,8 @@ from jdas.dashboard.models import (
     Windows,
 )
 from jdas.dashboard.reading import (
+    box_stats,
+    label_sizes,
     log_events,
     newest_choice,
     nudges,
@@ -112,6 +116,7 @@ from jdas.dashboard.reading import (
     run_folders,
     run_summary,
 )
+from jdas.box_stats import ImageSizes
 from jdas.errors import JdasError
 from jdas.inspection import DEFAULT_THRESHOLD, STATUSES
 from jdas.media import MediaTypes
@@ -176,6 +181,9 @@ def create_app(
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
     pool_cache = _Cache()
+    image_sizes = ImageSizes()  # read from the image headers, kept by path and modification time
+    box_stats_cache = _Cache()  # the last Label asked for, while the Pool is unchanged
+    label_sizes_cache = _Cache()
     fingerprint_cache = _Cache()
     fingerprints: dict[str, str | None] = {}  # per Label list, for the Pool version under "version"
     fingerprints_lock = threading.Lock()
@@ -262,6 +270,28 @@ def create_app(
         response.headers["ETag"] = etag
         summary = pool_cache.get(key, lambda: project_summary(project, choice))
         return summary.model_copy(update={"pool": summary.pool.model_copy(update={"open_in": holder})})
+
+    @app.get("/api/pool/box-sizes", name="getBoxSizes", dependencies=[Depends(signed_in)])
+    def get_box_sizes() -> list[LabelSizes]:
+        """How big each Label's Boxes are, in the image's own pixels: their size √(w·h) at five quantiles."""
+        try:
+            return label_sizes_cache.get(pool_version(project), lambda: label_sizes(project, image_sizes))
+        except OSError as e:
+            raise JdasError(f"cannot read the Pool of {project}: {e}") from e
+
+    @app.get("/api/pool/box-stats", name="getBoxStats", dependencies=[Depends(signed_in)])
+    def get_box_stats(label: str) -> BoxStats:
+        """One Label's Boxes in the annotated images: size, shape, place and outliers, in the image's own pixels.
+
+        The image sizes come from the files' headers the first time, so a large Pool may take a moment.
+        """
+        try:
+            key = f"{pool_version(project)}-{label}"
+            return box_stats_cache.get(key, lambda: box_stats(project, label, image_sizes))
+        except OSError as e:
+            raise JdasError(f"cannot read the Pool of {project}: {e}") from e
+        except KeyError:
+            raise HTTPException(404, f"no Label {label!r} in the Pool") from None
 
     @app.put("/api/project/name", name="setProjectName", status_code=204,
              dependencies=[Depends(signed_in)], responses=_REFUSALS)

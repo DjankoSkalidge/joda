@@ -125,6 +125,59 @@ class ProjectSummary(BaseModel):
     pool: PoolSummary
 
 
+class SizeSpread(BaseModel):
+    """Box size √(w·h) in the image's own pixels, at five quantiles."""
+
+    p5: float
+    p25: float
+    median: float
+    p75: float
+    p95: float
+
+
+class LabelSizes(BaseModel):
+    """How big a Label's Boxes are, for the Annotation numbers."""
+
+    label: str
+    boxes: int = Field(description="the Label's Boxes measured: those in images whose size could be read")
+    size: SizeSpread | None = Field(description="null when it has no Boxes")
+
+
+class BoxPoint(BaseModel):
+    """One Box in the width × height chart."""
+
+    w: float = Field(description="width in the image's own pixels")
+    h: float = Field(description="height in the image's own pixels")
+    image: str
+
+
+class BoxOutlier(BaseModel):
+    image: str
+    index: int = Field(description="the Box's place in the image's annotation")
+    w: float
+    h: float
+    why: str
+
+
+class BoxStats(BaseModel):
+    """One Label's Boxes in the annotated images: their size, shape and place, in the image's own pixels."""
+
+    label: str
+    boxes: int = Field(description="the Label's Boxes measured")
+    images_unread: int = Field(description="annotated images with the Label whose size could not be read: "
+                               "their Boxes are left out")
+    size: SizeSpread
+    median_aspect: float = Field(description="the median width / height")
+    points: list[BoxPoint] = Field(description="for the width × height chart: every Box, or every `every`th")
+    every: int
+    centres: list[list[int]] = Field(description="Box centres per cell of the image squashed square, "
+                                     "rows top to bottom")
+    outliers: list[BoxOutlier] = Field(description="the most extreme outliers first, at most 50")
+    outliers_total: int
+    duplicates: int = Field(description="of the outliers, how many are a near-duplicate of another Box")
+    images_to_redo: list[str] = Field(description="every image with an outlier, to re-annotate")
+
+
 FIRST_MODEL_STEPS = (50, 100, 150)  # images per Label at which to train a first model, and say so again
 POOL_RUNNING_LOW = 100  # fewer images left to annotate than this: Nudge to Add to Pool
 

@@ -487,7 +487,8 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
         "/api/sort-boxes", "/api/sort-boxes/images/{position}", "/api/sort-boxes/sort", "/api/sort-boxes/delete",
         "/api/sort-boxes/skip",
         "/api/sort-boxes/back", "/api/annotate", "/api/annotate/images/{position}", "/api/annotate/save",
-        "/api/annotate/skip", "/api/annotate/discard", "/api/annotate/previous",
+        "/api/annotate/skip", "/api/annotate/discard", "/api/annotate/previous", "/api/pool/box-stats",
+        "/api/pool/box-sizes",
     }
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "setProjectName", "listRuns", "getRun", "getConfig", "listCommands",
@@ -499,7 +500,8 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
                    "setInspectionTiles", "stopInspectionScan", "closeInspection",
                    "openSortBoxes", "getSortBoxes", "getSortBoxesImage", "sortBox", "deleteSortedBox", "skipBox",
                    "sortBack", "closeSortBoxes", "openAnnotate", "getAnnotate", "getAnnotateImage",
-                   "saveAnnotated", "skipImage", "discardImage", "annotatePrevious", "closeAnnotate"}
+                   "saveAnnotated", "skipImage", "discardImage", "annotatePrevious", "closeAnnotate",
+                   "getBoxStats", "getBoxSizes"}
     assert "ErrorDetail" in schema["components"]["schemas"]
 
 
@@ -803,3 +805,28 @@ def test_a_model_trained_on_the_new_draw_ends_its_nudge(tmp_path):
     with_model(folder, "002-yolo26m", date="2026-11-28T10:00:00", reserve_draw=2)
 
     assert train_nudge(folder) is None
+
+
+def test_box_stats_show_one_labels_boxes_in_pixels(tmp_path):
+    c = client(project(tmp_path))
+
+    stats = c.get("/api/pool/box-stats", params={"label": "cat"}).json()
+
+    # a.jpg is 40 × 30; its cat Boxes are 0.2 and 0.1 of it
+    assert stats["boxes"] == 2
+    assert sorted((p["w"], p["h"]) for p in stats["points"]) == [(4, 3), (8, 6)]
+    assert stats["images_unread"] == 0
+    assert sum(map(sum, stats["centres"])) == 2
+
+
+def test_box_stats_of_an_unknown_label_are_not_found(tmp_path):
+    assert client(project(tmp_path)).get("/api/pool/box-stats", params={"label": "cow"}).status_code == 404
+
+
+def test_box_sizes_give_every_labels_size_spread_in_the_label_sets_order(tmp_path):
+    sizes = client(project(tmp_path)).get("/api/pool/box-sizes").json()
+
+    assert [(s["label"], s["boxes"]) for s in sizes] == [("cat", 2), ("dog", 1), ("bird", 0)]
+    # a.jpg is 40 × 30: the dog Box is 4 × 3, √12 px
+    assert round(sizes[1]["size"]["median"], 2) == 3.46
+    assert sizes[2]["size"] is None

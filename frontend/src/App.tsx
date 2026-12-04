@@ -474,7 +474,7 @@ export function App() {
             />
           )}
           {circle === "annotations" && (
-            <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} onAnnotate={annotateOpened} onInspect={showInspection}
+            <AnnotationsPanel pool={pool} runs={runs.data} config={config.data} expanded={expanded} onAnnotate={annotateOpened} onInspect={showInspection}
               onAddAttribute={() => setAttributeDialog(true)}
               onEditAttribute={(label, attribute) => setEditing({ label, attribute: attribute.name })} />
           )}

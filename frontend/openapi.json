@@ -787,6 +787,157 @@
         "title": "AttributesConfig",
         "type": "object"
       },
+      "BoxOutlier": {
+        "properties": {
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "index": {
+            "description": "the Box's place in the image's annotation",
+            "title": "Index",
+            "type": "integer"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image",
+          "index",
+          "w",
+          "h",
+          "why"
+        ],
+        "title": "BoxOutlier",
+        "type": "object"
+      },
+      "BoxPoint": {
+        "description": "One Box in the width \u00d7 height chart.",
+        "properties": {
+          "h": {
+            "description": "height in the image's own pixels",
+            "title": "H",
+            "type": "number"
+          },
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "w": {
+            "description": "width in the image's own pixels",
+            "title": "W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "w",
+          "h",
+          "image"
+        ],
+        "title": "BoxPoint",
+        "type": "object"
+      },
+      "BoxStats": {
+        "description": "One Label's Boxes in the annotated images: their size, shape and place, in the image's own pixels.",
+        "properties": {
+          "boxes": {
+            "description": "the Label's Boxes measured",
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "centres": {
+            "description": "Box centres per cell of the image squashed square, rows top to bottom",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Centres",
+            "type": "array"
+          },
+          "duplicates": {
+            "description": "of the outliers, how many are a near-duplicate of another Box",
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "every": {
+            "title": "Every",
+            "type": "integer"
+          },
+          "images_to_redo": {
+            "description": "every image with an outlier, to re-annotate",
+            "items": {
+              "type": "string"
+            },
+            "title": "Images To Redo",
+            "type": "array"
+          },
+          "images_unread": {
+            "description": "annotated images with the Label whose size could not be read: their Boxes are left out",
+            "title": "Images Unread",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "median_aspect": {
+            "description": "the median width / height",
+            "title": "Median Aspect",
+            "type": "number"
+          },
+          "outliers": {
+            "description": "the most extreme outliers first, at most 50",
+            "items": {
+              "$ref": "#/components/schemas/BoxOutlier"
+            },
+            "title": "Outliers",
+            "type": "array"
+          },
+          "outliers_total": {
+            "title": "Outliers Total",
+            "type": "integer"
+          },
+          "points": {
+            "description": "for the width \u00d7 height chart: every Box, or every `every`th",
+            "items": {
+              "$ref": "#/components/schemas/BoxPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "size": {
+            "$ref": "#/components/schemas/SizeSpread"
+          }
+        },
+        "required": [
+          "label",
+          "boxes",
+          "images_unread",
+          "size",
+          "median_aspect",
+          "points",
+          "every",
+          "centres",
+          "outliers",
+          "outliers_total",
+          "duplicates",
+          "images_to_redo"
+        ],
+        "title": "BoxStats",
+        "type": "object"
+      },
       "Busy": {
         "description": "What the Inspection is doing that takes a while; other changes wait until it is done.",
         "properties": {
@@ -1843,6 +1994,38 @@
           "to_check"
         ],
         "title": "LabelCount",
+        "type": "object"
+      },
+      "LabelSizes": {
+        "description": "How big a Label's Boxes are, for the Annotation numbers.",
+        "properties": {
+          "boxes": {
+            "description": "the Label's Boxes measured: those in images whose size could be read",
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SizeSpread"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when it has no Boxes"
+          }
+        },
+        "required": [
+          "label",
+          "boxes",
+          "size"
+        ],
+        "title": "LabelSizes",
         "type": "object"
       },
       "LockHolder": {
@@ -3989,6 +4172,40 @@
         ],
         "title": "ShareType",
         "type": "string"
+      },
+      "SizeSpread": {
+        "description": "Box size \u221a(w\u00b7h) in the image's own pixels, at five quantiles.",
+        "properties": {
+          "median": {
+            "title": "Median",
+            "type": "number"
+          },
+          "p25": {
+            "title": "P25",
+            "type": "number"
+          },
+          "p5": {
+            "title": "P5",
+            "type": "number"
+          },
+          "p75": {
+            "title": "P75",
+            "type": "number"
+          },
+          "p95": {
+            "title": "P95",
+            "type": "number"
+          }
+        },
+        "required": [
+          "p5",
+          "p25",
+          "median",
+          "p75",
+          "p95"
+        ],
+        "title": "SizeSpread",
+        "type": "object"
       },
       "SortAt": {
         "description": "Where the page thinks the session is: a request for another position is refused (409).",
@@ -8039,6 +8256,129 @@
           }
         },
         "summary": "Pickfolder"
+      }
+    },
+    "/api/pool/box-sizes": {
+      "get": {
+        "description": "How big each Label's Boxes are, in the image's own pixels: their size \u221a(w\u00b7h) at five quantiles.",
+        "operationId": "getBoxSizes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LabelSizes"
+                  },
+                  "title": "Response Getboxsizes",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getboxsizes"
+      }
+    },
+    "/api/pool/box-stats": {
+      "get": {
+        "description": "One Label's Boxes in the annotated images: size, shape, place and outliers, in the image's own pixels.\n\nThe image sizes come from the files' headers the first time, so a large Pool may take a moment.",
+        "operationId": "getBoxStats",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "label",
+            "required": true,
+            "schema": {
+              "title": "Label",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Getboxstats"
       }
     },
     "/api/project": {

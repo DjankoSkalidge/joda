@@ -25,7 +25,11 @@ from jdas.dashboard.models import (
     Epoch,
     ImageCounts,
     LabelCount,
+    LabelSizes,
     AttributeCount,
+    BoxOutlier,
+    BoxPoint,
+    BoxStats,
     ChoiceCount,
     LockHolder,
     LogEvent,
@@ -38,12 +42,14 @@ from jdas.dashboard.models import (
     RunSummary,
     RunTest,
     Scores,
+    SizeSpread,
     SourceFolder,
     SortNudge,
     TestReserveSummary,
     TrainNudge,
 )
 from jdas.attribute_changes import ACTIONS as ATTRIBUTE_ACTIONS
+from jdas.box_stats import ImageSizes, label_box_stats, size_spreads
 from jdas.classes import Classes, classes_of
 from jdas.errors import JdasError
 from jdas.inspection import GroundTruthStatus, PoolBoxes
@@ -100,6 +106,34 @@ def project_summary(project: Path, choice: NewestChoice | None = None) -> Projec
     """`choice`: the newest run from the Pool and the Source folders it left out (`newest_choice`)."""
     return ProjectSummary(name=project_name(project), folder=project.name, path=str(project),
                           pool=pool_summary(project / POOL_DIR, choice))
+
+
+MAX_OUTLIERS_SHOWN = 50
+
+
+def label_sizes(project: Path, sizes: ImageSizes) -> list[LabelSizes]:
+    """How big each Label's Boxes are, in the image's own pixels, in the Label set's order."""
+    spreads = size_spreads(Pool.open(project / POOL_DIR), sizes)
+    return [LabelSizes(label=label, boxes=boxes, size=None if q is None else SizeSpread(
+        p5=q[0], p25=q[1], median=q[2], p75=q[3], p95=q[4])) for label, (boxes, q) in spreads.items()]
+
+
+def box_stats(project: Path, label: str, sizes: ImageSizes) -> BoxStats:
+    """`label`'s Boxes in the Pool: size, shape, place and outliers, in the image's own pixels."""
+    pool = Pool.open(project / POOL_DIR)
+    if label not in pool.labels:
+        raise KeyError(label)
+    stats = label_box_stats(pool, label, sizes)
+    p5, p25, median, p75, p95 = stats.size_quantiles
+    return BoxStats(
+        label=label, boxes=stats.boxes, images_unread=stats.images_unread,
+        size=SizeSpread(p5=p5, p25=p25, median=median, p75=p75, p95=p95), median_aspect=stats.median_aspect,
+        points=[BoxPoint(w=b.w, h=b.h, image=b.image) for b in stats.points], every=stats.every,
+        centres=stats.centres,
+        outliers=[BoxOutlier(image=o.box.image, index=o.box.index, w=o.box.w, h=o.box.h, why=o.why)
+                  for o in stats.outliers[:MAX_OUTLIERS_SHOWN]],
+        outliers_total=len(stats.outliers), duplicates=stats.duplicates, images_to_redo=stats.images_to_redo,
+    )
 
 
 class NewestChoice(NamedTuple):

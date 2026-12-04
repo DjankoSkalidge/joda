@@ -998,3 +998,29 @@ button.ghost:hover { color: var(--fg); }
 .view-overlay > .sort-view.sorting, .view-overlay > .annotate-view.annotate { height: 100%; }
 .view-overlay > .sort-view.message, .view-overlay > .annotate-view.message { height: 100%; overflow: auto; }
 html:has(.view-overlay) { overflow: hidden; } /* the page behind does not scroll meanwhile */
+
+/* --- Box statistics of a Label, along the bottom of the Annotations panel ------------- */
+
+.box-stats { border-top: 1px solid var(--line); margin-top: 1.6rem; padding-top: 1.2rem; display: grid; gap: 1rem; }
+.label-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.label-picker button[aria-pressed="true"] { border-color: var(--annotations); color: var(--fg); background: color-mix(in srgb, var(--annotations) 18%, transparent); }
+.box-stats-head { margin: 0 0 0.8rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.box-stats-charts { display: flex; flex-wrap: wrap; gap: 1.2rem 2rem; align-items: flex-start; }
+.box-stats-charts figure { margin: 0; }
+.box-stats-charts figcaption { font-size: 0.85rem; color: var(--muted); margin-bottom: 0.3rem; }
+.box-chart text.tick { fill: var(--muted); font-size: 10px; }
+.box-chart .grid { stroke: var(--line); stroke-width: 1; }
+.box-chart .ref { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; opacity: 0.7; }
+.box-chart .dot { fill: var(--annotations); fill-opacity: 0.35; }
+.box-chart .dot:hover { fill-opacity: 1; stroke: var(--fg); stroke-width: 1.5; }
+.box-chart .frame { fill: var(--raised); }
+.box-chart .cell { fill: var(--annotations); }
+.size-strip .whisker { stroke: var(--muted); stroke-width: 2; }
+.size-strip .iqr { fill: var(--annotations); }
+.size-strip .median { stroke: var(--fg); stroke-width: 2; }
+table.numbers .size-cell { white-space: nowrap; }
+table.numbers .size-strip { display: block; }
+.box-outliers { flex: 1; min-width: 18rem; max-width: 36rem; }
+.outlier-list { list-style: none; margin: 0 0 0.8rem; padding: 0; max-height: 15rem; overflow-y: auto; font-size: 0.85rem; display: grid; gap: 0.2rem; }
+.outlier-list li { border-bottom: 1px dashed var(--line); padding-bottom: 0.2rem; }
+.outlier-image { font-weight: 500; overflow-wrap: anywhere; }

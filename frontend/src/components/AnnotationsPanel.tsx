@@ -1,13 +1,19 @@
-import { Fragment, useState } from "react";
-import { api, type AnnotateState, type AttributeCount, type Config, type InspectionState, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
+import { Fragment, useEffect, useState } from "react";
+import { api, type AnnotateState, type AttributeCount, type Config, type InspectionState, type LabelSizes, type PoolSummary, type RunSummary, type StatusName } from "../api/client";
 import { floatOrNull, formatPercent, usableImages } from "../numbers";
 import { openHere, useWindows } from "../windows";
+import { BoxStatsSection, px, SizeStrip, spreadRange } from "./BoxStats";
 
-/** How far each Label is annotated, the Pool's annotation numbers, Add Label, and inspecting the Pool. */
+/**
+ * How far each Label is annotated, the Pool's annotation numbers, Add Label, and inspecting the Pool;
+ * pulled out, a Label's Box statistics along the bottom.
+ */
 export function AnnotationsPanel(props: {
   pool?: PoolSummary;
   runs?: RunSummary[];
   config?: Config;
+  /** Pulled out over the whole screen: Box statistics of a Label show along the bottom. */
+  expanded?: boolean;
   /** Annotate opened over the Dashboard (ADR 0047): Add Label's "Add and annotate". */
   onAnnotate: (state: AnnotateState) => void;
   onInspect: (inspection: InspectionState) => void;
@@ -19,21 +25,24 @@ export function AnnotationsPanel(props: {
   const { pool, runs, config } = props;
   if (!pool || !config) return <p className="muted">…</p>;
   return (
-    <div className="panel-columns three">
-      <section>
-        <h3>Annotated per Label</h3>
-        <LabelProgress pool={pool} />
-        <AddLabel pool={pool} onAnnotate={props.onAnnotate} onAddAttribute={props.onAddAttribute} />
-      </section>
-      <section>
-        <h3>Annotation numbers</h3>
-        <AnnotationNumbers pool={pool} onEditAttribute={props.onEditAttribute} />
-      </section>
-      <section>
-        <h3>Inspect the Pool</h3>
-        <InspectPool runs={runs ?? []} config={config} onInspect={props.onInspect} />
-      </section>
-    </div>
+    <>
+      <div className="panel-columns three">
+        <section>
+          <h3>Annotated per Label</h3>
+          <LabelProgress pool={pool} />
+          <AddLabel pool={pool} onAnnotate={props.onAnnotate} onAddAttribute={props.onAddAttribute} />
+        </section>
+        <section>
+          <h3>Annotation numbers</h3>
+          <AnnotationNumbers pool={pool} onEditAttribute={props.onEditAttribute} />
+        </section>
+        <section>
+          <h3>Inspect the Pool</h3>
+          <InspectPool runs={runs ?? []} config={config} onInspect={props.onInspect} />
+        </section>
+      </div>
+      {props.expanded && <BoxStatsSection pool={pool} onAnnotate={props.onAnnotate} />}
+    </>
   );
 }
 
@@ -71,6 +80,9 @@ function AnnotationNumbers({ pool, onEditAttribute }: {
   onEditAttribute: (label: string, attribute: AttributeCount) => void;
 }) {
   const { images } = pool;
+  const sizes = useBoxSizes(pool);
+  const spreads = (sizes ?? []).flatMap((s) => (s.size ? [s.size] : []));
+  const range = spreads.length > 0 ? spreadRange(spreads) : null;
   return (
     <>
       <table className="numbers">
@@ -80,6 +92,11 @@ function AnnotationNumbers({ pool, onEditAttribute }: {
             <th className="number">Boxes</th>
             <th className="number">Images with it</th>
             <th className="number" title="Annotated images not checked for this Label yet: annotate for it in the Annotate dialog">To check</th>
+            <th className="number" title="The median Box size √(w·h), in the image's own pixels">Median size px</th>
+            <th title={"Box size √(w·h): the line from p5 to p95, the box from p25 to p75, the mark at the median; " +
+              (range ? `one log axis for every Label, ${range[0]} to ${range[1]} px` : "one log axis for every Label")}>
+              Size p5 · p25–p75 · p95
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -90,10 +107,14 @@ function AnnotationNumbers({ pool, onEditAttribute }: {
                 <td className="number">{count.boxes.toLocaleString()}</td>
                 <td className="number">{count.images.toLocaleString()}</td>
                 <td className="number">{count.to_check.toLocaleString()}</td>
+                <td className="number">{medianOf(count.label, sizes)}</td>
+                <td className="size-cell">
+                  <BoxSize label={count.label} sizes={sizes} range={range} />
+                </td>
               </tr>
               {count.attributes.map((attribute) => (
                 <tr key={`${count.label}-${attribute.name}`} className="attribute-row">
-                  <td colSpan={4}>
+                  <td colSpan={6}>
                     <AttributeBar label={count.label} attribute={attribute} onEdit={() => onEditAttribute(count.label, attribute)} />
                   </td>
                 </tr>
@@ -118,6 +139,36 @@ function AnnotationNumbers({ pool, onEditAttribute }: {
       </dl>
     </>
   );
+}
+
+/** Every Label's Box sizes, asked for again when a Label's Boxes or images change. */
+function useBoxSizes(pool: PoolSummary): LabelSizes[] | null {
+  const [sizes, setSizes] = useState<LabelSizes[] | null>(null);
+  const version = pool.label_counts.map((c) => `${c.label}:${c.boxes}:${c.images}`).join(",");
+  useEffect(() => {
+    let live = true;
+    void api.GET("/api/pool/box-sizes").then(({ data }) => {
+      if (live && data) setSizes(data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return sizes;
+}
+
+/** A Label's Box size strip: "…" while the image sizes are read, "–" without Boxes. */
+function BoxSize(props: { label: string; sizes: LabelSizes[] | null; range: [number, number] | null }) {
+  if (props.sizes === null) return <span className="muted">…</span>;
+  const size = props.sizes.find((s) => s.label === props.label)?.size;
+  if (!size || !props.range) return <span className="muted">–</span>;
+  return <SizeStrip label={props.label} size={size} range={props.range} width={90} />;
+}
+
+function medianOf(label: string, sizes: LabelSizes[] | null): string {
+  if (sizes === null) return "…";
+  const size = sizes.find((s) => s.label === label)?.size;
+  return size ? px(size.median) : "–";
 }
 
 /**
