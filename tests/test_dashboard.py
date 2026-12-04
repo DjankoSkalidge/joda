@@ -830,3 +830,19 @@ def test_box_sizes_give_every_labels_size_spread_in_the_label_sets_order(tmp_pat
     # a.jpg is 40 × 30: the dog Box is 4 × 3, √12 px
     assert round(sizes[1]["size"]["median"], 2) == 3.46
     assert sizes[2]["size"] is None
+
+
+def test_the_summary_and_the_sort_nudge_count_the_values_boxes_have(tmp_path):
+    folder = project(tmp_path)
+    pool = Pool.open(folder / "pool")
+    pool.add_attribute("cat", "colour", ["black", "white"])
+    cat = Box("cat", .5, .5, .2, .2)
+    pool.save_annotation("d.jpg", [cat.with_value("colour", "black"), cat.with_value("colour", "white"), cat])
+    c = client(folder)
+
+    counts = c.get("/api/project").json()["pool"]["label_counts"][0]["attributes"][0]
+
+    # a.jpg's two cat Boxes and one of d.jpg's are unset
+    assert counts["choices"] == [{"choice": "black", "boxes": 1}, {"choice": "white", "boxes": 1}]
+    assert counts["unset"] == 3
+    assert c.get("/api/nudge").json()["sort"] == {"boxes_left": 3}

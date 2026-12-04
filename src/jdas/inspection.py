@@ -107,8 +107,9 @@ class PoolBoxes:
         return (GroundTruthStatus.ANNOTATED if judged else GroundTruthStatus.BACKGROUND), boxes
 
     def _named(self, box: Box) -> Box:
+        # A Box whose class is its own Label stays as it is, values and all: the Pool summary counts them.
         name = self.classes.of(box)
-        return box if name is None else Box(name, box.cx, box.cy, box.w, box.h)
+        return box if name is None or name == box.label else Box(name, box.cx, box.cy, box.w, box.h)
 
     def in_test_reserve(self, name: str) -> bool:
         return self.pool.is_reserved(name)
