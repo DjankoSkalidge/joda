@@ -10,6 +10,7 @@ memory only: everything that lasts is in the Project's files.
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import shutil
 import shlex
@@ -35,8 +36,13 @@ from jdas.dashboard.models import (
     ReshufflePreview,
     ReshuffleRequest,
     AttributeRequest,
+    ClassBoxes,
+    ClassMap,
+    ClassMapPreview,
     SortBoxesCommandRequest,
     TrainRequest,
+    UnheldBoxes,
+    class_map_json,
 )
 from jdas.dashboard.reading import run_tests, trained_from_pool
 from jdas.errors import JdasError
@@ -50,7 +56,8 @@ from jdas.project_layout import POOL_DIR, RUNS_DIR
 from jdas.project_log import append_run_event, now
 from jdas.sorting import sort_boxes_args as sort_command_args
 from jdas.attribute_changes import ASKS, AttributeChange, log_attribute
-from jdas.classes import choose_classes
+from jdas.atomic import atomic_replace
+from jdas.classes import choose_classes, class_map
 from jdas.device.serve import LINK_PREFIX
 from jdas.reshuffle import scored_runs
 from jdas.training_run import (
@@ -75,6 +82,7 @@ from jdas.yolo_folder import check_yolo_folder
 JDAS = [sys.executable, "-m", "jdas"]
 PICK_FOLDER = [sys.executable, "-m", "jdas.dashboard.pick_folder"]
 _TAIL_BYTES = 64 * 1024
+CLASS_MAPS_DIR = "class_maps"  # in the Project: the Class map each run started here trains on (ADR 0051)
 
 
 class Refused(JdasError):
@@ -457,6 +465,13 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
             classes.check_sorted(pool, pool.images(), "train by it")
         except JdasError as e:
             raise Refused(str(e)) from None
+    map_file = None
+    if request.class_map is not None:
+        if only is not None or request.by_attribute:
+            raise BadRequest("a Class map names the classes and their Labels; send it without only_labels or "
+                             "by_attribute")
+        _check_class_map(project, request.class_map)
+        map_file = project / CLASS_MAPS_DIR / f"{name}.json"
     try:  # checked as train will, so a bad value is refused before anything starts
         run_settings(family, request.options, model)
     except ValueError as e:
@@ -478,11 +493,44 @@ def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
         *_opt("without-folders", ",".join(without) if without is not None else None),
         *_opt("classes", ",".join(f"{label}:{attribute}" for label, attribute in request.by_attribute.items())
               if request.by_attribute else None),
+        *_opt("classes-file", str(map_file) if map_file else None),
         *options,
         "-y",  # nobody is at a terminal to answer (ADR 0013)
         "--", str(project),
     ]
+    if map_file is not None and request.class_map is not None:  # last: nothing is written for a refused run
+        map_file.parent.mkdir(exist_ok=True)
+        with atomic_replace(map_file) as tmp:
+            tmp.write_text(json.dumps(class_map_json(request.class_map), indent=2) + "\n")
     return args, name
+
+
+def _check_class_map(project: Path, classes: ClassMap) -> None:
+    """Refuse a Class map as train would, before anything starts: 400 for the map, 409 for the Pool's Boxes."""
+    pool = Pool.open(project / POOL_DIR)
+    try:
+        chosen = class_map(class_map_json(classes), pool)
+    except JdasError as e:
+        raise BadRequest(str(e)) from None
+    try:
+        chosen.check_sorted(pool, pool.images(), "train by it")
+    except JdasError as e:
+        raise Refused(str(e)) from None
+
+
+def class_map_preview(project: Path, classes: ClassMap) -> ClassMapPreview:
+    """What `classes` makes of the Pool's Boxes now: each class's Boxes, and those in no class (ADR 0051)."""
+    pool = Pool.open(project / POOL_DIR)
+    try:
+        chosen = class_map(class_map_json(classes), pool)
+    except JdasError as e:
+        return ClassMapPreview(problem=str(e), classes=[], unheld=[])
+    counts, unheld = chosen.held(pool, pool.images())
+    return ClassMapPreview(
+        problem=None,
+        classes=[ClassBoxes(name=c.name, label=c.label, boxes=counts[c.name]) for c in chosen.classes],
+        unheld=[UnheldBoxes(label=group.label, values=dict(group.values), boxes=group.boxes) for group in unheld],
+    )
 
 
 def test_args(project: Path, run_dirs: list[Path]) -> list[str]:

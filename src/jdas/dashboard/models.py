@@ -531,6 +531,50 @@ class AttributeChanged(BaseModel):
     boxes: int = Field(description="Boxes whose values the change changed")
 
 
+class ClassSpec(BaseModel):
+    """One class of a Class map: a Label's Boxes with these values (ADR 0051)."""
+
+    label: str
+    values: dict[str, str | list[str]] = Field(
+        default={}, description="{Attribute: a Choice, or a list of them} its Boxes have one of; empty: all of them")
+
+    model_config = {"extra": "forbid"}
+
+
+ClassMap = dict[str, ClassSpec]  # class name -> its class, in class-ID order (ADR 0051)
+
+
+def class_map_json(classes: ClassMap) -> dict:
+    """The Class map as its JSON file holds it."""
+    return {name: spec.model_dump(exclude_defaults=True) for name, spec in classes.items()}
+
+
+class ClassMapRequest(BaseModel):
+    class_map: ClassMap
+
+
+class ClassBoxes(BaseModel):
+    name: str
+    label: str
+    boxes: int = Field(description="Boxes in the Pool's annotated images this class holds")
+
+
+class UnheldBoxes(BaseModel):
+    """Boxes of a Label the map names that are in no class, alike in the values its classes ask for."""
+
+    label: str
+    values: dict[str, str | None] = Field(description="{Attribute: Choice}, null where the Box has it unset")
+    boxes: int
+
+
+class ClassMapPreview(BaseModel):
+    """What a Class map makes of the Pool now (ADR 0051)."""
+
+    problem: str | None = Field(description="why the map itself is refused; then classes and unheld are empty")
+    classes: list[ClassBoxes]
+    unheld: list[UnheldBoxes] = Field(description="training is refused while there are any")
+
+
 class TrainRequest(BaseModel):
     """`jdas train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config)."""
 
@@ -551,6 +595,10 @@ class TrainRequest(BaseModel):
     by_attribute: dict[str, str] = Field(
         default={}, description="Labels trained by one of their Attributes, {Label: Attribute}: a class per "
         "Choice (train --classes, ADR 0050); empty: each Label is one class"
+    )
+    class_map: ClassMap | None = Field(
+        default=None, description="the classes to train on, by name in class-ID order, each a Label's Boxes with "
+        "some values (train --classes-file, ADR 0051); not with only_labels or by_attribute. Null: none"
     )
     options: dict[str, int | float | str] = Field(
         default={},

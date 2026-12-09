@@ -42,6 +42,7 @@ from jdas.dashboard.commands import (
     reshuffle_args,
     reshuffle_preview,
     change_attribute,
+    class_map_preview,
     sort_boxes_args,
     test_args,
     stop_run,
@@ -80,6 +81,8 @@ from jdas.dashboard.models import (
     LogEvent,
     BackgroundRatio,
     BoxStats,
+    ClassMapPreview,
+    ClassMapRequest,
     LabelSizes,
     Nudges,
     PickedFolder,
@@ -486,6 +489,11 @@ def create_app(
     def stop_command(id: str) -> None:
         """End annotate on another device (annotate --remote), or a sort-boxes session, that this server started."""
         commands.stop(id)
+
+    @app.post("/api/class-map/preview", name="previewClassMap", dependencies=[Depends(signed_in)])
+    def preview_class_map(request: ClassMapRequest) -> ClassMapPreview:
+        """What a Class map makes of the Pool now: each class's Boxes, and those in no class (ADR 0051)."""
+        return class_map_preview(project, request.class_map)
 
     @app.post("/api/commands/train", name="startTrain", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)

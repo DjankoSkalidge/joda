@@ -35,7 +35,8 @@ A Project is one folder holding a Pool and the Training runs made from it (ADR 0
 cats/
 ├── jdas_project.json   marks the folder as a Project (a version, a date, and its name if set)
 ├── pool/               the Pool: images, jdas_metadata.json, manifest.txt
-└── runs/               Training runs: 001-yolo26m/, 002-…
+├── runs/               Training runs: 001-yolo26m/, 002-…
+└── class_maps/         the Class map of each run the Dashboard started with one (ADR 0051)
 ```
 
 `init` is the only way to start a Pool: `annotate` and `add-to-pool` refuse a folder without a
@@ -337,6 +338,21 @@ all) or go Back. Every decision is saved at once, so sorting can take several se
   and shows them read-only. New Boxes start unset. An unset value never makes an image Incomplete.
 - **Training by one:** `jdas train ... --classes hand:orientation` makes each Choice a class of its
   own (`hand_left`, `hand_right`); see *Train*.
+- **Training by several:** `jdas train ... --classes-file map.json` trains on the classes a Class
+  map names (ADR 0051): each one Label's Boxes with the values you give it, in the map's order.
+  A value is a Choice, or a list of Choices the class takes any of (`["ferrari", "lamborghini"]`).
+  Only the Labels it names are trained on, and every Box of them must be in exactly one class:
+
+  ```json
+  {"hand_left_adult":  {"label": "hand", "values": {"orientation": "left", "maturity": "adult"}},
+   "hand_right_adult": {"label": "hand", "values": {"orientation": "right", "maturity": "adult"}},
+   "hand_young":       {"label": "hand", "values": {"maturity": ["baby", "kid"]}},
+   "dog":              {"label": "dog"}}
+  ```
+
+  In the Train dialog, *custom classes…* under a Label builds the map: a row per class, with its
+  name and the Choices it takes per Attribute (none ticked: *any*), and the Boxes each holds. Boxes in no class are
+  listed, each with a button that adds a class for them; training waits until there are none.
 - **On the Dashboard:** *Add Attribute* in the Annotations panel adds one and can start sorting at
   once; under each Label a bar per Attribute counts its Choices and unset Boxes, and clicking it
   edits the Attribute. While any value is unset, *Sort Boxes* loops on the Annotations hexagon.
@@ -377,6 +393,7 @@ Each runs through `uvx` in an environment of its own, so PyTorch is never part o
 | `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
 | `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Background image, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
 | `--classes LABEL:ATTRIBUTE` | Pool only: train these Labels by an Attribute, comma-separated, e.g. `hand:orientation`: each Choice is a class of its own (`hand_left`, `hand_right`), in the Label's place. Refused while any Box of the Label has it unset. The run records its classes; `jdas test`, inspect and `--suggest-from` read the Pool's Boxes as them; `--suggest-from` such a run suggests plain `hand` Boxes, leaving orientation for Sort Boxes. Each class has its own scores and threshold. A run whose Choice was renamed or removed since keeps its scores, but cannot be tested again (ADR 0050) |
+| `--classes-file MAP.json` | Pool only: train on the classes a Class map names, in its order, each a Label's Boxes with some values (see *Attributes*). Only the Labels it names are trained on; refused while a Box of them is in no class, and with `--classes` or `--only-labels`. The Dashboard keeps the map of each run it starts in `class_maps/` in the Project (ADR 0051) |
 | `--without-folders FOLDERS` | Pool only: leave out the pictures picked from these Source folders (as add-to-pool recorded them in the Manifest), comma-separated, with everything under them; `by-hand` names the pictures added by hand or dropped on the Dashboard. Only train and val lose them: the test Split is still the whole Test reserve, so the scores compare with every run (ADR 0028) |
 
 **From a Pool**, each Training run gets its own YOLO Training set in `training_set/` inside its

@@ -635,6 +635,28 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--failed
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
 /* Train dialog: a Label, and whether it is one class or a class per Choice of an Attribute (ADR 0050) */
 .field-row.by-attribute { grid-template-columns: minmax(6rem, auto) 1fr; align-items: center; margin-bottom: 0.4rem; }
+/* Train dialog: a Label's own classes, a row each, and its Boxes in no class (ADR 0051) */
+.class-map { margin: 0 0 0.8rem; padding-left: 0.8rem; border-left: 2px solid var(--line); }
+.class-map table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.class-map th { color: var(--muted); font-weight: 500; font-size: 0.8rem; text-align: left; padding: 0.2rem 0.3rem; }
+.class-map td { padding: 0.15rem 0.3rem; }
+.class-map td input, .class-map td select { width: 100%; min-width: 0; }
+.class-map .num { text-align: right; width: 3.5rem; }
+/* A class's Choices of one Attribute: a button naming them, over a list of checkboxes */
+.choice-picker { position: relative; }
+.choice-picker > button {
+  width: 100%; text-align: left; background: #000; border: 1px solid var(--line); border-radius: 6px;
+  padding: 0.5rem 0.65rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.choice-picker > button.is-any { color: var(--muted); }
+.choice-menu {
+  position: absolute; z-index: 5; top: calc(100% + 2px); left: 0; min-width: 100%; display: grid; gap: 0.25rem;
+  padding: 0.5rem 0.65rem; background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
+}
+.choice-menu label { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; cursor: pointer; }
+.choice-menu .hint { margin: 0.2rem 0 0; font-size: 0.75rem; }
+.class-map .unheld { margin: 0.5rem 0 0; }
+.class-map .unheld ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
 /* A field whose help shows on hovering or focusing the ? beside its name, over the field below it */
 .has-tip { position: relative; }
 .field-label { display: flex; align-items: center; gap: 0.4rem; }

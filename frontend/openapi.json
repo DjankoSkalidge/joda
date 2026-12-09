@@ -990,6 +990,119 @@
         "title": "ChoiceCount",
         "type": "object"
       },
+      "ClassBoxes": {
+        "properties": {
+          "boxes": {
+            "description": "Boxes in the Pool's annotated images this class holds",
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "boxes"
+        ],
+        "title": "ClassBoxes",
+        "type": "object"
+      },
+      "ClassMapPreview": {
+        "description": "What a Class map makes of the Pool now (ADR 0051).",
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/ClassBoxes"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the map itself is refused; then classes and unheld are empty",
+            "title": "Problem"
+          },
+          "unheld": {
+            "description": "training is refused while there are any",
+            "items": {
+              "$ref": "#/components/schemas/UnheldBoxes"
+            },
+            "title": "Unheld",
+            "type": "array"
+          }
+        },
+        "required": [
+          "problem",
+          "classes",
+          "unheld"
+        ],
+        "title": "ClassMapPreview",
+        "type": "object"
+      },
+      "ClassMapRequest": {
+        "properties": {
+          "class_map": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClassSpec"
+            },
+            "title": "Class Map",
+            "type": "object"
+          }
+        },
+        "required": [
+          "class_map"
+        ],
+        "title": "ClassMapRequest",
+        "type": "object"
+      },
+      "ClassSpec": {
+        "additionalProperties": false,
+        "description": "One class of a Class map: a Label's Boxes with these values (ADR 0051).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "default": {},
+            "description": "{Attribute: a Choice, or a list of them} its Boxes have one of; empty: all of them",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "ClassSpec",
+        "type": "object"
+      },
       "Command": {
         "description": "A jdas command this server started. Kept in its memory only, until it stops (ADR 0015).",
         "properties": {
@@ -4924,6 +5037,21 @@
             "title": "By Attribute",
             "type": "object"
           },
+          "class_map": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ClassSpec"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the classes to train on, by name in class-ID order, each a Label's Boxes with some values (train --classes-file, ADR 0051); not with only_labels or by_attribute. Null: none",
+            "title": "Class Map"
+          },
           "count": {
             "anyOf": [
               {
@@ -5053,6 +5181,41 @@
           "family"
         ],
         "title": "TrainRequest",
+        "type": "object"
+      },
+      "UnheldBoxes": {
+        "description": "Boxes of a Label the map names that are in no class, alike in the values its classes ask for.",
+        "properties": {
+          "boxes": {
+            "title": "Boxes",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "{Attribute: Choice}, null where the Box has it unset",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "label",
+          "values",
+          "boxes"
+        ],
+        "title": "UnheldBoxes",
         "type": "object"
       },
       "ValidationError": {
@@ -5885,6 +6048,75 @@
           }
         },
         "summary": "Changeattribute"
+      }
+    },
+    "/api/class-map/preview": {
+      "post": {
+        "description": "What a Class map makes of the Pool now: each class's Boxes, and those in no class (ADR 0051).",
+        "operationId": "previewClassMap",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassMapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassMapPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Previewclassmap"
       }
     },
     "/api/commands": {

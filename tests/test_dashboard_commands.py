@@ -604,6 +604,53 @@ def test_train_by_an_attribute_is_refused_before_it_starts(project, commands, by
     assert commands.list() == []
 
 
+SIZES = {"big_cat": {"label": "cat", "values": {"size": "big"}},
+         "small_cat": {"label": "cat", "values": {"size": "small"}}}
+
+
+def test_train_passes_a_class_map_it_keeps_in_the_project(project, commands):
+    a_sized_cat(project)
+    c = client(project, commands)
+
+    detail = finished(c, commands, post(c, "/api/commands/train",
+                                        {"family": "yolo", "name": "007-sizes", "class_map": SIZES}))
+
+    kept = project / "class_maps" / "007-sizes.json"
+    assert f"--classes-file={kept}" in args_of(detail)
+    assert list(json.loads(kept.read_text())) == ["big_cat", "small_cat"]  # in class-ID order
+    assert json.loads(kept.read_text())["big_cat"] == SIZES["big_cat"]
+
+
+@pytest.mark.parametrize(("body", "size", "status"), [
+    ({"class_map": {"x": {"label": "fox"}}}, "big", 400),
+    ({"class_map": SIZES, "only_labels": ["cat"]}, "big", 400),
+    ({"class_map": SIZES, "by_attribute": {"cat": "size"}}, "big", 400),
+    ({"class_map": {"x": {"label": "cat", "colour": "red"}}}, "big", 422),
+    ({"class_map": {"big_cat": SIZES["big_cat"]}}, "small", 409),  # the small cat is in no class
+    ({"class_map": SIZES}, None, 409),  # unset
+])
+def test_train_with_a_class_map_is_refused_before_it_starts(project, commands, body, size, status):
+    a_sized_cat(project, size)
+
+    response = post(client(project, commands), "/api/commands/train", {"family": "yolo", **body})
+
+    assert response.status_code == status
+    assert commands.list() == []
+    assert not (project / "class_maps").exists()
+
+
+def test_a_class_map_preview_counts_each_class_and_the_boxes_in_none(project, commands):
+    a_sized_cat(project, "small")
+    c = client(project, commands)
+
+    preview = post(c, "/api/class-map/preview", {"class_map": {"big_cat": SIZES["big_cat"]}}).json()
+
+    assert preview == {"problem": None, "classes": [{"name": "big_cat", "label": "cat", "boxes": 0}],
+                       "unheld": [{"label": "cat", "values": {"size": "small"}, "boxes": 1}]}
+    refused = post(c, "/api/class-map/preview", {"class_map": {"x": {"label": "fox"}}}).json()
+    assert "not in the Label set" in refused["problem"]
+
+
 def test_train_passes_without_folders(project, commands):
     c = client(project, commands)
 

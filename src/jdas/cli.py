@@ -391,8 +391,9 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "--classes-file", type=Path, metavar="MAP.json",
             help="train on the classes this Class map names, in its order: each a Label's Boxes with some values, "
             'such as {"hand_left_adult": {"label": "hand", "values": {"orientation": "left", "maturity": '
-            '"adult"}}}; only those Labels are trained on, and every Box of them must be in one class. Not with '
-            "--classes or --only-labels (ADR 0051)",
+            '"adult"}}}; a value may list several Choices, such as "maturity": ["baby", "kid"]. Only those '
+            "Labels are trained on, and every Box of them must be in one class. Not with --classes or "
+            "--only-labels (ADR 0051)",
         )
         pool.add_argument(
             "--without-folders", type=_parse_folders, metavar="FOLDERS",

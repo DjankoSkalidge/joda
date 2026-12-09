@@ -1,7 +1,11 @@
-import { useState } from "react";
-import { api, started, type Config, type FamilyConfig, type OptionConfig, type TrainRequest } from "../api/client";
+import { useEffect, useState } from "react";
+import {
+  api, started, type ClassMapPreview, type Config, type FamilyConfig, type OptionConfig, type TrainRequest,
+} from "../api/client";
+import { buildClassMap, CUSTOM, seedRows, type ClassRow, type LabelAttribute } from "../classMap";
 import { floatOrNull, formatPercent, intOrNull } from "../numbers";
 import { useSubmit } from "../useSubmit";
+import { ClassMapEditor } from "./ClassMapEditor";
 import { LabelTip, tipId } from "./LabelTip";
 import { DialogForm } from "./Modal";
 
@@ -13,7 +17,7 @@ export function TrainDialog(props: {
   open: boolean;
   config?: Config;
   labels?: string[];
-  attributes?: Record<string, string[]>; // each Label's Attributes, to train it by one (ADR 0050)
+  attributes?: Record<string, LabelAttribute[]>; // each Label's Attributes, to train it by them (ADRs 0050, 0051)
   withoutFolders: string[] | null; // Source folders switched off in the Pool panel (ADR 0028)
   folderCount: number;
   onShowFolders: () => void;
@@ -38,9 +42,26 @@ export function TrainDialog(props: {
   const narrowed = trained.length < labels.length;
   const toggleLabel = (label: string) =>
     setLeftOut((now) => (now.includes(label) ? now.filter((l) => l !== label) : [...now, label]));
-  const [by, setBy] = useState<Record<string, string>>({}); // Labels trained by an Attribute: a class per Choice
-  const byAttribute = Object.fromEntries(Object.entries(by).filter(([label, a]) => a && trained.includes(label)));
-  const sortable = trained.filter((label) => (props.attributes?.[label] ?? []).length > 0);
+  // Per Label: "" as itself, an Attribute (a class per Choice), or CUSTOM (classes of its own: a Class map).
+  const [by, setBy] = useState<Record<string, string>>({});
+  const [rows, setRows] = useState<Record<string, ClassRow[]>>({}); // each CUSTOM Label's classes
+  const attributes = props.attributes ?? {};
+  const byAttribute = Object.fromEntries(
+    Object.entries(by).filter(([label, a]) => a && a !== CUSTOM && trained.includes(label)),
+  );
+  const sortable = trained.filter((label) => (attributes[label] ?? []).length > 0);
+  const custom = trained.filter((label) => by[label] === CUSTOM);
+  const classMap = custom.length > 0 ? buildClassMap(trained, by, rows, attributes) : null;
+  const preview = useClassMapPreview(props.open && classMap && !classMap.problem ? classMap.map : null);
+  const mapProblem = classMap?.problem ?? preview?.problem ?? null;
+  const unheld = classMap ? (preview?.unheld ?? []) : [];
+  const counts = preview ? Object.fromEntries(preview.classes.map((c) => [c.name, c.boxes])) : undefined;
+  const chooseClasses = (label: string, how: string) => {
+    if (how === CUSTOM && !rows[label]) {
+      setRows((now) => ({ ...now, [label]: seedRows(label, attributes[label] ?? [], by[label]) }));
+    }
+    setBy((now) => ({ ...now, [label]: how }));
+  };
   const { sending, problem, send } = useSubmit();
 
   const chosen = families.find((f) => f.name === family) ?? families[0];
@@ -63,9 +84,10 @@ export function TrainDialog(props: {
       backgrounds: floatOrNull(backgrounds),
       count: intOrNull(count),
       seed: intOrNull(seed),
-      only_labels: narrowed ? trained : null,
+      only_labels: narrowed && !classMap ? trained : null, // a Class map names its Labels itself
       without_folders: props.withoutFolders,
-      by_attribute: byAttribute,
+      by_attribute: classMap ? {} : byAttribute,
+      class_map: classMap ? classMap.map : null,
       options: Object.fromEntries(
         options
           .filter((o) => !disabled(o))
@@ -90,7 +112,8 @@ export function TrainDialog(props: {
       onSubmit={() => void submit()}
       problem={problem}
       actions={
-        <button type="submit" className="primary" disabled={sending || !chosen || trained.length === 0} title={trained.length === 0 ? "Tick at least one Label" : undefined}>
+        <button type="submit" className="primary" disabled={sending || !chosen || trained.length === 0 || !!mapProblem || unheld.length > 0}
+          title={trained.length === 0 ? "Tick at least one Label" : mapProblem ?? (unheld.length > 0 ? "Some Boxes are in no class" : undefined)}>
           Start training
         </button>
       }
@@ -152,7 +175,7 @@ export function TrainDialog(props: {
         <label htmlFor="train-note">Why this run</label>
         <input id="train-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. fixed loose Boxes" />
       </div>
-      <details className="advanced" open={narrowed || Object.keys(byAttribute).length > 0 || undefined}>
+      <details className="advanced" open={narrowed || Object.keys(byAttribute).length > 0 || !!classMap || undefined}>
         <summary>Advanced</summary>
         {labels.length > 1 && (
           <fieldset className="field">
@@ -176,19 +199,42 @@ export function TrainDialog(props: {
           <fieldset className="field">
             <legend>Classes</legend>
             {sortable.map((label) => (
-              <div key={label} className="field-row by-attribute">
-                <span>{label}</span>
-                <select aria-label={`${label}'s classes`} value={by[label] ?? ""} onChange={(e) => setBy((now) => ({ ...now, [label]: e.target.value }))}>
-                  <option value="">as {label}</option>
-                  {(props.attributes?.[label] ?? []).map((attribute) => (
-                    <option key={attribute} value={attribute}>by {attribute}</option>
-                  ))}
-                </select>
+              <div key={label}>
+                <div className="field-row by-attribute">
+                  <span>{label}</span>
+                  <select aria-label={`${label}'s classes`} value={by[label] ?? ""} onChange={(e) => chooseClasses(label, e.target.value)}>
+                    <option value="">as {label}</option>
+                    {(attributes[label] ?? []).map((attribute) => (
+                      <option key={attribute.name} value={attribute.name}>by {attribute.name}</option>
+                    ))}
+                    <option value={CUSTOM}>custom classes…</option>
+                  </select>
+                </div>
+                {by[label] === CUSTOM && (
+                  <ClassMapEditor
+                    label={label}
+                    attributes={attributes[label] ?? []}
+                    rows={rows[label] ?? []}
+                    onChange={(next) => setRows((now) => ({ ...now, [label]: next }))}
+                    counts={counts}
+                    unheld={unheld.filter((group) => group.label === label)}
+                  />
+                )}
               </div>
             ))}
+            {mapProblem && <p className="notice is-problem">{mapProblem}</p>}
+            {classMap && (
+              unheld.some((group) => !custom.includes(group.label)) && (
+                <p className="notice">
+                  {unheld.filter((group) => !custom.includes(group.label)).map((group) => `${group.boxes} ${group.label}`).join(", ")}{" "}
+                  Boxes are in no class: set their values with Sort Boxes.
+                </p>
+              )
+            )}
             <p className="hint">
               By an Attribute, each Choice is a class of its own, such as {sortable[0]}_left; every Box needs it set.
-              Scores compare only with runs on the same classes.
+              Custom classes each take the Boxes with the Choices you pick (any: every Choice), and every Box must be
+              in exactly one. Scores compare only with runs on the same classes.
             </p>
           </fieldset>
         )}
@@ -342,4 +388,23 @@ function batchText(value: unknown): string {
   if (value === "auto") return "auto: the most that fits";
   if (typeof value !== "number") return "";
   return value < 1 ? `${formatPercent(value)} of GPU memory` : String(value);
+}
+
+/** What the Class map makes of the Pool now, asked for 300 ms after it last changed; null while there is none. */
+function useClassMapPreview(map: TrainRequest["class_map"]): ClassMapPreview | null {
+  const key = map ? JSON.stringify(map) : null;
+  const [preview, setPreview] = useState<{ key: string; data: ClassMapPreview } | null>(null);
+  useEffect(() => {
+    if (key === null) return;
+    let stale = false;
+    const timer = window.setTimeout(async () => {
+      const result = await started(api.POST("/api/class-map/preview", { body: { class_map: JSON.parse(key) } }));
+      if (!stale && result.ok) setPreview({ key, data: result.data });
+    }, 300);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [key]);
+  return preview && preview.key === key ? preview.data : null;
 }

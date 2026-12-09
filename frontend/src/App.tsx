@@ -500,7 +500,7 @@ export function App() {
         open={dialog === "train"}
         config={config.data}
         labels={pool?.labels}
-        attributes={Object.fromEntries((pool?.label_counts ?? []).map((count) => [count.label, count.attributes.map((a) => a.name)]))}
+        attributes={Object.fromEntries((pool?.label_counts ?? []).map((count) => [count.label, count.attributes.map((a) => ({ name: a.name, choices: a.choices.map((c) => c.choice) }))]))}
         withoutFolders={withoutFolders(folders, off)}
         folderCount={folders.length}
         onShowFolders={() => {

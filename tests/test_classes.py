@@ -321,6 +321,72 @@ def test_a_training_set_from_a_class_map_trains_its_labels_only(tmp_path):
     assert plan.options["classes"][1] == {"name": "big_cat", "label": "cat", "values": {"age": "old", "size": "big"}}
 
 
+def bred(folder):
+    """sized cats given a breed too: by their number, tabby, siamese and persian in turn."""
+    pool = sized(folder)
+    pool.add_attribute("cat", "breed", ["tabby", "siamese", "persian"])
+    for i in range(90):
+        name = f"p{i:03d}.jpg"
+        box = pool.annotation(name)[0]
+        pool.replace_box(name, box, box.with_value("breed", ["tabby", "siamese", "persian"][i % 3]))
+    return Pool.open(folder)
+
+
+BY_BREED = {
+    "tabby": {"label": "cat", "values": {"breed": "tabby"}},
+    "pedigree": {"label": "cat", "values": {"breed": ["siamese", "persian"]}},
+}
+
+
+def test_a_class_can_hold_several_choices_of_an_attribute(tmp_path):
+    pool = bred(a_pool(tmp_path))
+
+    classes = class_map(BY_BREED, pool)
+
+    assert classes.of(CAT.with_value("breed", "persian")) == "pedigree"
+    assert classes.of(CAT.with_value("breed", "siamese")) == "pedigree"
+    assert classes.of(CAT.with_value("breed", "tabby")) == "tabby"
+    assert classes.record()[1] == {"name": "pedigree", "label": "cat", "values": {"breed": ["siamese", "persian"]}}
+    assert classes.record()[0]["values"] == {"breed": "tabby"}  # one Choice is recorded as before
+    assert classes_of({"classes": classes.record()}) == classes
+    plan = plan_training_set(pool, seed=1, classes=classes)
+    assert plan.boxes("p001.jpg") == [Box("pedigree", 0.5, 0.5, 0.2, 0.2)]
+
+
+@pytest.mark.parametrize(("values", "message"), [
+    ({"breed": []}, "must map each Attribute to a Choice or a list of Choices"),
+    ({"breed": ["siamese", 3]}, "must map each Attribute to a Choice or a list of Choices"),
+    ({"breed": ["siamese", "siamese"]}, "asks for siamese twice"),
+    ({"breed": ["siamese", "sphynx"]}, "has no Choice 'sphynx'"),
+])
+def test_a_class_with_a_bad_list_of_choices_is_refused(tmp_path, values, message):
+    pool = bred(a_pool(tmp_path))
+
+    with pytest.raises(JdasError, match=message):
+        class_map({"x": {"label": "cat", "values": values}}, pool)
+
+
+def test_classes_overlap_when_their_choices_share_one(tmp_path):
+    pool = bred(a_pool(tmp_path))
+    raw = {"a": {"label": "cat", "values": {"breed": ["tabby", "siamese"]}},
+           "b": {"label": "cat", "values": {"breed": ["siamese", "persian"]}}}
+
+    with pytest.raises(JdasError, match="a and b could both hold one cat Box"):
+        class_map(raw, pool)
+    apart = {**raw, "a": {"label": "cat", "values": {"breed": ["tabby"], "size": "big"}}}
+    apart["c"] = {"label": "cat", "values": {"breed": "tabby", "size": "small"}}
+    assert class_map(apart, pool).names == ["a", "b", "c"]
+
+
+def test_a_choice_removed_from_a_list_leaves_the_classes_unresolved(tmp_path):
+    pool = bred(a_pool(tmp_path))
+    classes = class_map(BY_BREED, pool)
+
+    pool.rename_choice("cat", "breed", "persian", "longhair")
+
+    assert classes.missing(pool) == ["the Choice persian of cat's breed"]
+
+
 def test_a_box_in_no_class_stops_training(tmp_path):
     pool = aged(a_pool(tmp_path))
     no_small = {name: spec for name, spec in BY_SIZE_AND_AGE.items() if name != "small_cat"}

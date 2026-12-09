@@ -2,7 +2,8 @@
 
 A run trains on each Label plainly, as its own class, or by one of its Attributes: then each
 Choice is a class of its own, named `label_choice` (hand by orientation: hand_left, hand_right).
-A Class map names each class instead, with the Label and the values its Boxes have (ADR 0051).
+A Class map names each class instead, with the Label and the values its Boxes have: per Attribute,
+a Choice or several (ADR 0051).
 The run records the mapping, so its scores, `jdas test` and inspect read the Pool's Boxes as
 the classes it learned, with the values as they are now. Its Suggestions are Boxes of the Label,
 unset (ADR 0050).
@@ -11,7 +12,7 @@ unset (ADR 0050).
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,15 +24,16 @@ from jdas.training_run import read_record, run_of_model
 
 @dataclass(frozen=True)
 class TrainedClass:
-    """One class: a Label's Boxes that have all of `values`, Attribute to Choice; with none, all of them."""
+    """One class: a Label's Boxes that have, per Attribute in `values`, one of its Choices; with none, all of them."""
 
     name: str
     label: str
-    values: tuple[tuple[str, str], ...] = ()
+    values: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @classmethod
-    def of_values(cls, name: str, label: str, values: Mapping[str, str]) -> TrainedClass:
-        return cls(name, label, tuple(values.items()))
+    def of_values(cls, name: str, label: str, values: Mapping[str, str | Iterable[str]]) -> TrainedClass:
+        """The class of `values`, each Attribute's a Choice or several."""
+        return cls(name, label, tuple((a, (c,) if isinstance(c, str) else tuple(c)) for a, c in values.items()))
 
     @property
     def by_values(self) -> bool:
@@ -39,20 +41,22 @@ class TrainedClass:
         return bool(self.values)
 
     def holds(self, box: Box) -> bool:
-        return box.label == self.label and all(box.value(a) == choice for a, choice in self.values)
+        return box.label == self.label and all(box.value(a) in choices for a, choices in self.values)
 
     def overlaps(self, other: TrainedClass) -> bool:
-        """Whether one Box could be in both: same Label, and no Attribute they ask different Choices of."""
+        """Whether one Box could be in both: same Label, and no Attribute they ask Choices of with none in common."""
         mine = dict(self.values)
-        return self.label == other.label and all(mine.get(a, choice) == choice for a, choice in other.values)
+        return self.label == other.label and all(set(mine.get(a, choices)) & set(choices)
+                                                 for a, choices in other.values)
 
     def describe(self) -> str:
-        return " ".join([self.label, *(f"{a}={choice}" for a, choice in self.values)])
+        return " ".join([self.label, *(f"{a}={'|'.join(choices)}" for a, choices in self.values)])
 
     def record(self) -> dict:
+        """As the run records it: a lone Choice as itself, as before Choice sets; several as a list."""
         record: dict = {"name": self.name, "label": self.label}
         if self.values:
-            record["values"] = dict(self.values)
+            record["values"] = {a: choices[0] if len(choices) == 1 else list(choices) for a, choices in self.values}
         return record
 
 
@@ -111,11 +115,12 @@ class Classes:
                 gone.append(f"the Label {c.label}")
             else:
                 defined = {a.name: a.choices for a in pool.attributes(c.label)}
-                for attribute, choice in c.values:
+                for attribute, choices in c.values:
                     if attribute not in defined:
                         gone.append(f"{c.label}'s Attribute {attribute}")
-                    elif choice not in defined[attribute]:
-                        gone.append(f"the Choice {choice} of {c.label}'s {attribute}")
+                    else:
+                        gone += [f"the Choice {choice} of {c.label}'s {attribute}"
+                                 for choice in choices if choice not in defined[attribute]]
         return list(dict.fromkeys(gone))
 
     def check_resolves(self, pool: Pool, what: str) -> None:
@@ -124,36 +129,66 @@ class Classes:
             raise JdasError(f"{what} trained on classes the Pool no longer has: {', '.join(gone)} was renamed or "
                             "removed since")
 
+    def asked(self) -> dict[str, list[str]]:
+        """Per Label trained on, the Attributes its classes ask for, in order."""
+        asked: dict[str, list[str]] = {}
+        for c in self.classes:
+            asked.setdefault(c.label, [])
+            asked[c.label] += [a for a, _ in c.values if a not in asked[c.label]]
+        return asked
+
+    def held(self, pool: Pool, images: list[str]) -> tuple[dict[str, int], list[Unheld]]:
+        """The Boxes of `images` each class holds, and those of a Label trained on that no class holds."""
+        asked = self.asked()
+        counts = {c.name: 0 for c in self.classes}
+        unheld: dict[tuple[str, tuple[tuple[str, str | None], ...]], int] = {}
+        for name in images:
+            for box in pool.annotation(name) or []:
+                if box.label not in asked:
+                    continue
+                if (held := self.of(box)) is not None:
+                    counts[held] += 1
+                    continue
+                key = (box.label, tuple((a, box.value(a)) for a in asked[box.label]))
+                unheld[key] = unheld.get(key, 0) + 1
+        return counts, [Unheld(label, values, boxes) for (label, values), boxes in unheld.items()]
+
     def check_sorted(self, pool: Pool, images: list[str], what: str) -> None:
         """Refuse while a Box of a Label trained on is in no class: unset, or values no class holds (ADR 0051).
 
         Left out, such a Box would be an object the model learns as background.
         """
-        asked: dict[str, list[str]] = {}  # per Label, the Attributes its classes ask for, in order
-        for c in self.classes:
-            asked.setdefault(c.label, [])
-            asked[c.label] += [a for a, _ in c.values if a not in asked[c.label]]
+        _, unheld = self.held(pool, images)
         unset: dict[tuple[str, str], int] = {}
-        unheld: dict[str, int] = {}
-        for name in images:
-            for box in pool.annotation(name) or []:
-                if box.label not in asked or self.of(box) is not None:
-                    continue
-                missing = next((a for a in asked[box.label] if box.value(a) is None), None)
-                if missing is not None:
-                    unset[(box.label, missing)] = unset.get((box.label, missing), 0) + 1
-                else:
-                    held = " ".join([box.label, *(f"{a}={box.value(a)}" for a in asked[box.label])])
-                    unheld[held] = unheld.get(held, 0) + 1
+        for group in unheld:
+            if (missing := group.unset) is not None:
+                unset[(group.label, missing)] = unset.get((group.label, missing), 0) + group.boxes
         for (label, attribute), count in unset.items():
             raise JdasError(f"{count} {label} {'Box has' if count == 1 else 'Boxes have'} no {attribute}, so "
                             f"no class: set it with 'jdas sort-boxes POOL --label {label} --attribute "
                             f"{attribute}' (deleting the ones that are not {label}s, or adding a Choice such as "
                             f"unknown) before you {what}")
         if unheld:
-            listed = ", ".join(f"{count} {held}" for held, count in unheld.items())
+            listed = ", ".join(f"{group.boxes} {group.describe()}" for group in unheld)
             raise JdasError(f"Boxes in no class: {listed}; add a class for them to the Class map, or widen one, "
                             f"before you {what}")
+
+
+@dataclass(frozen=True)
+class Unheld:
+    """Boxes of one Label in no class, alike in the values its classes ask for (None: unset)."""
+
+    label: str
+    values: tuple[tuple[str, str | None], ...]
+    boxes: int
+
+    @property
+    def unset(self) -> str | None:
+        """The first Attribute asked for that these Boxes have unset."""
+        return next((a for a, choice in self.values if choice is None), None)
+
+    def describe(self) -> str:
+        return " ".join([self.label, *(f"{a}={choice}" for a, choice in self.values)])
 
 
 def choose_classes(pool: Pool, labels: list[str], by: dict[str, str] | None) -> Classes:
@@ -220,21 +255,31 @@ def class_map(raw: object, pool: Pool) -> Classes:
         if unknown := sorted(set(spec) - CLASS_KEYS):
             raise JdasError(f"the class {name} has {', '.join(unknown)}; a class has only label and values")
         label, values = spec["label"], spec.get("values") or {}
-        if not isinstance(values, dict) or not all(isinstance(v, str) for v in values.values()):
-            raise JdasError(f"the values of the class {name} must map each Attribute to a Choice")
+        if not isinstance(values, dict) or not all(_is_choices(v) for v in values.values()):
+            raise JdasError(f"the values of the class {name} must map each Attribute to a Choice or a list of "
+                            'Choices, such as {"breed": ["siamese", "persian"]}')
         if label not in pool.labels:
             raise JdasError(f"the class {name} names {label!r}, not in the Label set ({', '.join(pool.labels)})")
-        for attribute, choice in values.items():
+        chosen = TrainedClass.of_values(name, label, values)
+        for attribute, asked in chosen.values:
             choices = pool.attribute(label, attribute).choices
-            if choice not in choices:
-                raise JdasError(f"the class {name}: {label}'s {attribute} has no Choice {choice!r} "
+            if twice := next((choice for i, choice in enumerate(asked) if choice in asked[:i]), None):
+                raise JdasError(f"the class {name} asks for {twice} twice of {label}'s {attribute}")
+            if unknown := next((choice for choice in asked if choice not in choices), None):
+                raise JdasError(f"the class {name}: {label}'s {attribute} has no Choice {unknown!r} "
                                 f"(it has: {', '.join(choices)})")
-        classes.append(TrainedClass.of_values(name, label, values))
+        classes.append(chosen)
     for i, one in enumerate(classes):
         if other := next((c for c in classes[i + 1:] if one.overlaps(c)), None):
             raise JdasError(f"the classes {one.name} and {other.name} could both hold one {one.label} Box; give "
                             "them different Choices of some Attribute")
     return _checked(pool, Classes(tuple(classes)))
+
+
+def _is_choices(value: object) -> bool:
+    """Whether `value` is a Choice, or a list of at least one."""
+    return isinstance(value, str) or (isinstance(value, list) and bool(value)
+                                      and all(isinstance(v, str) for v in value))
 
 
 def parse_by(values: list[str]) -> dict[str, str]:
@@ -271,7 +316,9 @@ def _recorded_class(c: dict) -> TrainedClass:
     values = c.get("values") or {}
     if c.get("attribute") is not None:  # recorded as ADR 0050 did: one Attribute
         values = {c["attribute"]: c["choice"]}
-    return TrainedClass.of_values(str(c["name"]), str(c["label"]), {str(a): str(v) for a, v in values.items()})
+    return TrainedClass.of_values(str(c["name"]), str(c["label"]),
+                                  {str(a): [str(x) for x in v] if isinstance(v, list) else str(v)
+                                   for a, v in values.items()})
 
 
 def classes_of_model(model: Path, names: list[str]) -> Classes:
