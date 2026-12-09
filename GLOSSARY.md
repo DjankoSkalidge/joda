@@ -19,7 +19,7 @@ A named object class that a Box can be tagged with, e.g. `cat`.
 _Avoid_: Class, category, tag
 
 **Label set**:
-The ordered list of Labels belonging to a Pool. The order determines the class IDs at export; a Label trained by an Attribute is a class per Choice, in its place (`train --classes`, ADR 0050).
+The ordered list of Labels belonging to a Pool. The order determines the class IDs at export; a Label trained by an Attribute is a class per Choice, in its place (`train --classes`, ADR 0050); a Class map sets the classes and their order itself (ADR 0051).
 _Avoid_: Classes, label map
 
 **Background image**:
@@ -33,6 +33,10 @@ _Avoid_: Tag, property, sub-label, Label split (what ADR 0046 did instead)
 **Choice**:
 One of an Attribute's 2 to 6 answers, such as `left` and `right`. Trained by its Attribute, each Choice is a class of its own, named `label_choice` (`hand_left`).
 _Avoid_: Option, value (a Box's value is the Choice it has)
+
+**Class map**:
+A JSON file naming each class a run trains on, in class-ID order: one Label, and the values its Boxes must have (`train --classes-file`, ADR 0051). Every Box of a Label it names must be in exactly one class.
+_Avoid_: Label map, class mapping
 
 **Sort Boxes** (`jdas sort-boxes`):
 Setting one Attribute on a Label's unset Boxes, a Box at a time, with a key per Choice (ADR 0050).

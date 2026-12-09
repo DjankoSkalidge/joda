@@ -33,7 +33,7 @@ class Plan:
     splits: dict[str, list[str]]
     seed: int
     options: Mapping[str, object]  # val, the Background ratio actually used, the Test reserve's settings, the Labels
-    classes: Classes  # what it trains on, by class ID: each a Label, or a Label's Choice (ADR 0050)
+    classes: Classes  # what it trains on, by class ID: each a Label's Boxes, or those with some values (ADR 0051)
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -44,7 +44,7 @@ class Plan:
     def boxes(self, name: str) -> list[Box]:
         """The image's Boxes of the Labels trained on, named by class; Boxes of other Labels are left out (ADR 0017).
 
-        A Label trained by an Attribute gives each Box the class of its Choice (ADR 0050).
+        A Label trained by its values gives each Box the class that holds them (ADRs 0050, 0051).
         """
         return self.classes.boxes(self.pool.annotation(name) or [])
 
@@ -68,6 +68,7 @@ def plan_training_set(
     only_labels: list[str] | None = None,
     without_folders: list[str] | None = None,
     by: dict[str, str] | None = None,
+    classes: Classes | None = None,
 ) -> Plan:
     """Divide the usable images: test is the Test reserve, the rest go to train and val.
 
@@ -77,9 +78,15 @@ def plan_training_set(
     those Labels only (ADR 0017). With `without_folders`, images from those Source
     folders are left out of train and val, but stay in test (ADR 0028). With `by`, those Labels are
     trained by that Attribute: a class per Choice, refused while a Box has it unset (ADR 0050).
+    With `classes`, from a Class map, the run trains on those and on their Labels only (ADR 0051).
     """
-    labels = _chosen_labels(pool, only_labels)
-    classes = choose_classes(pool, labels, by)
+    if classes is None:
+        labels = _chosen_labels(pool, only_labels)
+        classes = choose_classes(pool, labels, by)
+    elif only_labels is not None or by:
+        raise JdasError("a Class map names the classes and their Labels; give it without --only-labels or --classes")
+    else:
+        labels = [label for label in pool.labels if label in classes.labels]
     if count is not None and count < 1:
         raise JdasError(f"--count must be at least 1, got {count}")
     if not 0.0 <= val < 1.0:

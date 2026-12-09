@@ -1,4 +1,4 @@
-"""Training a Label by one of its Attributes: a class per Choice (ADR 0050)."""
+"""Training a Label by its Attributes: a class per Choice (ADR 0050), or as a Class map names them (ADR 0051)."""
 
 import json
 
@@ -8,7 +8,7 @@ from helpers import run as train
 from PIL import Image
 
 from jdas.box import Box
-from jdas.classes import Classes, TrainedClass, choose_classes, classes_of, parse_by
+from jdas.classes import Classes, TrainedClass, choose_classes, class_map, classes_of, parse_by
 from jdas.cli import main
 from jdas.detector import Prediction
 from jdas.errors import JdasError
@@ -19,8 +19,8 @@ from jdas.structure import current_test_fingerprint, plan_training_set
 from jdas.suggestions import open_suggester
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
-BY_SIZE = Classes((TrainedClass("cat_big", "cat", "size", "big"), TrainedClass("cat_small", "cat", "size", "small"),
-                   TrainedClass("dog", "dog")))
+BY_SIZE = Classes((TrainedClass.of_values("cat_big", "cat", {"size": "big"}),
+                   TrainedClass.of_values("cat_small", "cat", {"size": "small"}), TrainedClass("dog", "dog")))
 
 
 def sized(folder, leave_unset=()):
@@ -78,6 +78,14 @@ def test_classes_are_given_as_label_colon_attribute(tmp_path):
 def test_a_run_from_before_attributes_has_its_labels_as_classes():
     assert classes_of({"labels": ["cat", "dog"]}) == Classes.plain(["cat", "dog"])
     assert classes_of({"labels": ["cat_big", "cat_small", "dog"], "classes": BY_SIZE.record()}) == BY_SIZE
+
+
+def test_a_run_from_adr_0050_records_its_attribute_and_choice():
+    recorded = [{"name": "cat_big", "label": "cat", "attribute": "size", "choice": "big"},
+                {"name": "cat_small", "label": "cat", "attribute": "size", "choice": "small"},
+                {"name": "dog", "label": "dog"}]
+
+    assert classes_of({"classes": recorded}) == BY_SIZE
 
 
 def test_renaming_a_choice_leaves_the_classes_unresolved(tmp_path):
@@ -222,3 +230,138 @@ def test_a_model_believes_only_a_record_naming_its_own_classes(tmp_path):
     assert classes_of_model(model, BY_SIZE.names) == BY_SIZE
     assert classes_of_model(model, ["cat", "dog"]) == Classes.plain(["cat", "dog"])  # not this run's export
     assert classes_of_model(tmp_path / "loose.onnx", ["cat"]) == Classes.plain(["cat"])  # no run at all
+
+
+# --- the Class map (ADR 0051) ---------------------------------------------------------------------
+
+def aged(folder, leave=(), pool=None):
+    """sized cats given an age too: every third one young, the rest old."""
+    pool = pool or sized(folder)
+    pool.add_attribute("cat", "age", ["young", "old"])
+    for i in range(90):
+        name = f"p{i:03d}.jpg"
+        if name in leave:
+            continue
+        box = pool.annotation(name)[0]
+        pool.replace_box(name, box, box.with_value("age", "young" if i % 3 == 0 else "old"))
+    return Pool.open(folder)
+
+
+BY_SIZE_AND_AGE = {
+    "kitten": {"label": "cat", "values": {"age": "young"}},
+    "big_cat": {"label": "cat", "values": {"age": "old", "size": "big"}},
+    "small_cat": {"label": "cat", "values": {"age": "old", "size": "small"}},
+}
+
+
+def test_a_class_map_names_each_class_by_its_label_and_values(tmp_path):
+    pool = aged(a_pool(tmp_path))
+
+    classes = class_map(BY_SIZE_AND_AGE, pool)
+
+    assert classes.names == ["kitten", "big_cat", "small_cat"]
+    assert classes.labels == ["cat"]
+    young_big = CAT.with_value("size", "big").with_value("age", "young")
+    old_small = CAT.with_value("size", "small").with_value("age", "old")
+    assert classes.boxes([young_big, old_small, Box("dog", 0.1, 0.1, 0.1, 0.1)]) == [
+        Box("kitten", 0.5, 0.5, 0.2, 0.2), Box("small_cat", 0.5, 0.5, 0.2, 0.2)]  # dog is not in the map
+    assert classes_of({"classes": classes.record()}) == classes
+    assert classes.record()[0] == {"name": "kitten", "label": "cat", "values": {"age": "young"}}
+
+
+def test_a_class_without_values_is_its_whole_label_under_any_name(tmp_path):
+    pool = sized(a_pool(tmp_path))
+
+    classes = class_map({"feline": {"label": "cat"}}, pool)
+
+    assert classes.of(CAT) == "feline"
+    assert not classes.is_plain
+    assert class_map({"cat": {"label": "cat", "values": {}}}, pool).is_plain
+
+
+@pytest.mark.parametrize(("raw", "message"), [
+    ([], "a Class map is a JSON object"),
+    ({"a,b": {"label": "cat"}}, "must not be blank or have a comma"),
+    ({"x": {"values": {}}}, "needs a Label"),
+    ({"x": {"label": "cat", "colour": "red"}}, "has colour; a class has only label and values"),
+    ({"x": {"label": "bird"}}, "names 'bird', not in the Label set"),
+    ({"x": {"label": "cat", "values": {"colour": "red"}}}, "cat has no Attribute 'colour'"),
+    ({"x": {"label": "cat", "values": {"size": "huge"}}}, "has no Choice 'huge'"),
+    ({"dog": {"label": "cat"}}, "the class dog would have the name of a Label"),
+    ({"a": {"label": "cat", "values": {"size": "big"}}, "b": {"label": "cat", "values": {"age": "old"}}},
+     "a and b could both hold one cat Box"),
+    ({"a": {"label": "cat"}, "b": {"label": "cat", "values": {"age": "old"}}}, "a and b could both hold"),
+])
+def test_a_class_map_is_refused_when(tmp_path, raw, message):
+    pool = aged(a_pool(tmp_path))
+
+    with pytest.raises(JdasError, match=message):
+        class_map(raw, pool)
+
+
+def test_a_class_map_naming_a_class_twice_is_refused(tmp_path):
+    from jdas.classes import read_class_map
+
+    path = tmp_path / "map.json"
+    path.write_text('{"a": {"label": "cat"}, "a": {"label": "dog"}}')
+
+    with pytest.raises(JdasError, match="a is named twice"):
+        read_class_map(path, sized(a_pool(tmp_path)))
+
+
+def test_a_training_set_from_a_class_map_trains_its_labels_only(tmp_path):
+    pool = aged(a_pool(tmp_path))
+
+    plan = plan_training_set(pool, seed=1, classes=class_map(BY_SIZE_AND_AGE, pool))
+
+    assert plan.labels == ["kitten", "big_cat", "small_cat"]
+    assert plan.boxes("p000.jpg") == [Box("kitten", 0.5, 0.5, 0.2, 0.2)]
+    assert plan.boxes("p004.jpg") == [Box("big_cat", 0.5, 0.5, 0.2, 0.2)]
+    assert plan.options["only_labels"] == ["cat"]
+    assert plan.options["classes"][1] == {"name": "big_cat", "label": "cat", "values": {"age": "old", "size": "big"}}
+
+
+def test_a_box_in_no_class_stops_training(tmp_path):
+    pool = aged(a_pool(tmp_path))
+    no_small = {name: spec for name, spec in BY_SIZE_AND_AGE.items() if name != "small_cat"}
+
+    with pytest.raises(JdasError, match=r"Boxes in no class: \d+ cat age=old size=small; add a class"):
+        plan_training_set(pool, seed=1, classes=class_map(no_small, pool))
+
+
+def test_a_box_with_a_value_a_class_asks_for_unset_points_at_sort_boxes(tmp_path):
+    pool = aged(a_pool(tmp_path), leave=("p004.jpg",))
+
+    with pytest.raises(JdasError, match="1 cat Box has no age.*--attribute age"):
+        plan_training_set(pool, seed=1, classes=class_map(BY_SIZE_AND_AGE, pool))
+
+
+def test_a_class_map_cannot_go_with_only_labels_or_classes(tmp_path):
+    pool = aged(a_pool(tmp_path))
+
+    with pytest.raises(JdasError, match="without --only-labels or --classes"):
+        plan_training_set(pool, seed=1, only_labels=["cat"], classes=class_map(BY_SIZE_AND_AGE, pool))
+
+
+def test_train_and_test_with_a_class_map(tmp_path):
+    folder = project(tmp_path)
+    aged(folder / "pool", pool=Pool.open(folder / "pool"))
+    path = tmp_path / "map.json"
+    path.write_text(json.dumps(BY_SIZE_AND_AGE))
+
+    code, _, _ = train(["yolo", str(folder / "pool"), "-y", "--classes-file", str(path)])
+
+    assert code == 0
+    run = record(folder)
+    assert run["labels"] == ["kitten", "big_cat", "small_cat"]
+    classes = classes_of(run)
+    assert run["test_fingerprint"] == current_test_fingerprint(Pool.open(folder / "pool"), classes)
+
+    pool = Pool.open(folder / "pool")  # p019 is reserved: old and small, made young
+    box = pool.annotation("p019.jpg")[0]
+    pool.replace_box("p019.jpg", box, box.with_value("age", "young"))
+    assert main(["test", str(folder), "001-yolo26m"], trainer=FakeTrainer()) == 0
+
+    tests = next((folder / "runs" / "001-yolo26m" / "tests").iterdir()) / "training_set"
+    assert '0: "kitten"' in (tests / "data.yaml").read_text()
+    assert (tests / "labels" / "test" / "p019.txt").read_text().startswith("0 ")  # a kitten now: class 0

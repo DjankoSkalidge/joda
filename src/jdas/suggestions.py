@@ -49,7 +49,7 @@ class Suggester:
             if threshold is None or prediction.confidence < threshold:
                 continue
             trained = self.classes.named(box.label)
-            by_choice = trained is not None and trained.attribute is not None
+            by_choice = trained is not None and trained.by_values
             label = trained.label if trained is not None else box.label  # a class stands for its Label, unset
             left, top = max(box.cx - box.w / 2, 0), max(box.cy - box.h / 2, 0)
             right, bottom = min(box.cx + box.w / 2, 1), min(box.cy + box.h / 2, 1)

@@ -27,7 +27,7 @@ from jdas.project_log import now as log_now
 from jdas.annotate_setup import AnnotateOptions, open_annotation
 from jdas.annotation import AnnotationSession, Summary, log_annotate
 from jdas.attribute_changes import ACTIONS
-from jdas.classes import parse_by
+from jdas.classes import parse_by, read_class_map
 from jdas.sorting import SortSession, log_sort
 from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from jdas.source_folders import BY_HAND
@@ -386,6 +386,13 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             help="train these Labels by an Attribute, comma-separated, e.g. hand:orientation: each Choice is a "
             "class of its own (hand_left, hand_right), and every Box of the Label must have it set "
             "(default: each Label is one class; ADR 0050)",
+        )
+        pool.add_argument(
+            "--classes-file", type=Path, metavar="MAP.json",
+            help="train on the classes this Class map names, in its order: each a Label's Boxes with some values, "
+            'such as {"hand_left_adult": {"label": "hand", "values": {"orientation": "left", "maturity": '
+            '"adult"}}}; only those Labels are trained on, and every Box of them must be in one class. Not with '
+            "--classes or --only-labels (ADR 0051)",
         )
         pool.add_argument(
             "--without-folders", type=_parse_folders, metavar="FOLDERS",
@@ -1017,15 +1024,16 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         raise JdasError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'jdas annotate' "
                         f"on it first) nor a Training set (it has no {DATA_YAML})")
     pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "backgrounds", "count", "seed", "only_labels",
-                                                                     "classes", "without_folders")
+                                                                     "classes", "classes_file", "without_folders")
                     if getattr(args, name) is not None]
     if not is_pool:
         if pool_options:
             raise JdasError(f"{', '.join(pool_options)} only apply when FOLDER is a Pool; "
                             f"{folder} has no {METADATA_FILENAME}")
         return None
+    pool = Pool.open(folder)
     plan = plan_training_set(
-        Pool.open(folder),
+        pool,
         val=DEFAULT_VAL if args.val is None else args.val,
         backgrounds=args.backgrounds,
         seed=args.seed,
@@ -1033,6 +1041,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         only_labels=args.only_labels,
         without_folders=args.without_folders,
         by=parse_by(args.classes) if args.classes else None,
+        classes=read_class_map(args.classes_file, pool) if args.classes_file else None,
     )
     for warning in plan.warnings:
         print(f"jdas: warning: {warning}", file=sys.stderr)

@@ -1,0 +1,49 @@
+# A Class map names each class by its Label and values
+
+Builds on ADR 0050 (*A Label's Boxes can carry Attributes*), and does what it left for later as cross-product classes.
+
+`--classes hand:orientation` trains a Label by one Attribute: a class per Choice, named `label_choice`. A detector for left and right adult hands, with every child's hand in one class, cannot be asked for that way: it needs a class per combination of values, only some of them, and names of its own. So a run can instead be given a **Class map**: a JSON file that names each class, and says which Label's Boxes, with which values, it holds.
+
+## The Class map
+
+```json
+{
+  "hand_left_adult":  {"label": "hand", "values": {"orientation": "left", "maturity": "adult"}},
+  "hand_right_adult": {"label": "hand", "values": {"orientation": "right", "maturity": "adult"}},
+  "hand_young":       {"label": "hand", "values": {"maturity": "kid"}},
+  "dog":              {"label": "dog"}
+}
+```
+
+- **Each key is a class, in class-ID order.** Its value names one **Label**, and the **values** a Box of that Label must have, Attribute to Choice. Without `values`, or with `{}`, the class holds every Box of the Label: the Label trained plainly, under any name.
+- **One Label per class.** A class that holds Boxes of several Labels (`vehicle` for `car` and `truck`) is not possible: a Suggestion from it could not say which Label to suggest.
+- **Only the Labels the map names are trained on.** Boxes of the others are left out and images need only be checked for the named Labels, as with `--only-labels` (ADR 0017).
+- **The map is the contract**: it is what the run records, and what any way of entering it (a dialog on the Dashboard, later) produces.
+
+## What is refused
+
+Before anything is written, when the map is read:
+
+- Not a JSON object of objects; an unknown key in a class; a class named twice; a class name that is blank or has a comma.
+- A Label not in the Label set; an Attribute the Label does not have; a Choice the Attribute does not have.
+- A class with the name of a Label in the Label set, unless it is that Label's own class.
+- **Two classes of one Label that could both hold a Box**: no Attribute where they ask for different Choices (`{"orientation": "left"}` and `{"maturity": "adult"}` both hold a left adult hand). Each Box is in one class at most.
+
+And when the Training set is planned, and again by `jdas test`, on the images it uses:
+
+- **A Box of a named Label that is in no class.** It is not left out: the model would learn that object as background. When a class asks for an Attribute the Box has unset, the message points at `sort-boxes` for it; otherwise it names the values no class holds (`hand with orientation=left, maturity=baby`), to add a class or change one. This is ADR 0050's rule for unset values, made general.
+
+## Running with it
+
+- **`jdas train ... --classes-file MAP.json`**, for a Pool only. It cannot be given with `--classes` or `--only-labels`: the map says both.
+- **`--classes hand:orientation` stays**, as shorthand for the map it stands for: a class per Choice, named `label_choice`, the other Labels plain.
+- **The run records its classes** under `classes` in `jdas_train.json`, in class-ID order: `{"name", "label", "values"}` each, `values` left out when empty. A record from ADR 0050, with `attribute` and `choice`, is read as one value. A run of plain Labels under their own names records `null`, as before.
+- **`jdas test`, inspect, Suggestions, scores and thresholds** work on the recorded classes as ADR 0050 describes; nothing about them changes. A run whose map names an Attribute or Choice since renamed or removed keeps its scores, and `jdas test` refuses it.
+
+## Considered options
+
+- **A list of Choices per class** (`{"hand_left_adult": ["left", "adult"]}`): shorter, but two Attributes may share a Choice name, and the Label would have to be guessed.
+- **Leaving out Boxes in no class**: they would be in the images unannotated, which teaches the model they are background.
+- **Classes over several Labels**: Suggestions and inspect take a class to stand for one Label; left for later.
+- **Checking that a Label's classes hold every combination of values when the map is read**: combinations that no Box has would have to be listed too. Refusing the Boxes that are in no class asks only for what the Pool holds.
+- **Entering the map on the Dashboard**: left for later. The Train dialog keeps its dropdown per Label (ADR 0050).
