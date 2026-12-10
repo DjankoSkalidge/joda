@@ -36,6 +36,7 @@ import {
 } from "./sourceFolders";
 import { inspectionIn, inspectionPath } from "./inspection";
 import { count, poolBusy } from "./numbers";
+import { themeSettings } from "./theme";
 import { addToPoolInvitation, annotateInvitation, sortInvitation, trainInvitation, trainLabel } from "./nudges";
 import { polled, usePoll } from "./usePoll";
 import { isWindowCommand, usePreferWindows, WindowsContext } from "./windows";
@@ -65,7 +66,8 @@ export function App() {
   const problem = project.problem ?? runs.problem ?? config.problem;
   const projectName = project.data?.name;
   useEffect(() => {
-    document.title = projectName ? `${projectName} · jdas Dashboard` : "jdas Dashboard";
+    const title = themeSettings().title ?? "jdas Dashboard";
+    document.title = projectName ? `${projectName} · ${title}` : title;
   }, [projectName]);
 
   const [open, setOpen] = useState<Circle | null>(null);

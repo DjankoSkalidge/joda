@@ -1,0 +1,23 @@
+/* Ocean: a sample theme that keeps the default layout and changes only its colours and type.
+   Open the Dashboard with ?theme=ocean; ?theme=default goes back. */
+@import "../styles.css";
+
+:root {
+  --bg: #050b12;
+  --surface: #0b1520;
+  --surface-2: #10202e35;
+  --raised: #12212f;
+  --fg: #e8f1f7;
+  --muted: #8ea3b3;
+  --line: #1d3142;
+  /* the three steps, shaded seafoam → teal → deep blue */
+  --pink: #5ce0c6;
+  --rose: #2bb5d8;
+  --red: #3a7bf0;
+  --violet: #f0b45c;
+  --radius: 4px;
+  font-family: "Iosevka", "JetBrains Mono", ui-monospace, monospace;
+  font-size: 14px;
+}
+
+.top h1 { letter-spacing: 0.04em; text-transform: lowercase; }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 44">
+  <!-- a small green master with long pointed ears, drawn for the Star Wars theme's Nudges -->
+  <path d="M10 44 Q12 30 32 30 Q52 30 54 44 Z" fill="#8a6f4d"/>
+  <path d="M26 30 L32 40 L38 30 Z" fill="#c9b48a"/>
+  <path d="M2 12 Q14 10 21 15 L20 21 Q9 19 2 12 Z" fill="#7fae5a"/>
+  <path d="M62 12 Q50 10 43 15 L44 21 Q55 19 62 12 Z" fill="#7fae5a"/>
+  <ellipse cx="32" cy="19" rx="13" ry="12" fill="#8fc06a"/>
+  <path d="M23 10 Q32 6 41 10" fill="none" stroke="#6e9a4f" stroke-width="1.2" stroke-linecap="round"/>
+  <ellipse cx="26.5" cy="18" rx="3" ry="2.4" fill="#1d1a14"/>
+  <ellipse cx="37.5" cy="18" rx="3" ry="2.4" fill="#1d1a14"/>
+  <circle cx="27.4" cy="17.2" r="0.8" fill="#fff"/>
+  <circle cx="38.4" cy="17.2" r="0.8" fill="#fff"/>
+  <path d="M28 25.5 Q32 27.5 36 25.5" fill="none" stroke="#5d8442" stroke-width="1.2" stroke-linecap="round"/>
+</svg>

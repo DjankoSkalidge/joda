@@ -4,6 +4,7 @@ import { BRICK_HEIGHT, STACKS, brickPoints, columnsThatFit, hiveLayout, type Sta
 import { count, formatScore, formatTook, formatWhen } from "../numbers";
 import { lastLines, useCommand } from "./CommandStatus";
 import { CIRCLE_NAMES } from "./Stage";
+import { themeSettings } from "../theme";
 
 /** One thing that happened: which stack its brick goes on, and its line in the log. */
 type Entry = {
@@ -84,7 +85,7 @@ export function logEntries(commands: Command[], events: LogEvent[]): Entry[] {
 
 /** The Project log: a hive of bricks, one per thing that happened, or the same as a list. */
 export function ProjectLog(props: { commands: Command[]; events: LogEvent[] }) {
-  const [view, setView] = useState<"bricks" | "list">("bricks");
+  const [view, setView] = useState<"bricks" | "list">(() => themeSettings().logView ?? "bricks");
   const entries = logEntries(props.commands, props.events);
   return (
     <div className="panel">

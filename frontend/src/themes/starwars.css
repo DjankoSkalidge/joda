@@ -1,0 +1,351 @@
+/* Star Wars, for this private repo: the Dashboard as a targeting computer on a ship's console.
+   Yellow readouts in the White Rabbit typeface over black space with scanlines, the steps framed
+   in target brackets, lightsabers between them, an astromech droid for Models, a small green master
+   over a Nudge, a jump to hyperspace behind every popup, and the Project log as an opening crawl.
+   Open the Dashboard with ?theme=starwars; starwars.ts names the tab JODA and starts the log as a
+   List. The drawings in starwars/ are our own. */
+@import "../styles.css";
+
+@font-face {
+  font-family: "White Rabbit";
+  src: url("./starwars/whitrabt.ttf") format("truetype");
+  font-display: block;
+}
+
+:root {
+  --hud: #ffe81f;
+  --hud-dim: #6b6110;
+  --bg: #000;
+  --surface: #050604;
+  --surface-2: #0b0c0735;
+  --raised: #0d0e08;
+  --fg: #e4e6d6;
+  --muted: #8d8f78;
+  --line: #2f2c0c;
+  /* blades: Jedi blue into the Pool, green for Annotations, Sith red for Models */
+  --pink: #4fa3ff;
+  --rose: #5cff7a;
+  --red: #ff3b3b;
+  --violet: #c77dff;
+  --radius: 0;
+  font-family: "White Rabbit", ui-monospace, monospace;
+  font-size: 14px;
+  scrollbar-color: var(--hud-dim) transparent;
+}
+
+::selection { background: var(--hud); color: #000; }
+
+h1, h2, h3, h4 { font-weight: 400; }
+h3, .panel h2 { color: var(--hud); letter-spacing: 0.3em; }
+.panel h2::before, h3::before { content: "▮ "; color: var(--hud-dim); }
+
+/* --- space, through a screen ---------------------------------------------------------- */
+
+body {
+  background:
+    radial-gradient(1px 1px at 12% 18%, #fff8 50%, transparent),
+    radial-gradient(1px 1px at 33% 72%, #fff6 50%, transparent),
+    radial-gradient(1.5px 1.5px at 58% 34%, #fffa 50%, transparent),
+    radial-gradient(1px 1px at 81% 12%, #fff7 50%, transparent),
+    radial-gradient(1px 1px at 91% 63%, #fff5 50%, transparent),
+    radial-gradient(1px 1px at 47% 91%, #fff6 50%, transparent),
+    radial-gradient(1.5px 1.5px at 7% 55%, #fff9 50%, transparent),
+    radial-gradient(1px 1px at 69% 81%, #fff5 50%, transparent),
+    #000;
+  background-size: 420px 420px, 380px 380px, 520px 520px, 460px 460px, 340px 340px, 600px 600px, 480px 480px, 560px 560px;
+  background-attachment: fixed;
+}
+/* scanlines over everything, popups included; they never take a click */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.22) 2px 3px);
+}
+
+/* the opening line over the Project's name */
+.top h1 {
+  background: none;
+  color: var(--hud);
+  -webkit-text-fill-color: var(--hud);
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+}
+.top h1::before {
+  content: "A long time ago, in a dataset far, far away....";
+  display: block;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: #4fc3f7;
+  -webkit-text-fill-color: #4fc3f7;
+}
+.label-cloud li { color: var(--hud); }
+.label-cloud li::before, .label-cloud li::after { color: var(--hud-dim); }
+
+/* --- the steps, in target brackets ---------------------------------------------------- */
+
+.hex-shape, .hex:hover .hex-shape, .hex:focus-visible .hex-shape { animation: none; filter: none; }
+.hex-fill-light { stop-color: color-mix(in srgb, var(--tone) 9%, transparent); }
+.hex-fill-dark { stop-color: transparent; }
+.hex-shape polygon { stroke-width: 1px; stroke-dasharray: 2 5; }
+.hex-name { letter-spacing: 0.3em; font-weight: 400; }
+.hex-stats .big, .hex-stats .huge { font-weight: 400; color: var(--hud); }
+
+/* four corners around each step; they close in on it while the pointer is over it, as if locking on */
+.hex::before {
+  --corner: color-mix(in srgb, var(--tone) 85%, transparent);
+  content: "";
+  position: absolute;
+  inset: -0.8rem;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--corner), var(--corner)) top left / 1.4rem 1px no-repeat,
+    linear-gradient(var(--corner), var(--corner)) top left / 1px 1.4rem no-repeat,
+    linear-gradient(var(--corner), var(--corner)) top right / 1.4rem 1px no-repeat,
+    linear-gradient(var(--corner), var(--corner)) top right / 1px 1.4rem no-repeat,
+    linear-gradient(var(--corner), var(--corner)) bottom left / 1.4rem 1px no-repeat,
+    linear-gradient(var(--corner), var(--corner)) bottom left / 1px 1.4rem no-repeat,
+    linear-gradient(var(--corner), var(--corner)) bottom right / 1.4rem 1px no-repeat,
+    linear-gradient(var(--corner), var(--corner)) bottom right / 1px 1.4rem no-repeat;
+  transition: inset 0.25s ease;
+}
+.hex:hover::before, .hex:focus-visible::before { inset: 0.6rem; }
+.hex:hover .hex-shape polygon, .hex:focus-visible .hex-shape polygon { stroke-dasharray: none; }
+.hex-pie-edge { stroke-width: 1px; }
+
+.run-chip { border-radius: 0; border-width: 1px; font-weight: 400; }
+.run-chip:nth-child(2n), .run-chip:nth-child(3n) { transform: none; }
+
+/* --- an astromech droid for Models ---------------------------------------------------- */
+
+.hex-models .hex-shape polygon { display: none; }
+.hex-models .hex-shape { background: url("./starwars/astromech.svg") center / contain no-repeat; }
+.hex-models:hover .hex-shape, .hex-models:focus-visible .hex-shape { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tone) 60%, transparent)); }
+/* the name and run chips on the droid's body */
+.hex-models .hex-content { justify-content: flex-end; padding: 35% 29% 11%; gap: 0.4rem; }
+.hex-models .run-chips { justify-content: center; }
+/* and it beeps when the pointer is over it */
+.hex-models::after {
+  content: "BWEEP • BOOP • BEEDOO";
+  position: absolute;
+  top: 0;
+  right: -0.5rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  color: #4fc3f7;
+  opacity: 0;
+  transform: translateY(0.4rem);
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+}
+.hex-models:hover::after, .hex-models:focus-visible::after { opacity: 1; transform: none; }
+
+/* --- lightsabers between the steps ---------------------------------------------------- */
+
+.lead-arrow {
+  overflow: visible;
+  stroke-width: 3.4;
+  filter: drop-shadow(0 0 1.5px currentColor) drop-shadow(0 0 5px currentColor) drop-shadow(0 0 12px currentColor);
+  animation: hum 3.2s ease-in-out infinite;
+}
+/* the blade: a white core in the tone's glow, lit from the hilt end when the page opens */
+.lead-arrow path:first-child {
+  stroke: #fff;
+  stroke-dasharray: 200;
+  stroke-dashoffset: 200;
+  animation: ignite 0.7s ease-out 0.3s forwards;
+}
+.lead-arrow path:last-child { display: none; }
+/* straight blades where the default bends; the loop under Annotations keeps its curve */
+.step-link-down .lead-arrow path:first-child { d: path("M8 12 L112 58"); }
+.step-link-up .lead-arrow path:first-child { d: path("M8 58 L112 12"); }
+.step-link-into .lead-arrow path:first-child { d: path("M8 8 L108 58"); }
+.step-link-out .lead-arrow path:first-child { d: path("M14 6 L110 60"); }
+
+@keyframes ignite { to { stroke-dashoffset: 0; } }
+@keyframes hum {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.86; }
+  50% { opacity: 1; }
+  53% { opacity: 0.9; }
+}
+
+/* the step buttons: console keys in brackets */
+.lead-button { transform: none; border-radius: 0; border-width: 1px; font-weight: 400; letter-spacing: 0.2em; gap: 0.3rem; }
+.lead-button::before { content: "["; opacity: 0.6; }
+.lead-button::after { content: "]"; opacity: 0.6; }
+.lead-button:hover:not(:disabled) { transform: none; background: color-mix(in srgb, currentColor 14%, #000); }
+.lead-note { transform: none; color: var(--muted); }
+
+/* --- the master over a Nudge ---------------------------------------------------------- */
+
+.lead-what { position: relative; }
+.lead-what:has(.is-inviting)::before,
+.lead-what:has(.is-inviting)::after {
+  position: absolute;
+  bottom: calc(100% + 0.2rem);
+  pointer-events: none;
+  animation: pop-up 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both, bob 4s ease-in-out 0.6s infinite;
+}
+/* the master: peeks up from behind the button */
+.lead-what:has(.is-inviting)::before {
+  content: "";
+  left: 0;
+  width: 4rem;
+  height: 2.75rem;
+  background: url("./starwars/master.svg") center bottom / contain no-repeat;
+}
+/* what he says, in a bubble to his right */
+.lead-what:has(.is-inviting)::after {
+  content: "Annotate, you must.";
+  left: 3.8rem;
+  bottom: calc(100% + 1.9rem);
+  white-space: nowrap;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #8fc06a;
+  border-radius: 0.8rem 0.8rem 0.8rem 0.1rem;
+  background: #050805;
+  color: #cde8b8;
+  font-size: 0.75rem;
+}
+.step-link-pool .lead-what:has(.is-inviting)::after { content: "More pictures, the Pool needs."; }
+.step-link-annotations .lead-what:has(.is-inviting)::after { content: "Annotate, you must."; }
+.step-link-models .lead-what:has(.is-inviting)::after { content: "Ready to train, you are."; }
+.step-link-loop .lead-what:has(.is-inviting)::after { content: "Sort the Boxes, you must."; }
+/* the Sort Boxes button sits under its loop: the master stands beside it instead */
+.step-link-loop .lead-what:has(.is-inviting)::before { bottom: auto; top: 0.2rem; left: -4.2rem; }
+.step-link-loop .lead-what:has(.is-inviting)::after { bottom: auto; top: -1.6rem; left: -1rem; }
+
+@keyframes pop-up {
+  from { opacity: 0; transform: translateY(0.8rem) scale(0.6); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes bob {
+  0%, 100% { transform: none; }
+  50% { transform: translateY(-0.15rem); }
+}
+
+/* --- Inspect: hunting for mistakes ------------------------------------------------------ */
+
+.inspect-button .inspect-shape { fill: transparent; }
+.inspect-lead::after {
+  content: "These aren't the Boxes you're looking for.";
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  white-space: nowrap;
+  font-size: 0.7rem;
+  color: var(--inspect);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.inspect-lead:hover::after { opacity: 1; }
+
+/* --- buttons, fields, panels ----------------------------------------------------------- */
+
+button, a.button { border-radius: 0; }
+button.primary, .inspect-dialog button.primary {
+  background: var(--hud);
+  color: #000;
+  font-weight: 400;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+button.primary:hover:not(:disabled) { filter: none; box-shadow: 0 0 14px color-mix(in srgb, var(--hud) 55%, transparent); }
+input[type="text"], input[type="number"], input:not([type]), select { border-radius: 0; }
+.view-switch { border-radius: 0; }
+.view-switch button[aria-pressed="true"] { background: var(--hud); color: #000; }
+.bottom { border-top-color: var(--hud-dim); }
+.bottom-tab, .overlay-tab { border-radius: 0 !important; }
+.term, .choice-card, .label-rows, .advanced, .remote-annotate, .hive-tip, .chart-tip { border-radius: 0; }
+
+/* the side panels: a frame in their step's colour */
+.overlay { background: color-mix(in srgb, var(--surface) 94%, transparent); }
+.overlay-head h2 { color: var(--hud); letter-spacing: 0.25em; text-transform: uppercase; font-weight: 400; }
+.overlay-top .overlay-head h2::after { content: " // the Jedi Archives"; color: var(--hud-dim); text-transform: none; letter-spacing: 0.05em; }
+
+/* the popups: a double frame, and the jump to hyperspace behind them */
+.train-dialog, .annotate-dialog, .pool-dialog, .inspect-dialog, .pick-dialog, .compare-dialog {
+  border-radius: 0;
+  border-width: 1px;
+  box-shadow: none;
+  outline: 1px solid var(--hud-dim);
+  outline-offset: 5px;
+}
+.train-dialog .overlay-head h2, .annotate-dialog .overlay-head h2, .pool-dialog .overlay-head h2, .inspect-dialog .overlay-head h2 { color: var(--hud); }
+.train-dialog::backdrop, .annotate-dialog::backdrop, .pool-dialog::backdrop, .inspect-dialog::backdrop,
+.compare-dialog::backdrop, .pick-dialog::backdrop {
+  background:
+    radial-gradient(circle, rgb(0 0 0 / 0.9) 0 12%, transparent 55%),
+    repeating-conic-gradient(from 3deg, transparent 0deg 2.1deg, rgb(200 225 255 / 0.28) 2.1deg 2.3deg, transparent 2.3deg 4.4deg),
+    rgb(0 0 0 / 0.78);
+  backdrop-filter: blur(4px);
+  animation: hyperspace 0.45s ease-out;
+}
+@keyframes hyperspace {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: none; }
+}
+
+/* --- a few lines from far, far away ---------------------------------------------------- */
+
+/* what went wrong, as a plea */
+.problem { border-radius: 0; }
+.problem::before { content: "Help me. You're my only hope."; display: block; font-size: 0.75rem; letter-spacing: 0.1em; margin-bottom: 0.3rem; opacity: 0.8; }
+/* reshuffling the Test reserve undoes every score so far */
+.reshuffle-dialog::before {
+  content: "IT'S A TRAP!";
+  display: block;
+  padding: 0.8rem 1.6rem 0;
+  color: var(--failed);
+  letter-spacing: 0.3em;
+}
+/* deleting a run */
+.run-delete::before { content: "I felt a great disturbance in the Force..."; color: var(--muted); font-size: 0.8rem; }
+/* a run that failed */
+.state-tag.state-failed::after, .state-tag.state-crashed::after { content: " · I have a bad feeling about this"; opacity: 0.75; }
+
+/* --- the Project log as an opening crawl ---------------------------------------------- */
+
+/* a window onto a plane tilted back; the entries crawl up it and fade into the distance */
+.log {
+  display: block;
+  height: 20rem;
+  max-height: none;
+  overflow: hidden;
+  transform: perspective(18rem) rotateX(24deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 45%);
+  color: var(--hud);
+  text-align: center;
+}
+.log li {
+  display: block;
+  margin-bottom: 1.1rem;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  animation: crawl 150s linear infinite;
+}
+/* hovering stops the crawl, so an entry can be read and opened */
+.log:hover li { animation-play-state: paused; }
+.log time { display: block; color: var(--hud-dim); font-size: 0.85rem; letter-spacing: 0.15em; }
+.log .muted { color: color-mix(in srgb, var(--hud) 65%, #000); }
+.log .link { color: inherit; }
+/* in from below the window, up past the top: the length of a long log, newest first */
+@keyframes crawl {
+  from { transform: translateY(20rem); }
+  to { transform: translateY(-110rem); }
+}
+
+/* the bricks, when the log is shown as bricks: hollow readouts */
+.brick polygon { fill: color-mix(in srgb, var(--tone) 10%, #000); stroke-width: 1px; }
+.hive-name { fill: var(--hud); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lead-arrow path:first-child { stroke-dashoffset: 0; }
+  .log { transform: none; mask-image: none; overflow-y: auto; height: auto; max-height: 20rem; }
+}
