@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -171,6 +172,19 @@ class Commands:
     def list(self) -> list[Command]:
         with self._lock:
             return [s.record for s in self._started.values()]
+
+    def record(self, id: str) -> Command | None:
+        """A command's record without its output, or None when it was not started here."""
+        with self._lock:
+            started = self._started.get(id)
+            return started.record if started else None
+
+    def last_error(self, id: str) -> str | None:
+        """The last line a command printed on stderr, such as train's reason for refusing; None for none."""
+        with self._lock:
+            started = self._started.get(id)
+        lines = _read(started.stderr).strip().splitlines() if started else []
+        return lines[-1].strip() if lines else None
 
     def get(self, id: str) -> CommandDetail | None:
         with self._lock:
@@ -430,24 +444,31 @@ def qr_data_uri(text: str) -> str | None:
     return segno.make(text, error="m").svg_data_uri(scale=6, border=2, dark="#000", light="#fff")
 
 
-def train_args(project: Path, request: TrainRequest) -> tuple[list[str], str]:
-    """The arguments and the run's name: chosen here when not given, so the run is known before it starts."""
+def train_args(project: Path, request: TrainRequest, taken: Collection[str] = (),
+               wait: bool = False) -> tuple[list[str], str]:
+    """The arguments and the run's name: chosen here when not given, so the run is known before it starts.
+
+    `taken` are the queued runs' names, which no other run may have; `wait` is for a run that is queued,
+    so another run training now does not refuse it (ADR 0052).
+    """
     family = FAMILIES.get(request.family)
     if family is None:
         raise BadRequest(f"no Model family {request.family!r}; one of: {', '.join(FAMILIES)}")
     runs = project / RUNS_DIR
-    if holder := running_in(runs):
+    if not wait and (holder := running_in(runs)):
         raise Refused(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
                       "wait for it to finish, or stop it")
     try:
         model = resolve_model(request.model or family.default_model, family)
     except JdasError as e:
         raise BadRequest(str(e)) from None
-    name = request.name or next_run_name(runs, model)
+    name = request.name or next_run_name(runs, model, taken)
     if "/" in name or name in ("", ".", ".."):
         raise BadRequest(f"the run's name {name!r} must be a plain folder name")
     if (runs / name).exists():
         raise BadRequest(f"there is a Training run {name!r} already; choose another name")
+    if name in taken:
+        raise BadRequest(f"a queued Training run is named {name!r} already; choose another name")
     only = request.only_labels
     if only is not None and (not only or any(not label or "," in label for label in only)):
         raise BadRequest("--only-labels needs one or more Label names, without commas")

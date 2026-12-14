@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores } from "../api/client";
+import { api, started, type Config, type InspectionState, type RunDetail, type RunSummary, type Scores, type TrainQueue as Queue } from "../api/client";
 import { count, formatScore, formatTook, formatWhen, plannedEpochs } from "../numbers";
 import { polled, usePoll } from "../usePoll";
 import { useSubmit } from "../useSubmit";
@@ -11,12 +11,15 @@ import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
 import { QuantizedModels } from "./QuantizedModels";
 import { gpuBusy, onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
+import { TrainQueue } from "./TrainQueue";
 
 /** A bar per Training run, newest first; opening one (or several) shows its scores, its epochs and what to do with it. */
 export function ModelsPanel(props: {
   runs?: RunSummary[];
   config?: Config;
   poolLabels?: string[];
+  queue?: Queue; // the Train queue (ADR 0052)
+  onQueueChanged: () => void;
   onTrain: () => void;
   onStarted: () => void;
   onInspect: (inspection: InspectionState) => void;
@@ -52,6 +55,7 @@ export function ModelsPanel(props: {
           + New Training run
         </button>
       </div>
+      <TrainQueue queue={props.queue} onChanged={props.onQueueChanged} />
       <ul className="runs">
         {runs.map((run) => {
           const isOpen = shown.has(run.name);

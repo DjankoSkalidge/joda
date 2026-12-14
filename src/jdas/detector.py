@@ -16,7 +16,7 @@ understood:
   as fractions of the model input, score, label number. It is told apart by the
   model's description ("Ultralytics rt-detr-l model ...").
 
-An RF-DETR export (jdas only, ADR 0031) is told apart by the `rfdetr_inference`
+An RF-DETR export (ADR 0031) is told apart by the `rfdetr_inference`
 metadata rfdetr writes into it, which says how to feed it and read it: the image
 stretched to the input size (no letterbox) and normalised with a mean and std, and
 two outputs, boxes as centre-x, centre-y, width, height in fractions of the image,

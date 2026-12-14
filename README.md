@@ -36,7 +36,8 @@ cats/
 ├── jdas_project.json   marks the folder as a Project (a version, a date, and its name if set)
 ├── pool/               the Pool: images, jdas_metadata.json, manifest.txt
 ├── runs/               Training runs: 001-yolo26m/, 002-…
-└── class_maps/         the Class map of each run the Dashboard started with one (ADR 0051)
+├── class_maps/         the Class map of each run the Dashboard started with one (ADR 0051)
+└── jdas_train_queue.json   the Dashboard's Train queue, while runs wait in it (ADR 0052)
 ```
 
 `init` is the only way to start a Pool: `annotate` and `add-to-pool` refuse a folder without a
@@ -648,7 +649,8 @@ since the dev server passes requests on to one port only.
 
 Shows a Project in the browser: its Pool (images by status, Boxes per Label, the Test reserve)
 and its Training runs (running, finished, stopped, failed or crashed, with their scores and
-epochs so far), and the Project log. It stores nothing of its own in the Project (ADR 0012). **Edit
+epochs so far), and the Project log. It stores nothing of its own in the Project but the Train queue
+(ADR 0012, 0052). **Edit
 name** in Project details gives the Project a name to be shown by instead of its folder's; it is kept
 as `name` in `jdas_project.json`, and an empty name goes back to the folder's (ADR 0039).
 
@@ -658,6 +660,14 @@ and how many pictures add-to-pool added from where (ADR 0016). A session annotat
 Dashboard logs the command that does the same from a terminal, with `"dashboard": true` (ADR 0047). `reshuffle` logs the new Reserve draw;
 `train` logs a line when a run starts and one when it ends, with how it ended and its score; and deleting
 a run from the Dashboard logs what the run was (ADR 0038). Pools outside a Project have none.
+
+**Add to queue** in the Train dialog queues a run instead of starting it: `jdas serve` starts the
+queued runs one after the other, each when no other run trains or is tested, so a night's runs can be
+set up before leaving (ADR 0052). A run's name is chosen when it is queued, and it trains on the Pool as
+it is when it starts. A run refused then (the Pool changed since, say) stays in the queue with the
+reason, and the next one starts. The queue is shown above the runs, to reorder, pause or resume. It is
+kept in `jdas_train_queue.json` and outlasts a restart, but comes back paused, as it does when a run is
+stopped from the Dashboard. Runs start only while `jdas serve` runs, and not while the machine sleeps.
 
 Its API can also start commands: `add-to-pool`, `annotate --remote`, `sort-boxes --remote`, `train`,
 `quantize` and `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be

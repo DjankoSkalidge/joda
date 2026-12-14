@@ -609,6 +609,31 @@ class TrainRequest(BaseModel):
     model_config = {"extra": "forbid"}  # a setting sent outside `options` would otherwise be dropped unseen
 
 
+class QueuedRun(BaseModel):
+    """A Training run waiting in the Train queue, under the name it will have (ADR 0052)."""
+
+    id: str
+    name: str = Field(description="the run's name, chosen when it was queued")
+    request: TrainRequest = Field(description="what it will be started with, as POST /api/commands/train takes")
+    queued: str = Field(description="ISO 8601")
+    refused: str | None = Field(description="why it could not start when its turn came; null while it waits. "
+                                "A refused run is passed over until it is retried or removed")
+
+
+class TrainQueue(BaseModel):
+    """The Train queue: runs started one after the other by jdas serve, while it runs (ADR 0052)."""
+
+    paused: bool = Field(description="no next run starts; a queue that waited when jdas serve started is paused")
+    running: str | None = Field(description="the run the queue started that is still running, or null")
+    entries: list[QueuedRun] = Field(description="first to start first")
+
+
+class QueueOrderRequest(BaseModel):
+    """Every queued run's id, in the order they are to start."""
+
+    ids: list[str]
+
+
 Precision = Literal["fp16"]  # what jdas quantize makes (ADR 0048)
 
 

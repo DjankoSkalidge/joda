@@ -16,6 +16,7 @@ from jdas.dashboard.app import create_app
 from jdas.dashboard.commands import Commands
 from jdas.dashboard.annotating import Annotating
 from jdas.dashboard.sorting import Sorting
+from jdas.dashboard.train_queue import Queue
 from jdas.errors import JdasError
 from jdas.project_layout import PROJECT_FILENAME
 
@@ -51,12 +52,16 @@ def serve(
     commands = Commands()
     sorting = Sorting()
     annotating = Annotating()
+    queue = Queue(project, commands)
+    if queue.state().paused:
+        print("The Train queue has runs waiting; it is paused until you resume it on the Dashboard.", file=sys.stderr)
     app = create_app(project, token, port, commands=commands, api_docs=api_docs, dev_page=page,
-                     sorting=sorting, annotating=annotating)
+                     sorting=sorting, annotating=annotating, queue=queue)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     try:
         server.run(sockets=[sock])
     finally:
+        queue.close()  # no next run starts; the one running runs on, and the queue stays in its file
         commands.close()  # the commands it started keep running (ADR 0015)
         # Annotate and Sort Boxes write their log lines, and let go of the Pool (ADR 0047)
         annotating.close_all()

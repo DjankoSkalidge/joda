@@ -583,6 +583,16 @@ table.numbers .attribute-row td { border-bottom: 1px dashed var(--line); padding
 /* --- runs ---------------------------------------------------------------------------- */
 
 .models-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.train-queue { margin-bottom: 1.2rem; padding: 0.7rem 0.8rem; border: 1px dashed color-mix(in srgb, var(--models) 60%, transparent); border-radius: 6px; }
+.train-queue-head { display: flex; align-items: center; gap: 0.8rem; }
+.train-queue-head .muted { flex: 1; }
+.train-queue .hint { margin: 0.4rem 0 0.6rem; }
+.train-queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.train-queue-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.8rem; }
+.train-queue-list li.is-refused .run-name { text-decoration: line-through; }
+.queued-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queued-actions { display: flex; gap: 0.3rem; }
+.queued-refused { grid-column: 1 / -1; font-size: 0.85rem; }
 .runs { list-style: none; margin: 0; padding: 0; border-top: 1px solid color-mix(in srgb, var(--models) 50%, transparent); }
 .run { border-bottom: 1px solid color-mix(in srgb, var(--models) 50%, transparent); }
 .run-bar {

@@ -52,6 +52,7 @@ from jdas.dashboard.commands import (
 )
 from jdas.annotate_web.models import AnnotateAt, AnnotateCounts, AnnotateSaveRequest, AnnotateState, boxes_of
 from jdas.dashboard.annotating import NoAnnotating, Annotating
+from jdas.dashboard.train_queue import Queue
 from jdas.dashboard.inspections import WAIT_LONGEST, Inspections, NoSuchInspection
 from jdas.dashboard.sorting import NoSorting, Sorting
 from jdas.sorting_web.models import SortAt, SortCounts, SortRequest, SortState
@@ -103,7 +104,10 @@ from jdas.dashboard.models import (
     TrainConfig,
     TestRequest,
     ThresholdRequest,
+    TrainQueue,
     TrainRequest,
+    QueuedRun,
+    QueueOrderRequest,
     Windows,
 )
 from jdas.dashboard.reading import (
@@ -156,20 +160,22 @@ def built_page() -> Path:
 def create_app(
     project: Path, token: str, port: int, page: Path | None = None, commands: Commands | None = None,
     api_docs: bool = False, dev_page: str | None = None, inspections: Inspections | None = None,
-    sorting: Sorting | None = None, annotating: Annotating | None = None,
+    sorting: Sorting | None = None, annotating: Annotating | None = None, queue: Queue | None = None,
 ) -> FastAPI:
     """The app for one Project. `page` is the built front end's folder (default: the bundled one).
 
     `commands` starts and follows the commands its buttons start; `inspections` holds the Inspections
     open in the page (ADR 0041); `annotating` and `sorting` hold Annotate and Sort Boxes on this computer
-    (ADR 0047); `api_docs` serves /docs, which loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite
-    dev server whose requests are accepted.
+    (ADR 0047); `queue` is the Train queue, which starts its runs with `commands` (ADR 0052); `api_docs`
+    serves /docs, which loads Swagger UI from a CDN (ADR 0015); `dev_page` is a Vite dev server whose
+    requests are accepted.
     """
     page = built_page() if page is None else page
     commands = Commands() if commands is None else commands
     inspections = Inspections() if inspections is None else inspections
     sorting = Sorting() if sorting is None else sorting
     annotating = Annotating() if annotating is None else annotating
+    queue = Queue(project, commands) if queue is None else queue
     origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", *([dev_page] if dev_page else [])}
     # Cookies are shared between ports, so each server's has its own name.
     cookie = f"jdas_token_{port}"
@@ -499,8 +505,47 @@ def create_app(
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def start_train(request: TrainRequest) -> Command:
         """Start a Training run on the Project's Pool, with -y; its name is in the answer."""
-        args, name = train_args(project, request)
+        args, name = train_args(project, request, taken=queue.taken())
         return commands.start("train", args, run=name)
+
+    @app.get("/api/queue", name="getQueue", dependencies=[Depends(signed_in)])
+    def get_queue() -> TrainQueue:
+        """The Train queue: runs jdas serve starts one after the other, while it runs (ADR 0052)."""
+        return queue.state()
+
+    @app.post("/api/queue", name="queueTrain", status_code=201,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def queue_train(request: TrainRequest) -> QueuedRun:
+        """Queue a Training run last, checked as a start is; its name is chosen now, and is in the answer."""
+        return queue.add(request)
+
+    @app.delete("/api/queue/{id}", name="unqueueTrain", status_code=204,
+                dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def unqueue_train(id: str) -> None:
+        """Take a run out of the Train queue."""
+        queue.remove(id)
+
+    @app.put("/api/queue/order", name="orderQueue", status_code=204,
+             dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def order_queue(request: QueueOrderRequest) -> None:
+        """Put the queued runs in the order they are to start."""
+        queue.order(request.ids)
+
+    @app.post("/api/queue/{id}/retry", name="retryQueued", status_code=204,
+              dependencies=[Depends(signed_in)], responses=_REFUSALS)
+    def retry_queued(id: str) -> None:
+        """Let a run that was refused when its turn came wait for its turn again."""
+        queue.retry(id)
+
+    @app.post("/api/queue/pause", name="pauseQueue", status_code=204, dependencies=[Depends(signed_in)])
+    def pause_queue() -> None:
+        """Start no next run; the one running runs on."""
+        queue.pause()
+
+    @app.post("/api/queue/resume", name="resumeQueue", status_code=204, dependencies=[Depends(signed_in)])
+    def resume_queue() -> None:
+        """Start the next run when no other is running."""
+        queue.resume()
 
     @app.post("/api/commands/test", name="startTest", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
@@ -727,6 +772,7 @@ def create_app(
     def stop(name: str, request: StopRequest) -> None:
         """Ask a running Training run to stop; it records how it ended itself (ADR 0013)."""
         stop_run(find_run(name), request.mode)
+        queue.run_stopped()  # whoever stopped it is here: the next queued run waits for them (ADR 0052)
 
     @app.delete("/api/runs/{name}", name="deleteRun", status_code=204,
                 dependencies=[Depends(signed_in)], responses=_REFUSALS)

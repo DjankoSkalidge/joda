@@ -471,12 +471,15 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     schema = create_app(project(tmp_path), TOKEN, PORT).openapi()
 
     assert {"ProjectSummary", "RunSummary", "RunDetail", "Epoch", "Config", "Command", "InspectionState",
-            "InspectionResult", "SortState", "SortCounts", "AnnotateState", "AnnotateCounts"} <= set(
+            "InspectionResult", "SortState", "SortCounts", "AnnotateState", "AnnotateCounts", "TrainQueue",
+            "QueuedRun"} <= set(
         schema["components"]["schemas"])
     assert set(schema["paths"]) == {
         "/api/session", "/api/project", "/api/project/name", "/api/runs", "/api/runs/{name}", "/api/config",
         "/api/commands", "/api/commands/{id}", "/api/commands/{id}/stop", "/api/commands/add-to-pool",
         "/api/commands/annotate", "/api/commands/train", "/api/class-map/preview", "/api/commands/inspect",
+        "/api/queue", "/api/queue/{id}", "/api/queue/order", "/api/queue/{id}/retry", "/api/queue/pause",
+        "/api/queue/resume",
         "/api/commands/test",
         "/api/commands/quantize",
         "/api/upload-to-pool", "/api/runs/{name}/stop", "/api/pick-folder", "/api/log", "/api/nudge",
@@ -494,6 +497,8 @@ def test_the_schema_holds_the_models_the_front_end_types_come_from(tmp_path):
     ids = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
     assert ids == {"getSession", "getProject", "setProjectName", "listRuns", "getRun", "getConfig", "listCommands",
                    "getCommand", "startAddToPool", "startAnnotate", "startTrain", "previewClassMap",
+                   "getQueue", "queueTrain", "unqueueTrain", "orderQueue", "retryQueued", "pauseQueue",
+                   "resumeQueue",
                    "startInspect", "startTest",
                    "startQuantize", "uploadToPool", "stopRun", "deleteRun", "pickFolder", "getLog", "getNudge",
                    "planReshuffle", "startReshuffle", "stopCommand", "startSortBoxes", "changeAttribute",

@@ -73,7 +73,10 @@ export function TrainDialog(props: {
   const disabled = (option: OptionConfig) =>
     option.key === "lr0" && options.some((o) => o.key === "optimizer") && optimizer === "auto"; // auto ignores lr0
 
-  const submit = async () => {
+  const why = trained.length === 0 ? "Tick at least one Label" : mapProblem ?? (unheld.length > 0 ? "Some Boxes are in no class" : undefined);
+  const blocked = sending || !chosen || !!why;
+
+  const submit = async (queued: boolean) => {
     if (!chosen) return;
     const body: TrainRequest = {
       family: chosen.name,
@@ -95,11 +98,14 @@ export function TrainDialog(props: {
           .filter((entry): entry is readonly [string, number | string] => entry[1] !== null),
       ),
     };
-    const result = await send(() => started(api.POST("/api/commands/train", { body })));
+    // Queued, it waits its turn; its name is chosen now (ADR 0052).
+    const result = queued
+      ? await send(() => started(api.POST("/api/queue", { body })))
+      : await send(() => started(api.POST("/api/commands/train", { body })));
     if (!result) return;
     setNote("");
     setName("");
-    props.onStarted(result.data.run ?? null);
+    props.onStarted("run" in result.data ? result.data.run ?? null : result.data.name);
   };
 
   return (
@@ -109,13 +115,18 @@ export function TrainDialog(props: {
       titleId="train-title"
       title="New Training run"
       onClose={props.onClose}
-      onSubmit={() => void submit()}
+      onSubmit={() => void submit(false)}
       problem={problem}
       actions={
-        <button type="submit" className="primary" disabled={sending || !chosen || trained.length === 0 || !!mapProblem || unheld.length > 0}
-          title={trained.length === 0 ? "Tick at least one Label" : mapProblem ?? (unheld.length > 0 ? "Some Boxes are in no class" : undefined)}>
-          Start training
-        </button>
+        <>
+          <button type="button" disabled={blocked} title={why ?? "Start it after the runs queued before it, one at a time"}
+            onClick={() => void submit(true)}>
+            Add to queue
+          </button>
+          <button type="submit" className="primary" disabled={blocked} title={why}>
+            Start training
+          </button>
+        </>
       }
     >
       <p className="hint">

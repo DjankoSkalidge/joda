@@ -11,7 +11,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -296,9 +296,13 @@ def best_weights(run_dir: Path, family: Family | str | None) -> Path:
     return next((weights / name for name in names if (weights / name).is_file()), weights / names[0])
 
 
-def next_run_name(runs: Path, model: str) -> str:
-    """`NNN-<model>`, numbered on from the highest numbered run in `runs`, e.g. `008-yolo26m`."""
-    numbers = [int(m[1]) for p in runs.iterdir() if (m := _NUMBERED.match(p.name))] if runs.is_dir() else []
+def next_run_name(runs: Path, model: str, taken: Iterable[str] = ()) -> str:
+    """`NNN-<model>`, numbered on from the highest numbered run in `runs`, e.g. `008-yolo26m`.
+
+    `taken` are names in use besides the folders, such as the queued runs' (ADR 0052).
+    """
+    names = [*(p.name for p in runs.iterdir()), *taken] if runs.is_dir() else list(taken)
+    numbers = [int(m[1]) for name in names if (m := _NUMBERED.match(name))]
     return f"{max(numbers, default=0) + 1:03d}-{Path(model).stem}"
 
 

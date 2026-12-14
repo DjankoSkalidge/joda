@@ -44,6 +44,7 @@ import { WindowStatus } from "./components/WindowStatus";
 
 const loadProject = polled(() => api.GET("/api/project"));
 const loadRuns = polled(() => api.GET("/api/runs"));
+const loadQueue = polled(() => api.GET("/api/queue"));
 const loadCommands = polled(() => api.GET("/api/commands"));
 const loadLog = polled(() => api.GET("/api/log"));
 const loadNudges = polled(() => api.GET("/api/nudge"));
@@ -58,6 +59,7 @@ type Dialog = "train" | "add" | "export" | "inspect" | "annotate" | "add-attribu
 export function App() {
   const project = usePoll(loadProject, 4);
   const runs = usePoll(loadRuns, 4);
+  const queue = usePoll(loadQueue, 4);
   const commands = usePoll(loadCommands, 3);
   const projectLog = usePoll(loadLog, 5);
   const nudge = usePoll(loadNudges, 5);
@@ -90,16 +92,18 @@ export function App() {
 
   const { refresh: refreshProject } = project;
   const { refresh: refreshRuns } = runs;
+  const { refresh: refreshQueue } = queue;
   const { refresh: refreshCommands } = commands;
   const { refresh: refreshLog } = projectLog;
   const { refresh: refreshNudge } = nudge;
   const refresh = useCallback(() => {
     refreshProject();
     refreshRuns();
+    refreshQueue();
     refreshCommands();
     refreshLog();
     refreshNudge();
-  }, [refreshProject, refreshRuns, refreshCommands, refreshLog, refreshNudge]);
+  }, [refreshProject, refreshRuns, refreshQueue, refreshCommands, refreshLog, refreshNudge]);
 
   // Load this browser's draft once the Project is known, and follow other tabs that change it.
   const knownPath = project.data?.path ?? null;
@@ -396,7 +400,7 @@ export function App() {
               onEditAttribute={(label, attribute) => setDialog({ edit: { label, attribute: attribute.name } })} />
           )}
           {circle === "models" && (
-            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} onTrain={() => setDialog("train")} onStarted={refresh} onInspect={showInspection} focus={focusRun} />
+            <ModelsPanel runs={runs.data} config={config.data} poolLabels={pool?.labels} queue={queue.data} onQueueChanged={refresh} onTrain={() => setDialog("train")} onStarted={refresh} onInspect={showInspection} focus={focusRun} />
           )}
         </Overlay>
       ))}

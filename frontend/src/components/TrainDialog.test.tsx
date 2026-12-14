@@ -48,6 +48,17 @@ describe("the Train dialog", () => {
     expect(onStarted).toHaveBeenCalledWith("004-yolo26m");
   });
 
+  test("Add to queue sends the same request to the Train queue, and names the queued run", async () => {
+    const { user, onStarted } = dialog();
+    answer((r) => (r.method === "POST" && r.path === "/api/queue" ? { status: 201, body: { id: "q1", name: "005-yolo26m" } } : undefined));
+    await user.type(screen.getByLabelText("Epochs"), "200");
+    await user.click(screen.getByRole("button", { name: "Add to queue" }));
+
+    expect(bodyOf("POST", "/api/queue")).toMatchObject({ family: "yolo", options: { epochs: 200 } });
+    expect(requests("POST", TRAIN)).toEqual([]);
+    expect(onStarted).toHaveBeenCalledWith("005-yolo26m");
+  });
+
   test("only the settings typed are sent", async () => {
     const { user } = dialog();
     await user.type(screen.getByLabelText("Epochs"), "200");

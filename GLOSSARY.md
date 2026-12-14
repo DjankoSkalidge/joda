@@ -194,6 +194,10 @@ _Avoid_: Flagged, starred, selected
 A page in the browser, served by `jdas serve` on the local machine, that shows the state of a Project (Pool counts, Training runs and their scores, training progress) and has buttons that start the jdas commands. It only reads the Project's files and starts commands; annotating happens in the annotate window or on another device. Inspections it holds itself and shows in its own page, since they change nothing. See ADR 0012, 0015, 0036 and 0041.
 _Avoid_: GUI (for the Dashboard alone), web app, control panel, portal
 
+**Train queue**:
+Training runs set up on the Dashboard to start one after the other, each when no other run trains or is tested, while `jdas serve` runs. A queued run has its name already and trains on the Pool as it is when it starts; one refused then stays queued with the reason and is passed over. Kept in `jdas_train_queue.json` in the Project; paused when `jdas serve` starts or a run is stopped (ADR 0052).
+_Avoid_: Batch, schedule, job queue
+
 **Nudge**:
 The Dashboard's invitation to take a step now, shown under that step's button. **Add to Pool**: fewer than 100 images are left to annotate (Unannotated and Incomplete images), also in an empty Pool. **Annotate**: any Unannotated or Incomplete image is left. **Sort Boxes**: some Box has an Attribute unset. **Train**: Annotations were saved after the newest Training run with a model began, or, before there is any model, every Label is in at least 50, 100 or 150 annotated images; it goes away once a new Training run starts. Each goes away when its reason does, and several can show at once.
 _Avoid_: Alert, notification, reminder, stale-model warning
