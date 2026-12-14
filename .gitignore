@@ -23,3 +23,5 @@ jaco_files/
 demos/
 # The lock stress test (stress_test/README.md), kept next to the code but never committed.
 stress_test/
+# Marketing drafts, kept next to the code but never committed.
+marketing/
