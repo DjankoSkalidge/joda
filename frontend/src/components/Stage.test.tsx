@@ -57,7 +57,7 @@ describe("the hover pie", () => {
 });
 
 describe("Sort Boxes", () => {
-  test("a loop on the Annotations hexagon, only while a Label split is in progress", () => {
+  test("a loop on the Annotations hexagon, only while there are Boxes to sort", () => {
     const { container, rerender } = stage();
     expect(container.querySelector(".step-link-loop")).toBeNull();
     rerender(<Stage pool={pool} runs={[]} onOpen={() => {}} addToPool={lead} annotate={lead} train={lead}

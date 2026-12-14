@@ -1,7 +1,4 @@
 """Reading Source Media: finding photos and videos, grabbing video frames, measuring detail.
-
-Copied from another tool (its library, frames and pictures modules) when dataset-picker
-moved here as add-to-pool; the two copies are independent.
 """
 
 from __future__ import annotations
@@ -21,7 +18,7 @@ from PIL import Image
 from joda.atomic import atomic_replace
 from joda.image_formats import IMAGE_EXTENSIONS
 
-# Files another tool writes into a media library; never picked as Source Media.
+# A folder's picture that some media libraries keep beside the photos; never picked as Source Media.
 RESERVED_FILENAMES = frozenset({"profile.png"})
 
 # Images read but never trained on: add-to-pool rewrites them as JPEG, inspect only shows them.

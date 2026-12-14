@@ -76,18 +76,6 @@ def test_a_damaged_attribute_is_refused(tmp_path, change, says):
         Pool.open(tmp_path)
 
 
-def test_a_label_split_still_in_progress_is_refused(tmp_path):
-    pool = a_pool(tmp_path)
-    data = json.loads(pool.metadata_path.read_text())
-    data["label_split"] = {"old": "hand", "new": ["left", "right"]}
-    pool.metadata_path.write_text(json.dumps(data))
-    with pytest.raises(JodaError, match="Label split of 'hand'"):
-        Pool.open(tmp_path)
-    data["label_split"] = None  # a finished one, or none, is fine
-    pool.metadata_path.write_text(json.dumps(data))
-    assert Pool.open(tmp_path).labels == ["cat", "hand", "dog"]
-
-
 def test_unset_values_leave_an_image_complete(tmp_path):
     pool = with_orientation(tmp_path)
     assert not pool.is_incomplete("a.jpg")

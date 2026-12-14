@@ -147,7 +147,7 @@ code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fo
 .lead-button.is-busy:disabled { opacity: 0.9; }
 .lead-arrow { width: 5.5rem; height: 3.2rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .step-link-into .lead-arrow { margin-top: 0.8rem; }
-/* Sort Boxes: a loop out of the Annotations hexagon and back into it, the button inside the loop (ADR 0046) */
+/* Sort Boxes: a loop out of the Annotations hexagon and back into it, the button inside the loop (ADR 0050) */
 /* below the hexagon even when it grows into its pie on hover (scale 1.12 drops its edge by ~1.4rem) */
 .step-link-loop { flex-direction: column-reverse; margin-top: 1.8rem; }
 .step-link-loop .lead-arrow { width: 7rem; height: 4rem; margin-bottom: -3.4rem; }
@@ -729,12 +729,12 @@ button.ghost:hover { color: var(--fg); }
 .inline-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .button-row .spacer { flex: 1; }
 
-/* Split Label's new Labels: a numbered field each (ADR 0046) */
-.split-fields { display: grid; gap: 0.4rem; margin-bottom: 0.4rem; }
-.split-field { display: flex; align-items: center; gap: 0.5rem; }
-.split-field > .muted { width: 1rem; text-align: right; font-variant-numeric: tabular-nums; }
-.split-field input { flex: 1; }
-.split-field button { padding: 0.3rem 0.5rem; }
+/* An Attribute's Choices: a numbered field each (ADR 0050) */
+.choice-fields { display: grid; gap: 0.4rem; margin-bottom: 0.4rem; }
+.choice-field { display: flex; align-items: center; gap: 0.5rem; }
+.choice-field > .muted { width: 1rem; text-align: right; font-variant-numeric: tabular-nums; }
+.choice-field input { flex: 1; }
+.choice-field button { padding: 0.3rem 0.5rem; }
 .add-label .button-row { margin-top: 0.4rem; }
 .inline-form input { flex: 1 1 10rem; width: auto; }
 

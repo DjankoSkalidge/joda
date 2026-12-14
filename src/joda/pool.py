@@ -627,12 +627,6 @@ def _parse_metadata(
     if not isinstance(data["annotations"], dict):
         raise damaged("'annotations' must be an object")
 
-    if data.get("label_split") is not None:
-        split = data["label_split"]
-        old = split.get("old") if isinstance(split, dict) else None
-        raise JodaError(f"{path} holds a Label split of {old!r} that is still in progress. Label splits were "
-                        "replaced by Attributes (ADR 0050): finish or cancel it with the joda version that "
-                        "started it, then open the Pool again")
     attributes = _parse_attributes(data.get("attributes", {}), labels, damaged)
 
     annotations: dict[str, list[Box]] = {}

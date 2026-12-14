@@ -62,7 +62,7 @@ def _parse_folders(value: str) -> list[str]:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="joda", description="Data annotation and structuring: from photos and videos to a Training set."
+        prog="joda", description="From your own photos and videos to a trained object-detection model."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

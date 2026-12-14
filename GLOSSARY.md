@@ -28,7 +28,7 @@ _Avoid_: Negative sample, empty image, unannotated image
 
 **Attribute**:
 A question a Label's Boxes answer with one of its Choices, such as `hand`'s `orientation`. A Label can have several; each Box has a value for each, or none yet (unset). Attributes are on Boxes only (ADR 0050).
-_Avoid_: Tag, property, sub-label, Label split (what ADR 0046 did instead)
+_Avoid_: Tag, property, sub-label
 
 **Choice**:
 One of an Attribute's 2 to 6 answers, such as `left` and `right`. Trained by its Attribute, each Choice is a class of its own, named `label_choice` (`hand_left`).
@@ -40,7 +40,7 @@ _Avoid_: Label map, class mapping
 
 **Sort Boxes** (`joda sort-boxes`):
 Setting one Attribute on a Label's unset Boxes, a Box at a time, with a key per Choice (ADR 0050).
-_Avoid_: Label split, review
+_Avoid_: review
 
 **Checked Labels**:
 The Labels an Annotation was checked for. A Label outside them means nobody has looked for it in that image yet, not that it is absent. Save & Next checks every Label, or only the session's with `annotate --only-labels` (ADR 0034).
@@ -116,7 +116,7 @@ _Avoid_: Dataset, structured dataset, output dataset
 
 **Split**:
 One of the named parts of a Training set: **train** (learned from), **val** (scored during training) and **test** (a copy of the Test reserve, for the final scores).
-_Avoid_: Section, eval, partition, fold, Label split (gone: Boxes carry Attributes instead, ADR 0050)
+_Avoid_: Section, eval, partition, fold
 
 **Test reserve**:
 The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way until a Reshuffle.

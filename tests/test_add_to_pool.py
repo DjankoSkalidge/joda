@@ -1,7 +1,4 @@
-"""add-to-pool end to end, on made-up images and (where ffmpeg exists) videos.
-
-Ported from the dataset-picker tests when the tool moved here.
-"""
+"""add-to-pool end to end, on made-up images and (where ffmpeg exists) videos."""
 
 import itertools
 import random

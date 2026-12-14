@@ -1,8 +1,5 @@
 """Running a detection model exported to ONNX, by Ultralytics or rfdetr, on ONNX Runtime (ADR 0006, 0031).
 
-Copied from another tool; the two copies
-are independent, so a fix in one should be made in the other.
-
 Ultralytics' export writes the label names and input size into the file's
 metadata, so the model file is all that is needed. Two output layouts are
 understood:

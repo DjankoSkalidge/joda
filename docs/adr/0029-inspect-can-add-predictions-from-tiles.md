@@ -13,7 +13,7 @@ So inspect can also run the model on **tiles**: overlapping crops of the image t
 - **Continuing**: the printed command has `--tiled` when tiles were on as the window closed.
 - **The Dashboard** passes no option: its inspect windows start with tiles off and `T` turns them on.
 
-`detector.py` gained only `Detector.input_size`, the tile size; tiles are run through its public `predict`, so it stays the copy of the other tool's it is (ADR 0006).
+`detector.py` gained only `Detector.input_size`, the tile size; tiles are run through its public `predict`, so it stays the copy it is (ADR 0006).
 
 ## Considered Options
 
@@ -24,6 +24,6 @@ So inspect can also run the model on **tiles**: overlapping crops of the image t
 
 ## Consequences
 
-- With tiles on, inspect no longer shows exactly what another tool will find, nor what a run's test scores measure: those see whole images. Tiles are a help for finding Boxes to draw, not a score of the model.
+- With tiles on, inspect no longer shows exactly what the model finds where it is used, nor what a run's test scores measure: those see whole images. Tiles are a help for finding Boxes to draw, not a score of the model.
 - A model trained on whole images sees its objects about as many times larger in a tile as the image was shrunk; it may find large objects worse there, which the whole image's Predictions cover.
 - A tile is a run of the model: a 4000×3000 image at 640 is 48 tiles, seconds on the CPU, so a Mistakes scan with tiles on is slow. The window says "running the model on tiles…" meanwhile.

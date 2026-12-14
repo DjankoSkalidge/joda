@@ -12,4 +12,4 @@ Near-duplicate frames from one video must stay in one Split, or validation score
 
 ## Consequences
 
-- The Manifest format was first defined by `dataset-picker`. That tool has since moved into joda as `add-to-pool`, so joda now owns the format in one place (`joda/manifest.py`). The marker was `# dataset-picker` until it was renamed to `# joda-pool-manifest`. Only the new marker is read: a Manifest written before the rename counts as a foreign `manifest.txt` until its first line is changed by hand.
+- The Manifest format was first defined by `dataset-picker`, a separate tool. That tool has since moved into joda as `add-to-pool`, so joda now owns the format in one place (`joda/manifest.py`). The marker was `# dataset-picker` until it was renamed to `# joda-pool-manifest`. Only the new marker is read: a Manifest written before the rename counts as a foreign `manifest.txt` until its first line is changed by hand.

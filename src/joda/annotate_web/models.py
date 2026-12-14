@@ -2,7 +2,7 @@
 
 Two servers hold an AnnotationSession: `joda annotate --remote`, for a phone or tablet, and
 `joda serve`, which shows it over the Dashboard. Both answer with these models, so the page's
-types (ADR 0012) are the same for both, and the page is one component, as for a Label split
+types (ADR 0012) are the same for both, and the page is one component, as for Sort Boxes
 (joda.sorting_web.models).
 """
 

@@ -1,8 +1,6 @@
 # A Label's Boxes can carry Attributes
 
-Supersedes ADR 0046 (*A Label can be split into new Labels*).
-
-A Pool annotated for `hand` can be the start of a detector that tells left hands from right ones. ADR 0046 did that by splitting `hand` into the new Labels `left_hand` and `right_hand`. That took the hand away: a split changed the Label set for good, ran one at a time, locked annotate's old Label while it lasted, and a second question about the same hands (a baby's, a kid's or an adult's?) meant splitting again into `left_baby_hand` and five more. So a Box now keeps its Label and carries Attributes: `hand` with `orientation` left or right, and `maturity` baby, kid or adult, side by side. The Split Label tool's sorting screen stays, and sets one Attribute at a time. Training chooses, per run, whether a Label is one class or a class per Choice.
+A Pool annotated for `hand` can be the start of a detector that tells left hands from right ones. Replacing `hand` with new Labels `left_hand` and `right_hand` would take the hand away: the Label set would change for good, and a second question about the same hands (a baby's, a kid's or an adult's?) would mean `left_baby_hand` and five more. So a Box keeps its Label and carries Attributes: `hand` with `orientation` left or right, and `maturity` baby, kid or adult, side by side. Sort Boxes sets one Attribute at a time. Training chooses, per run, whether a Label is one class or a class per Choice.
 
 ## What an Attribute is
 
@@ -21,7 +19,6 @@ A Pool annotated for `hand` can be the start of a detector that tells left hands
 
 - Definitions under `attributes`, per Label, in the Label set's order. A Box keeps only its set values; a Box without any has no `attributes` key. A file without them, from before this ADR, has none. The format stays at version 1 (ADR 0043).
 - The loader refuses a value of an Attribute or Choice the Label does not define.
-- **A file with a Label split still in progress is refused**, with a message to finish or cancel it with the joda version that started it: `split-label` is gone, and a half-split Label set cannot be read as Attributes.
 
 ## Changing Attributes
 
@@ -34,7 +31,7 @@ A Pool annotated for `hand` can be the start of a detector that tells left hands
 
 ## Sort Boxes
 
-**`joda sort-boxes POOL --label hand --attribute orientation [--remote]`** sets one Attribute, a Box at a time, on the screen ADR 0046 built: the Box on its whole image and in a crop, a button and key (1 to 6) per Choice, and Back, Skip and Delete Box.
+**`joda sort-boxes POOL --label hand --attribute orientation [--remote]`** sets one Attribute, a Box at a time: the Box on its whole image and in a crop, a button and key (1 to 6) per Choice, and Back, Skip and Delete Box.
 
 - **The queue** is the Label's Boxes with that Attribute unset, in annotate's image order, Test reserve included: the Boxes stay Ground Truth. It is refused when there are none.
 - **Each decision is saved at once.** Quitting halfway loses nothing, and the next session starts with the Boxes still unset. Nothing records a session in progress: the unset Boxes are the progress.
@@ -60,12 +57,12 @@ A Pool annotated for `hand` can be the start of a detector that tells left hands
 
 ## The Dashboard
 
-- **Add Attribute** in the Annotations panel, where Split Label was: a Label, a name and 2 to 6 Choices, and *Add and start sorting* (or *Add* alone). Under each Label a bar per Attribute shows how many Boxes have each Choice and how many are unset; clicking it opens the Attribute to edit it.
+- **Add Attribute** in the Annotations panel: a Label, a name and 2 to 6 Choices, and *Add and start sorting* (or *Add* alone). Under each Label a bar per Attribute shows how many Boxes have each Choice and how many are unset; clicking it opens the Attribute to edit it.
 - **Sort Boxes** loops on the Annotations hexagon while any Box has a value unset, with its Nudge (*N values left to set*). Its dialog lists each Label and Attribute with Boxes unset, to pick one to sort.
 
 ## Considered Options
 
-- **Keep Label split, and add Attributes beside it:** two ways to say the same thing, and a split's restrictions for nothing.
+- **New Labels per Choice (`left_hand`, `right_hand`):** the Label set changes for good, and every further question multiplies the Labels.
 - **Cross-product classes (`hand_left_adult`)** when training by several Attributes at once: left for later. One Attribute per Label per run keeps the class count small and the scores readable.
 - **A built-in *unknown* Choice:** some Attributes have no unknown (a cat is big or small); a Choice the user adds says it where it is meant.
 - **Attributes on images too** (*night*, *indoor*): left for later.
@@ -76,7 +73,5 @@ A Pool annotated for `hand` can be the start of a detector that tells left hands
 ## Consequences
 
 - A Box is no longer just a Label and a place: anything that rebuilds Boxes (annotate's page, Suggestions) carries their values through, or drops them on purpose.
-- The Label set no longer shrinks: ADR 0046's one exception is gone.
 - A run's classes may differ from the Label set's names; whatever reads a run's Labels reads its classes instead.
-- Project logs with `split-label` lines still read, but the Dashboard no longer shows those lines.
 - Left for later: setting values in annotate, a Review mode to check values already set, filtering by an Attribute in training and analysis, image-level Attributes, cross-product classes, and importing Attributes from COCO or CVAT.

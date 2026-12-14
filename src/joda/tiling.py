@@ -17,7 +17,7 @@ from the tiles add to those from the whole image:
 object has a low IoU with the whole, but an IoS near 1.
 
 Tiles run through a Detector's public `predict`, and are its `input_size`, so
-`detector.py` stays the copy of the other tool's that it is (ADR 0006).
+`detector.py` needs nothing of its own for them (ADR 0006).
 """
 
 from __future__ import annotations

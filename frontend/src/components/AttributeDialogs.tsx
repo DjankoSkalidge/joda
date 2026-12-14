@@ -46,9 +46,9 @@ function ChoiceFields(props: { fields: string[]; onChange: (fields: string[]) =>
   const { fields, onChange, min, max } = props;
   return (
     <>
-      <div className="split-fields">
+      <div className="choice-fields">
         {fields.map((field, i) => (
-          <span key={i} className="split-field">
+          <span key={i} className="choice-field">
             <span className="muted">{i + 1}</span>
             <input
               aria-label={`Choice ${i + 1}`}
