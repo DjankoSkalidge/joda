@@ -1,4 +1,4 @@
-// What jdas serve answers, as typed objects: a field the API renames or adds breaks the type check.
+// What joda serve answers, as typed objects: a field the API renames or adds breaks the type check.
 import type { AnnotateState, Config, RunDetail, RunTest, Scores, SortState } from "../api/client";
 
 export const config: Config = {

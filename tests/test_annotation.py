@@ -2,9 +2,9 @@ import pytest
 from conftest import make_image
 from PIL import Image
 
-from jdas.box import Box
-from jdas.pool import Pool
-from jdas.annotation import AnnotationSession
+from joda.box import Box
+from joda.pool import Pool
+from joda.annotation import AnnotationSession
 
 
 def start(tmp_path, names, labels=("cat", "dog"), redo=None):

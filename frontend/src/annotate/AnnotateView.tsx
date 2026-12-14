@@ -12,7 +12,7 @@ import { count } from "../numbers";
 import { readStored, writeStored } from "../storage";
 import "./annotate.css";
 
-const HELP_SEEN = "jdas-annotate-help-seen";
+const HELP_SEEN = "joda-annotate-help-seen";
 const VIEW = "annotate-view";
 const WORDS: SessionWords = {
   closed: "Annotate was closed",
@@ -26,13 +26,13 @@ export type AnnotateAct = { kind: Swipe; boxes: ReturnType<typeof plainBox>[] };
 
 /**
  * Where an AnnotateView's session is held: annotate --remote's own server, for a phone or tablet,
- * or jdas serve, over the Dashboard (ADR 0047).
+ * or joda serve, over the Dashboard (ADR 0047).
  */
 export type AnnotateBackend = ToolBackend<State, AnnotateAct>;
 
 /**
  * Annotating a queue of images (ADR 0036, ADR 0047). The session lives on the computer that runs
- * jdas; this view edits the current image's Boxes itself and sends them on Save & Next, so drawing
+ * joda; this view edits the current image's Boxes itself and sends them on Save & Next, so drawing
  * never waits for the Wi-Fi.
  */
 export function AnnotateView(props: { backend: AnnotateBackend; initial?: State }) {
@@ -56,7 +56,7 @@ export function AnnotateView(props: { backend: AnnotateBackend; initial?: State 
     setLabel((current) => labelFor(current, checking, next.still_to_check, next.label));
   }, []);
   const session = useToolSession(backend, props.initial, {
-    offline: "No answer from jdas: check the Wi-Fi, or whether the session still runs. Your Boxes are kept.",
+    offline: "No answer from joda: check the Wi-Fi, or whether the session still runs. Your Boxes are kept.",
     onState,
   });
   const { state, busy, toast, setToast } = session;

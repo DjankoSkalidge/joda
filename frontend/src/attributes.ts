@@ -1,4 +1,4 @@
-// Attributes (ADR 0050), apart from React: checking names and Choices as jdas attribute does, and
+// Attributes (ADR 0050), apart from React: checking names and Choices as joda attribute does, and
 // what Sort Boxes can sort.
 import type { PoolSummary } from "./api/client";
 
@@ -7,7 +7,7 @@ export function namesOf(fields: string[]): string[] {
   return fields.map((field) => field.trim()).filter((field) => field !== "");
 }
 
-/** Why `name` cannot name an Attribute or a Choice, or null (as jdas attribute checks). */
+/** Why `name` cannot name an Attribute or a Choice, or null (as joda attribute checks). */
 export function nameProblem(name: string, what: string): string | null {
   if (!name) return `Name the ${what}`;
   if (name.includes(",")) return `${what} names have no commas`;

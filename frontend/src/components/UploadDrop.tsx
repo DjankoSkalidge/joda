@@ -5,7 +5,7 @@ import { CommandStatus } from "./CommandStatus";
 
 /** Adding one photo or video by dropping it on the Pool hexagon (ADR 0019).
 
-The file is sent to jdas serve, which runs `jdas add-to-pool` on it with --count 1; the
+The file is sent to joda serve, which runs `joda add-to-pool` on it with --count 1; the
 Manifest records it as `upload:<name>`. Only one file at a time: a folder is added with Add to Pool.
 */
 export type Upload = ReturnType<typeof useUploadToPool>;

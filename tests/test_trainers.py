@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 from helpers import DATA_YAML, a_run, training_set
 
-from jdas.errors import JdasError
-from jdas.evaluation import evaluate
-from jdas.trainers import trainer_for
-from jdas.trainers.rfdetr import RFDETR, RFDETR_VERSION, model_class, train_settings
-from jdas.trainers.ultralytics import SIDE, Ultralytics, train_args
-from jdas.training_run import FAMILIES, Family, run_settings
-from jdas.yolo_folder import check_yolo_folder
+from joda.errors import JodaError
+from joda.evaluation import evaluate
+from joda.trainers import trainer_for
+from joda.trainers.rfdetr import RFDETR, RFDETR_VERSION, model_class, train_settings
+from joda.trainers.ultralytics import SIDE, Ultralytics, train_args
+from joda.training_run import FAMILIES, Family, run_settings
+from joda.yolo_folder import check_yolo_folder
 
 RF = FAMILIES["rf-detr"]
 
@@ -47,7 +47,7 @@ def test_ultralytics_runs_its_side_program_isolated_with_its_arguments_in_a_file
         Path(arguments["out"]).write_text(json.dumps({"version": "8.4.215", "onnx": "x.onnx", "args": arguments}))
         return 0
 
-    monkeypatch.setattr("jdas.trainers.sides.run_process", fake_run)
+    monkeypatch.setattr("joda.trainers.sides.run_process", fake_run)
 
     result = Ultralytics().export(tmp_path / "best.pt", FAMILIES["yolo"], 640)
 
@@ -59,7 +59,7 @@ def test_ultralytics_runs_its_side_program_isolated_with_its_arguments_in_a_file
 def test_ultralytics_refuses_a_family_it_does_not_train(tmp_path):
     other = Family("rf-detr", "RF-DETR", "rf-detr-base")
 
-    with pytest.raises(JdasError, match="Ultralytics does not train the RF-DETR family"):
+    with pytest.raises(JodaError, match="Ultralytics does not train the RF-DETR family"):
         Ultralytics().export(tmp_path / "best.pt", other, 640)
 
 
@@ -89,13 +89,13 @@ def test_settings_become_rfdetrs_with_gradient_accumulation_for_16_images_per_st
 def test_model_class_follows_the_pretrained_name_or_the_run(tmp_path):
     assert model_class("rf-detr-nano.pth") == "RFDETRNano"
     assert model_class(str(a_run(tmp_path, "001-x", "rf-detr-large-2026.pth"))) == "RFDETRLarge"
-    with pytest.raises(JdasError, match="cannot tell which RF-DETR size"):
+    with pytest.raises(JodaError, match="cannot tell which RF-DETR size"):
         model_class(tmp_path / "unknown.pth")
 
 
 def test_rfdetr_runs_pinned_and_isolated_through_uvx(tmp_path, monkeypatch):
     commands = []
-    monkeypatch.setattr("jdas.trainers.sides.run_process", lambda command, cwd, attach: commands.append(command) or 0)
+    monkeypatch.setattr("joda.trainers.sides.run_process", lambda command, cwd, attach: commands.append(command) or 0)
     folder = training_set(tmp_path / "set")
 
     RFDETR().train("rf-detr-medium.pth", folder / "data.yaml", tmp_path / "run", "0", RF,
@@ -119,7 +119,7 @@ def test_the_files_to_resume_from_are_deleted_when_training_ends(tmp_path, monke
             raise KeyboardInterrupt
         return 0
 
-    monkeypatch.setattr("jdas.trainers.sides.run_process", rfdetr_trains)
+    monkeypatch.setattr("joda.trainers.sides.run_process", rfdetr_trains)
     try:
         RFDETR().train("rf-detr-medium.pth", folder / "data.yaml", tmp_path / "run", "0", RF,
                        run_settings(RF, model="rf-detr-medium.pth"))
@@ -133,12 +133,12 @@ def test_the_files_to_resume_from_are_deleted_when_training_ends(tmp_path, monke
 def test_rfdetr_training_needs_a_val_split(tmp_path):
     folder = training_set(tmp_path / "set", DATA_YAML.replace("val: images/val\n", ""), splits=("train", "test"))
 
-    with pytest.raises(JdasError, match="needs a val Split"):
+    with pytest.raises(JodaError, match="needs a val Split"):
         RFDETR().train("rf-detr-medium.pth", folder / "data.yaml", tmp_path / "run", "0", RF,
                        run_settings(RF, model="rf-detr-medium.pth"))
 
 
-def test_rfdetrs_predictions_are_scored_by_jdas_without_its_background(tmp_path, monkeypatch):
+def test_rfdetrs_predictions_are_scored_by_joda_without_its_background(tmp_path, monkeypatch):
     folder = training_set(tmp_path / "set")  # one test image with one dog Box at 0.5 0.5 0.2 0.2
     image = str(folder / "images" / "test" / "a.jpg")
     asked = []

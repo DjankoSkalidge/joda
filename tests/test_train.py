@@ -1,18 +1,18 @@
-"""jdas train: a Training run from start to end, with Trainers that only stand in for the real ones."""
+"""joda train: a Training run from start to end, with Trainers that only stand in for the real ones."""
 
 import json
 
 import pytest
 from helpers import DATA_YAML, FakeRFDETR, FakeTrainer, a_pool, a_run, actions, run, training_set
 
-from jdas.box import Box
-from jdas.cli import main
-from jdas.detector import Prediction
-from jdas.errors import JdasError
-from jdas.pool import Pool
-from jdas.trainers.base import Predicted, StopWithoutTesting, pretrained_weights, weights_cache
-from jdas.training_run import sha256_of
-from jdas.training_run import FAMILIES, SETTINGS
+from joda.box import Box
+from joda.cli import main
+from joda.detector import Prediction
+from joda.errors import JodaError
+from joda.pool import Pool
+from joda.trainers.base import Predicted, StopWithoutTesting, pretrained_weights, weights_cache
+from joda.training_run import sha256_of
+from joda.training_run import FAMILIES, SETTINGS
 
 
 # --- a full Training run -----------------------------------------------------------------
@@ -37,11 +37,11 @@ def test_train_tests_on_the_test_split_and_exports_with_yes(tmp_path, capsys, we
 
 def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
     folder = training_set(tmp_path / "training_set_1")
-    (folder / "jdas_structure.json").write_text(json.dumps({"seed": 42, "test_fingerprint": "0123456789abcdef"}))
+    (folder / "joda_structure.json").write_text(json.dumps({"seed": 42, "test_fingerprint": "0123456789abcdef"}))
 
     run(["yolo", str(folder), "-y"])
 
-    record = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-yolo26m" / "joda_train.json").read_text())
     assert record["family"] == "yolo"
     assert record["trainer"] == "ultralytics"
     assert record["model"] == "yolo26m.pt"
@@ -51,11 +51,11 @@ def test_the_record_traces_the_model_back_to_its_training_set(tmp_path):
     assert record["test_fingerprint"] == "0123456789abcdef"
     assert record["settings"] == {**SETTINGS, "device": "0"}
     assert record["trainer_version"] == "8.4.215"
-    assert record["metrics"]["split"] == "test" and record["metrics"]["scorer"] == "jdas"
+    assert record["metrics"]["split"] == "test" and record["metrics"]["scorer"] == "joda"
     assert record["metrics"]["overall"]["map50"] == 1.0
     assert record["metrics"]["overall"]["images"] == 1
     assert record["onnx"].endswith("best.onnx")
-    assert record["command"].startswith("jdas train yolo ")
+    assert record["command"].startswith("joda train yolo ")
 
 
 def test_without_a_test_split_best_pt_is_scored_on_val_with_a_warning(tmp_path, capsys):
@@ -100,7 +100,7 @@ def test_runs_name_and_model_can_be_chosen(tmp_path, weights_cache):
 
     assert trainer.calls[0][1] == str(weights_cache / "yolo26s.pt")
     assert trainer.calls[0][3] == tmp_path / "elsewhere" / "small"
-    assert (tmp_path / "elsewhere" / "small" / "jdas_train.json").is_file()
+    assert (tmp_path / "elsewhere" / "small" / "joda_train.json").is_file()
 
 
 def test_rt_detr_uses_its_own_default_model_and_loader(tmp_path, weights_cache):
@@ -118,7 +118,7 @@ def test_the_test_records_f1_and_the_confidence_threshold_where_it_is_best(tmp_p
 
     run(["yolo", str(folder), "-y"])
 
-    metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())["metrics"]
+    metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "joda_train.json").read_text())["metrics"]
     assert metrics["confidence"] == 0.18
     assert metrics["overall"]["f1"] == 1.0 and metrics["labels"][0]["f1"] == 1.0
     err = capsys.readouterr().err
@@ -126,7 +126,7 @@ def test_the_test_records_f1_and_the_confidence_threshold_where_it_is_best(tmp_p
     assert "Confidence threshold 0.18, where F1 is best" in err
 
 
-def test_the_scores_are_jdass_own_from_the_predictions_and_the_label_files(tmp_path):
+def test_the_scores_are_jodas_own_from_the_predictions_and_the_label_files(tmp_path):
     folder = training_set(tmp_path / "set")  # one dog Box per Split
 
     class HalfRight(FakeTrainer):
@@ -137,7 +137,7 @@ def test_the_scores_are_jdass_own_from_the_predictions_and_the_label_files(tmp_p
 
     run(["yolo", str(folder), "-y"], trainer=HalfRight())
 
-    metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())["metrics"]
+    metrics = json.loads((tmp_path / "runs" / "001-yolo26m" / "joda_train.json").read_text())["metrics"]
     assert metrics["overall"]["map50"] == pytest.approx(0.5)
     assert metrics["confidence"] == 0.05  # both kept: P 0.5, R 1, the best F1 (0.667) there is
     assert metrics["overall"]["precision"] == 0.5 and metrics["overall"]["f1"] == pytest.approx(2 / 3)
@@ -149,7 +149,7 @@ def test_rt_detr_trains_with_adamw_at_a_low_learning_rate_and_records_it(tmp_pat
     _, trainer, _ = run(["rt-detr", str(folder), "-y"])
 
     assert trainer.settings == {**SETTINGS, "optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0}
-    record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "joda_train.json").read_text())
     assert record["settings"] == {**SETTINGS, "optimizer": "AdamW", "lr0": 0.0001, "warmup_bias_lr": 0.0,
                                  "device": "0"}
 
@@ -170,7 +170,7 @@ def test_a_run_can_change_epochs_patience_imgsz_and_batch_and_is_tested_and_expo
 
     changed = {"epochs": 200, "patience": 50, "imgsz": 960, "batch": 8}
     assert trainer.settings == {**FAMILIES["rt-detr"].settings, **changed}
-    record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-rtdetr-l" / "joda_train.json").read_text())
     assert record["settings"] == {**FAMILIES["rt-detr"].settings, **changed, "device": "0"}
     assert trainer.sizes == [("predict", 960), ("predict", 960), ("export", 960)]
 
@@ -233,7 +233,7 @@ def test_a_folder_that_is_neither_a_pool_nor_a_training_set_is_refused_before_tr
     assert code == 1
     assert trainer.calls == []
     err = capsys.readouterr().err
-    assert "neither a Pool" in err and "jdas annotate" in err and "no data.yaml" in err
+    assert "neither a Pool" in err and "joda annotate" in err and "no data.yaml" in err
 
 
 def test_an_invalid_training_set_is_refused_before_training(tmp_path, capsys):
@@ -266,7 +266,7 @@ def test_ctrl_c_after_an_epoch_offers_to_test_and_export_the_best_so_far(tmp_pat
     assert code == 130
     assert questions == ["Test the best model so far (best.pt)? [Y/n] ", "Export best.pt to ONNX? [Y/n] "]
     assert actions(trainer) == ["train", "predict", "predict", "export"]
-    record = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-yolo26m" / "joda_train.json").read_text())
     assert record["interrupted"] is True
 
 
@@ -277,7 +277,7 @@ def test_ctrl_c_and_no_test_leaves_the_weights_and_record(tmp_path):
 
     assert code == 130
     assert actions(trainer) == ["train"]
-    assert (tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").is_file()
+    assert (tmp_path / "runs" / "001-yolo26m" / "joda_train.json").is_file()
 
 
 def test_ctrl_c_without_a_terminal_says_why_nothing_was_tested(tmp_path, capsys):
@@ -294,7 +294,7 @@ def test_ctrl_c_without_a_terminal_says_why_nothing_was_tested(tmp_path, capsys)
 
 def test_a_pool_gets_its_own_hard_linked_training_set_inside_the_run(tmp_path):
     pool = a_pool(tmp_path)
-    before = (pool / "jdas_metadata.json").read_text()
+    before = (pool / "joda_metadata.json").read_text()
 
     code, trainer, _ = run(["yolo", str(pool), "--seed", "1", "-y"])
 
@@ -306,8 +306,8 @@ def test_a_pool_gets_its_own_hard_linked_training_set_inside_the_run(tmp_path):
     assert test_images == sorted(Pool.open(pool).reserved())
     linked = training_set_dir / "images" / "test" / "p009.jpg"
     assert linked.stat().st_ino == (pool / "p009.jpg").stat().st_ino
-    assert (pool / "jdas_metadata.json").read_text() == before  # train only reads the Pool
-    record = json.loads((run_dir / "jdas_train.json").read_text())
+    assert (pool / "joda_metadata.json").read_text() == before  # train only reads the Pool
+    record = json.loads((run_dir / "joda_train.json").read_text())
     assert record["pool"] == str(pool.resolve())
     assert record["training_set"] == str(training_set_dir)
     assert record["structure_seed"] == 1
@@ -331,7 +331,7 @@ def test_the_pool_options_shape_train_and_val_and_are_recorded(tmp_path):
 
     run(["yolo", str(pool), "--val", "0.1", "--backgrounds", "0", "--count", "50", "-y"])
 
-    structured = json.loads((tmp_path / "runs" / "001-yolo26m" / "training_set" / "jdas_structure.json").read_text())
+    structured = json.loads((tmp_path / "runs" / "001-yolo26m" / "training_set" / "joda_structure.json").read_text())
     assert structured["options"] == {
         "val": 0.1, "backgrounds": 0.0, "count": 50, "reserve_fraction": 0.1,
         "reserve_background_ratio": "proportional", "format": "yolo",
@@ -382,7 +382,7 @@ def test_a_folder_that_is_both_a_pool_and_a_training_set_is_refused(tmp_path, ca
 
     assert code == 1
     assert trainer.calls == []
-    assert "both jdas_metadata.json and data.yaml" in capsys.readouterr().err
+    assert "both joda_metadata.json and data.yaml" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -407,21 +407,21 @@ def test_a_pool_with_undecided_images_is_refused_with_a_pointer_to_annotate(tmp_
 
     assert code == 1
     assert trainer.calls == []
-    assert "jdas annotate" in capsys.readouterr().err
+    assert "joda annotate" in capsys.readouterr().err
 
 
 def test_a_project_folder_trains_on_its_pool_into_its_runs(tmp_path):
     project = tmp_path / "cats"
     project.mkdir()
     pool = a_pool(project)  # made in project/pool
-    (project / "jdas_project.json").write_text('{"version": 1, "created": "2026-11-21T10:00:00"}')
+    (project / "joda_project.json").write_text('{"version": 1, "created": "2026-11-21T10:00:00"}')
     (project / "runs").mkdir()
 
     code, trainer, _ = run(["yolo", str(project), "-y"])
 
     assert code == 0
     assert trainer.calls[0][3] == project / "runs" / "001-yolo26m"
-    record = json.loads((project / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+    record = json.loads((project / "runs" / "001-yolo26m" / "joda_train.json").read_text())
     assert record["pool"] == str(pool.resolve())
 
 
@@ -431,8 +431,8 @@ def test_a_note_says_why_the_run_was_made(tmp_path):
     run(["yolo", str(folder), "--note", "fixed loose Boxes", "-y"])
     run(["yolo", str(folder), "-y"])
 
-    first = json.loads((tmp_path / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
-    second = json.loads((tmp_path / "runs" / "002-yolo26m" / "jdas_train.json").read_text())
+    first = json.loads((tmp_path / "runs" / "001-yolo26m" / "joda_train.json").read_text())
+    second = json.loads((tmp_path / "runs" / "002-yolo26m" / "joda_train.json").read_text())
     assert first["note"] == "fixed loose Boxes"
     assert second["note"] is None
 
@@ -441,31 +441,31 @@ def test_a_note_says_why_the_run_was_made(tmp_path):
 
 
 def test_a_run_holds_its_lock_while_it_trains_and_lets_go_after(tmp_path):
-    from jdas.lock import holder_of
+    from joda.lock import holder_of
 
     folder = training_set(tmp_path / "set")
     trainer = FakeTrainer()
     seen = []
-    trainer.during = lambda run_dir: seen.append(holder_of(run_dir / "jdas_train.lock"))
+    trainer.during = lambda run_dir: seen.append(holder_of(run_dir / "joda_train.lock"))
 
     code, _, _ = run(["yolo", str(folder), "-y"], trainer)
 
     assert code == 0
-    assert seen[0].command == f"jdas train yolo {folder} -y"
+    assert seen[0].command == f"joda train yolo {folder} -y"
     run_dir = tmp_path / "runs" / "001-yolo26m"
-    assert not (run_dir / "jdas_train.lock").exists()
+    assert not (run_dir / "joda_train.lock").exists()
     # every step's processes keep the lock open, so it lasts until they have ended
     assert len(trainer.attached) == 4 and all(len(a.pass_fds) == 1 for a in trainer.attached)
 
 
 def test_a_second_run_in_the_same_runs_folder_is_refused_while_one_is_running(tmp_path, capsys):
-    from jdas.lock import hold
+    from joda.lock import hold
 
     folder = training_set(tmp_path / "set")
     running = tmp_path / "runs" / "001-yolo26m"
     running.mkdir(parents=True)
 
-    with hold(running / "jdas_train.lock", "jdas train yolo set", "busy"):
+    with hold(running / "joda_train.lock", "joda train yolo set", "busy"):
         code, trainer, _ = run(["yolo", str(folder), "-y"])
 
     assert code == 1
@@ -475,11 +475,11 @@ def test_a_second_run_in_the_same_runs_folder_is_refused_while_one_is_running(tm
 
 
 def test_two_runs_starting_at_once_leave_no_empty_folder_behind(tmp_path, monkeypatch, capsys):
-    from jdas import train
-    from jdas.lock import Holder
+    from joda import train
+    from joda.lock import Holder
 
     folder = training_set(tmp_path / "set")
-    answers = iter([None, Holder(1, "2026-11-21T14:00:00", "jdas train yolo set")])
+    answers = iter([None, Holder(1, "2026-11-21T14:00:00", "joda train yolo set")])
     monkeypatch.setattr(train, "running_in", lambda runs, but=None: next(answers))
 
     code, trainer, _ = run(["yolo", str(folder), "-y"])
@@ -493,12 +493,12 @@ def test_a_lock_left_behind_by_a_crashed_run_blocks_nothing(tmp_path):
     folder = training_set(tmp_path / "set")
     crashed = tmp_path / "runs" / "001-yolo26m"
     crashed.mkdir(parents=True)
-    (crashed / "jdas_train.lock").write_text('{"pid": 1}\n')
+    (crashed / "joda_train.lock").write_text('{"pid": 1}\n')
 
     code, _, _ = run(["yolo", str(folder), "-y"])
 
     assert code == 0
-    assert (tmp_path / "runs" / "002-yolo26m" / "jdas_train.json").is_file()
+    assert (tmp_path / "runs" / "002-yolo26m" / "joda_train.json").is_file()
 
 
 def test_sigterm_stops_and_skips_testing_and_exporting_even_with_yes(tmp_path, capsys):
@@ -510,7 +510,7 @@ def test_sigterm_stops_and_skips_testing_and_exporting_even_with_yes(tmp_path, c
     assert questions == []
     assert actions(trainer) == ["train"]
     run_dir = tmp_path / "runs" / "001-yolo26m"
-    record = json.loads((run_dir / "jdas_train.json").read_text())
+    record = json.loads((run_dir / "joda_train.json").read_text())
     assert record["interrupted"] is True and record["metrics"] is None
     assert (run_dir / "weights" / "best.pt").is_file()
     assert "not tested or exported, as asked" in capsys.readouterr().err
@@ -522,23 +522,23 @@ def test_without_a_terminal_the_run_logs_its_output_and_its_error(tmp_path):
     code, trainer, _ = run(["yolo", str(folder), "-y"], FakeTrainer(exit_code=1))
 
     assert code == 1
-    log = tmp_path / "runs" / "001-yolo26m" / "jdas_train.log"
+    log = tmp_path / "runs" / "001-yolo26m" / "joda_train.log"
     text = log.read_text()
-    assert text.startswith(f"$ jdas train yolo {folder} -y\n")
+    assert text.startswith(f"$ joda train yolo {folder} -y\n")
     assert "Training yolo26m.pt on" in text
-    assert text.splitlines()[-1].startswith("jdas: error: training failed (exit code 1)")
+    assert text.splitlines()[-1].startswith("joda: error: training failed (exit code 1)")
     assert trainer.attached[0].output.name == str(log)
 
 
 def test_in_a_terminal_there_is_no_log(tmp_path):
-    from jdas.train import run_training
+    from joda.train import run_training
 
     folder = training_set(tmp_path / "set")
 
     outcome = run_training(FAMILIES["yolo"], folder, None, None, None, True, lambda q: None,
-                           FakeTrainer(), "jdas train yolo set -y", say=lambda m: None, log=False)
+                           FakeTrainer(), "joda train yolo set -y", say=lambda m: None, log=False)
 
-    assert not (outcome.run_dir / "jdas_train.log").exists()
+    assert not (outcome.run_dir / "joda_train.log").exists()
 
 
 def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
@@ -548,7 +548,7 @@ def test_sigterm_passes_ctrl_c_on_to_the_trainer_and_waits_for_it(tmp_path):
     import threading
     import time
 
-    from jdas.trainers.base import run_process
+    from joda.trainers.base import run_process
 
     ready, stopped = tmp_path / "ready", tmp_path / "stopped"
     child = (
@@ -599,7 +599,7 @@ class SignalledTrainer(FakeTrainer):
 
 
 def record_of(tmp_path, run="001-yolo26m"):
-    return json.loads((tmp_path / "runs" / run / "jdas_train.json").read_text())
+    return json.loads((tmp_path / "runs" / run / "joda_train.json").read_text())
 
 
 def test_sigterm_before_training_stops_cleanly_without_a_model(tmp_path, capsys):
@@ -610,7 +610,7 @@ def test_sigterm_before_training_stops_cleanly_without_a_model(tmp_path, capsys)
     assert code == 1
     assert actions(trainer) == []
     assert "stopped before training started" in capsys.readouterr().err
-    assert not (tmp_path / "runs" / "001-yolo26m" / "jdas_train.lock").exists()
+    assert not (tmp_path / "runs" / "001-yolo26m" / "joda_train.lock").exists()
 
 
 @pytest.mark.parametrize("stop", [StopWithoutTesting, KeyboardInterrupt], ids=["sigterm", "ctrl-c"])
@@ -645,7 +645,7 @@ def test_the_record_is_written_before_training_and_ended_after(tmp_path):
     folder = training_set(tmp_path / "set")
     trainer = FakeTrainer()
     seen = []
-    trainer.during = lambda run_dir: seen.append(json.loads((run_dir / "jdas_train.json").read_text()))
+    trainer.during = lambda run_dir: seen.append(json.loads((run_dir / "joda_train.json").read_text()))
 
     code, _, _ = run(["yolo", str(folder), "-y", "--note", "night photos"], trainer)
 
@@ -666,7 +666,7 @@ def test_the_record_is_written_before_training_and_ended_after(tmp_path):
     ({"interrupt": "before"}, "training was stopped before the first epoch finished"),
 ], ids=["failed", "stopped-before-an-epoch"])
 def test_a_failed_run_is_an_error_and_records_why_and_when(tmp_path, capsys, fails, message):
-    from jdas.training_run import RunState, run_state
+    from joda.training_run import RunState, run_state
 
     folder = training_set(tmp_path / "set")
 
@@ -688,14 +688,14 @@ def test_only_labels_trains_on_those_labels_and_records_them(tmp_path, capsys):
 
     assert code == 0
     run_dir = tmp_path / "runs" / "001-yolo26m"
-    assert json.loads((run_dir / "jdas_train.json").read_text())["labels"] == ["cat"]
-    structured = json.loads((run_dir / "training_set" / "jdas_structure.json").read_text())
+    assert json.loads((run_dir / "joda_train.json").read_text())["labels"] == ["cat"]
+    structured = json.loads((run_dir / "training_set" / "joda_structure.json").read_text())
     assert structured["options"]["only_labels"] == ["cat"]
     assert (run_dir / "training_set" / "data.yaml").read_text().endswith('names:\n  0: "cat"\n')
 
     run(["yolo", str(pool), "--only-labels", "dog,cat", "-y"])  # the whole Label set, in another order
 
-    structured = json.loads((tmp_path / "runs" / "002-yolo26m" / "training_set" / "jdas_structure.json").read_text())
+    structured = json.loads((tmp_path / "runs" / "002-yolo26m" / "training_set" / "joda_structure.json").read_text())
     assert "only_labels" not in structured["options"]
 
 
@@ -709,14 +709,14 @@ def test_only_labels_refuses_a_label_outside_the_label_set(tmp_path, capsys):
 def test_without_folders_leaves_out_a_source_folder_and_records_it(tmp_path):
     pool = a_pool(tmp_path)
     media = tmp_path / "media"
-    (pool / "manifest.txt").write_text("# jdas-pool-manifest run 2026-11-25\n" + "".join(
+    (pool / "manifest.txt").write_text("# joda-pool-manifest run 2026-11-25\n" + "".join(
         f"p{i:03d}.jpg\t{media / ('a' if i < 50 else 'b')}/IMG_{i}.jpg\n" for i in range(90)))
 
     code, _, _ = run(["yolo", str(pool), "--without-folders", f"{media}/a/,by-hand", "-y"])
 
     assert code == 0
     run_dir = tmp_path / "runs" / "001-yolo26m"
-    record = json.loads((run_dir / "jdas_train.json").read_text())
+    record = json.loads((run_dir / "joda_train.json").read_text())
     assert record["without_folders"] == [str(media / "a"), "by-hand"]
     trained = {p.name for split in ("train", "val") for p in (run_dir / "training_set" / "images" / split).iterdir()}
     assert trained and all(name >= "p050" for name in trained)
@@ -759,7 +759,7 @@ def test_a_model_file_is_used_where_it_is_and_never_downloaded(tmp_path, weights
 
     assert trainer.downloads == []
     assert trainer.calls[0][1] == str(weights)
-    record = json.loads((tmp_path / "runs" / "001-mine" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-mine" / "joda_train.json").read_text())
     assert record["pretrained"] == str(weights) and record["pretrained_sha256"] == sha256_of(weights)
     assert not weights_cache.exists()
 
@@ -767,7 +767,7 @@ def test_a_model_file_is_used_where_it_is_and_never_downloaded(tmp_path, weights
 class FailingDownload(FakeTrainer):
     def download(self, name, folder, attach):
         (folder / "partial").write_bytes(b"half")  # whatever it leaves behind must go
-        raise JdasError("Ultralytics failed (exit code 1); see its output above")
+        raise JodaError("Ultralytics failed (exit code 1); see its output above")
 
 
 def test_a_failed_download_fails_the_run_and_leaves_the_cache_clean(tmp_path, weights_cache, capsys):
@@ -779,7 +779,7 @@ def test_a_failed_download_fails_the_run_and_leaves_the_cache_clean(tmp_path, we
     assert "could not download yolo99x.pt" in capsys.readouterr().err
     assert not any(c[0] == "train" for c in trainer.calls)
     assert list(weights_cache.iterdir()) == []
-    record = json.loads((tmp_path / "runs" / "001-yolo99x" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "runs" / "001-yolo99x" / "joda_train.json").read_text())
     assert "could not download" in record["error"]
 
 
@@ -798,15 +798,15 @@ def test_weights_ultralytics_finds_elsewhere_are_copied_into_the_cache(tmp_path,
     assert elsewhere.is_file()  # theirs is left alone
 
 
-def test_the_weights_cache_follows_jdas_cache_then_xdg_cache_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("JDAS_CACHE", str(tmp_path / "j"))
+def test_the_weights_cache_follows_joda_cache_then_xdg_cache_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("JODA_CACHE", str(tmp_path / "j"))
     assert weights_cache() == tmp_path / "j" / "weights"
-    monkeypatch.delenv("JDAS_CACHE")
+    monkeypatch.delenv("JODA_CACHE")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "x"))
-    assert weights_cache() == tmp_path / "x" / "jdas" / "weights"
+    assert weights_cache() == tmp_path / "x" / "joda" / "weights"
     monkeypatch.setenv("XDG_CACHE_HOME", "relative")  # not absolute: ignored, as the XDG spec says
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    assert weights_cache() == tmp_path / "home" / ".cache" / "jdas" / "weights"
+    assert weights_cache() == tmp_path / "home" / ".cache" / "joda" / "weights"
 
 
 # --- val Predictions and a threshold per Label (ADR 0033) ---------------------------------
@@ -879,7 +879,7 @@ def test_an_rf_detr_run_trains_tests_and_exports_its_best_total_weights(tmp_path
                                  ("predict", "checkpoint_best_total.pth", "val", "0", "rf-detr"),
                                  ("export", "checkpoint_best_total.pth", "rf-detr")]
     assert trainer.sizes == [("predict", 576), ("predict", 576), ("export", 576)]
-    record = json.loads((run_dir / "jdas_train.json").read_text())
+    record = json.loads((run_dir / "joda_train.json").read_text())
     assert record["trainer"] == "rfdetr" and record["family"] == "rf-detr"
     assert record["trainer_version"] == "8.4.215"  # whatever the Trainer says
     assert record["settings"]["imgsz"] == 576 and record["settings"]["batch"] == "auto"

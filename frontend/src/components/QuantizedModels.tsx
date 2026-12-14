@@ -6,7 +6,7 @@ import { CopyButton } from "./CopyButton";
 import { ProblemLine } from "./Modal";
 import { useSubmit } from "../useSubmit";
 
-/** What jdas quantize makes, in the order the table shows them (ADR 0048). */
+/** What joda quantize makes, in the order the table shows them (ADR 0048). */
 export const PRECISIONS: Precision[] = ["fp16"];
 
 /** "111.6 MB" */

@@ -1,6 +1,6 @@
 # Reshuffle draws a new Test reserve
 
-ADR 0008 decides each image for the Test reserve once, for good, so that every Training run is scored on the same images. That holds the test set still, but not the person annotating it: inspecting a run on the Test reserve (ADR 0027) shows its Mistakes there, and fixing the Boxes the model gets wrong, or changing one's mind about how to draw them after looking at those images, fits the reserve to what one has learned from it. After a while its scores flatter the model and the annotator alike. A reserve one has not studied is the cure, so `jdas reshuffle PROJECT` draws a new one from the images that are not reserved now. This changes ADR 0008's "never changes" into "never changes within a Reserve draw".
+ADR 0008 decides each image for the Test reserve once, for good, so that every Training run is scored on the same images. That holds the test set still, but not the person annotating it: inspecting a run on the Test reserve (ADR 0027) shows its Mistakes there, and fixing the Boxes the model gets wrong, or changing one's mind about how to draw them after looking at those images, fits the reserve to what one has learned from it. After a while its scores flatter the model and the annotator alike. A reserve one has not studied is the cure, so `joda reshuffle PROJECT` draws a new one from the images that are not reserved now. This changes ADR 0008's "never changes" into "never changes within a Reserve draw".
 
 ## The draw
 
@@ -15,13 +15,13 @@ ADR 0008 decides each image for the Test reserve once, for good, so that every T
 
 Every reshuffle starts a new **Reserve draw**, numbered from 1. The Metadata file records the current draw's number and date, and keeps each earlier draw: its number, date, settings and reserved images. Nothing reads the earlier draws yet; keeping them is cheap, and a reshuffle would otherwise lose them for good.
 
-A Training set built from the Pool records the draw in `jdas_structure.json`, and a Training run copies it into its record (`reserve_draw`). A run or Training set that does not say counts as draw 1: every run before this ADR was trained on draw 1.
+A Training set built from the Pool records the draw in `joda_structure.json`, and a Training run copies it into its record (`reserve_draw`). A run or Training set that does not say counts as draw 1: every run before this ADR was trained on draw 1.
 
 ## Runs from an earlier draw
 
 Each of them trained on some of the new reserve's images, so scoring it on them would flatter it: the leak ADR 0008 was written against. So:
 
-- **`jdas test` refuses a run from an earlier draw** when it is named, and `jdas test --all` skips such runs and lists them, so one old run does not make `--all` fail ever after.
+- **`joda test` refuses a run from an earlier draw** when it is named, and `joda test --all` skips such runs and lists them, so one old run does not make `--all` fail ever after.
 - **Their own scores stay** in their records and in the Dashboard: they say how the run scored on its own draw.
 - **inspect stays allowed**, also on the Test reserve as it is now (`--test-reserve`): looking at a model's Predictions is not scoring it.
 - **The Dashboard** shows each run's draw, flags runs from an earlier draw in Compare runs as not comparable with the others, and does not offer to test them again. After a reshuffle, the Train Nudge says that no model has been trained on the new draw yet, instead of counting Annotations since the newest run.
@@ -36,7 +36,7 @@ A reshuffle cannot be undone, so it says what it will do before it does it: how 
 
 ## The Metadata file
 
-A Pool that was never reshuffled keeps writing version 2, exactly as before, so an older jdas can still read it. The first reshuffle writes version 3, which adds `draw`, `drawn` and `earlier_draws` to `test_reserve`; an older jdas refuses a version 3 file instead of rewriting it without them, which would quietly put every run back on draw 1. (Since ADR 0042 every Pool is written in version 5.)
+A Pool that was never reshuffled keeps writing version 2, exactly as before, so an older joda can still read it. The first reshuffle writes version 3, which adds `draw`, `drawn` and `earlier_draws` to `test_reserve`; an older joda refuses a version 3 file instead of rewriting it without them, which would quietly put every run back on draw 1. (Since ADR 0042 every Pool is written in version 5.)
 
 ## Considered Options
 
@@ -46,10 +46,10 @@ A Pool that was never reshuffled keeps writing version 2, exactly as before, so 
 - **Score earlier runs on the new reserve, with a warning**: the warning scrolls away and the flattering score stays in Compare runs.
 - **Score earlier runs that happen not to overlap the new reserve**: possible from their `training_set/` folders, but nearly every run overlaps, and runs trained from a Training set folder made elsewhere cannot be checked at all.
 - **Lock the Pool in `train` too**: closes a race that does no harm (above), and would stop a run from starting while annotate is open, which works today.
-- **Bump the Metadata file to version 3 at once**: simpler, but every Pool an updated jdas opens would become unreadable to an older one, for a feature most Pools never use.
+- **Bump the Metadata file to version 3 at once**: simpler, but every Pool an updated joda opens would become unreadable to an older one, for a feature most Pools never use.
 
 ## Consequences
 
 - The fingerprint (ADR 0008) still tells tests within a draw apart; the draw number tells the eras apart. Scores compare only when both match.
 - After a reshuffle, Compare runs has nothing to compare until runs are trained on the new draw.
-- `reserve_draw` is a new field in `jdas_structure.json`, `jdas_train.json` and the Dashboard's API.
+- `reserve_draw` is a new field in `joda_structure.json`, `joda_train.json` and the Dashboard's API.

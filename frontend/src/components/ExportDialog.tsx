@@ -18,13 +18,13 @@ export function exportReason(runs: RunSummary[] | undefined): string | null {
 
 /**
  * The export config popup, as Train's (ADR 0044, 0048): a run with an ONNX export and the precision to
- * quantize it to; it starts jdas quantize. It stays mounted, so the choices last until the page is loaded again.
+ * quantize it to; it starts joda quantize. It stays mounted, so the choices last until the page is loaded again.
  */
 export function ExportDialog(props: {
   open: boolean;
   runs: RunSummary[];
   onClose: () => void;
-  /** jdas quantize started on `run`: its command's id. */
+  /** joda quantize started on `run`: its command's id. */
   onStarted: (run: string, id: string) => void;
 }) {
   const exported = exportedRuns(props.runs);

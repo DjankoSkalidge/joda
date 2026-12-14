@@ -1,8 +1,8 @@
 {
-  "name": "jdas-dashboard",
+  "name": "joda-dashboard",
   "private": true,
   "version": "0.1.0",
-  "description": "The jdas Dashboard's page; built into src/jdas/dashboard/static/ (ADR 0012)",
+  "description": "The joda Dashboard's page; built into src/joda/dashboard/static/ (ADR 0012)",
   "type": "module",
   "scripts": {
     "types": "openapi-typescript openapi.json -o src/api/schema.ts && openapi-typescript openapi-annotate.json -o src/annotate/schema.ts && openapi-typescript openapi-sort_boxes.json -o src/sorting/schema.ts",

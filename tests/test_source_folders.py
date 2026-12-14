@@ -1,11 +1,11 @@
 import pytest
 from conftest import make_image
 
-from jdas.box import Box
-from jdas.errors import JdasError
-from jdas.manifest import MANIFEST_FILENAME, MANIFEST_MARKER
-from jdas.pool import Pool
-from jdas.source_folders import BY_HAND, covers, folder_list, left_out_images, normalize, source_folders
+from joda.box import Box
+from joda.errors import JodaError
+from joda.manifest import MANIFEST_FILENAME, MANIFEST_MARKER
+from joda.pool import Pool
+from joda.source_folders import BY_HAND, covers, folder_list, left_out_images, normalize, source_folders
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
@@ -64,7 +64,7 @@ def test_left_out_images_and_unknown_folders():
 
     assert left_out_images(folder_of, ["/a"]) == {"1.jpg"}
     assert left_out_images(folder_of, [BY_HAND, "/ab"]) == {"2.jpg", "3.jpg"}
-    with pytest.raises(JdasError, match="no picture of the Pool comes from /c"):
+    with pytest.raises(JodaError, match="no picture of the Pool comes from /c"):
         left_out_images(folder_of, ["/c"])
 
 

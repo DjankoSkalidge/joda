@@ -3,8 +3,8 @@ import json
 import pytest
 from conftest import make_image
 
-from jdas.cli import main
-from jdas.pool import Pool
+from joda.cli import main
+from joda.pool import Pool
 
 
 class FakeUI:
@@ -45,8 +45,8 @@ def test_annotate_never_starts_a_pool_and_points_to_init(tmp_path, capsys, argv)
 
     assert code == 1
     assert session is None
-    assert "jdas init" in capsys.readouterr().err
-    assert not (tmp_path / "jdas_metadata.json").exists()
+    assert "joda init" in capsys.readouterr().err
+    assert not (tmp_path / "joda_metadata.json").exists()
 
 
 def test_annotate_labels_adds_labels_to_an_existing_pool(tmp_path):
@@ -119,7 +119,7 @@ def test_annotate_first_decides_annotated_images_in_neither_reserve_list(tmp_pat
     annotated = {f"{i:03d}.jpg": {"checked": ["cat"], "boxes": []} for i in range(20)}
     for name in annotated:
         make_image(tmp_path, name)
-    (tmp_path / "jdas_metadata.json").write_text(
+    (tmp_path / "joda_metadata.json").write_text(
         json.dumps({"version": 1, "labels": ["cat"], "annotations": annotated, "discarded": [],
                     "test_reserve": {"fraction": 0.1, "background_ratio": "proportional", "reserved": [],
                                      "not_reserved": [], "draw": 1, "drawn": None, "earlier_draws": []}})
@@ -146,7 +146,7 @@ def test_init_starts_a_project_and_says_what_to_do_next(tmp_path, capsys):
     out = capsys.readouterr().out
     assert f"Started a Project in {tmp_path / 'cats'}" in out
     assert "Test reserve: 15% of the images with Boxes, the same share of the Background images" in out
-    assert "jdas add-to-pool SOURCE" in out
+    assert "joda add-to-pool SOURCE" in out
 
 
 def test_init_refuses_with_a_message_instead_of_a_traceback(tmp_path, capsys):
@@ -157,21 +157,21 @@ def test_init_refuses_with_a_message_instead_of_a_traceback(tmp_path, capsys):
 
 
 def test_annotate_refuses_a_pool_another_command_has_open(tmp_path, capsys):
-    from jdas.lock import hold_pool
+    from joda.lock import hold_pool
 
     main(["init", str(tmp_path / "cats"), "--labels", "cat"])
     make_image(tmp_path / "cats" / "pool", "a.jpg")
 
-    with hold_pool(tmp_path / "cats" / "pool", "jdas add-to-pool photos cats"):
+    with hold_pool(tmp_path / "cats" / "pool", "joda add-to-pool photos cats"):
         code, session = run(["annotate", str(tmp_path / "cats")])
 
     assert code == 1
     assert session is None
-    assert "is open in jdas add-to-pool photos cats (pid " in capsys.readouterr().err
+    assert "is open in joda add-to-pool photos cats (pid " in capsys.readouterr().err
 
 
 def test_annotate_holds_the_pool_while_its_window_is_open_and_lets_go_after(tmp_path):
-    from jdas.lock import POOL_LOCK_FILENAME, holder_of
+    from joda.lock import POOL_LOCK_FILENAME, holder_of
 
     main(["init", str(tmp_path / "cats"), "--labels", "cat"])
     make_image(tmp_path / "cats" / "pool", "a.jpg")
@@ -180,7 +180,7 @@ def test_annotate_holds_the_pool_while_its_window_is_open_and_lets_go_after(tmp_
 
     main(["annotate", str(tmp_path / "cats")], ui=lambda session: seen.append(holder_of(lock)))
 
-    assert seen[0].command == f"jdas annotate {tmp_path / 'cats'}"
+    assert seen[0].command == f"joda annotate {tmp_path / 'cats'}"
     assert not lock.exists()
 
 
@@ -237,15 +237,15 @@ def test_annotate_only_labels_says_when_nothing_is_left_to_check(tmp_path, capsy
 
 
 def test_annotate_suggest_from_starts_each_image_with_the_runs_suggestions_and_logs_them(tmp_path, capsys):
-    from jdas.box import Box
-    from jdas.detector import Prediction
+    from joda.box import Box
+    from joda.detector import Prediction
 
     main(["init", str(tmp_path / "cats"), "--labels", "cat,dog"])
     make_image(tmp_path / "cats" / "pool", "a.jpg")
     onnx = tmp_path / "cats" / "runs" / "001-yolo26m" / "weights" / "best.onnx"
     onnx.parent.mkdir(parents=True)
     onnx.write_bytes(b"onnx")
-    (onnx.parent.parent / "jdas_train.json").write_text(json.dumps(
+    (onnx.parent.parent / "joda_train.json").write_text(json.dumps(
         {"onnx": str(onnx), "metrics": {"confidence": 0.5, "labels": [{"label": "cat", "own": {"confidence": 0.2}}]}}))
     cat = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
@@ -265,7 +265,7 @@ def test_annotate_suggest_from_starts_each_image_with_the_runs_suggestions_and_l
     assert code == 0
     assert "cat ≥ 0.20, dog ≥ 0.50 (the run's shared threshold)" in capsys.readouterr().err
     assert Pool.open(tmp_path / "cats" / "pool").annotation("a.jpg") == [cat]
-    event = json.loads((tmp_path / "cats" / "jdas_log.jsonl").read_text().splitlines()[-1])
+    event = json.loads((tmp_path / "cats" / "joda_log.jsonl").read_text().splitlines()[-1])
     assert (event["run"], event["suggested"], event["kept"]) == ("001-yolo26m", 1, 1)
 
 

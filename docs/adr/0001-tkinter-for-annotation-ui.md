@@ -1,6 +1,6 @@
 # Tkinter + Pillow for the annotation UI
 
-The annotation tool's UI is a single image canvas with a handful of buttons, so we use Tkinter (stdlib) with Pillow for image loading rather than PySide6/Qt or a local web UI. Keeping `pip install jdas` lightweight matters more for a utility package than a polished look.
+The annotation tool's UI is a single image canvas with a handful of buttons, so we use Tkinter (stdlib) with Pillow for image loading rather than PySide6/Qt or a local web UI. Keeping `pip install joda` lightweight matters more for a utility package than a polished look.
 
 ## Considered Options
 

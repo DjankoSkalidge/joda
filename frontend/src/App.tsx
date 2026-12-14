@@ -68,7 +68,7 @@ export function App() {
   const problem = project.problem ?? runs.problem ?? config.problem;
   const projectName = project.data?.name;
   useEffect(() => {
-    const title = themeSettings().title ?? "jdas Dashboard";
+    const title = themeSettings().title ?? "joda Dashboard";
     document.title = projectName ? `${projectName} · ${title}` : title;
   }, [projectName]);
 
@@ -83,7 +83,7 @@ export function App() {
   // "Prefer Tk windows" (ADR 0047), kept in this browser, and the tool window started here.
   const [preferWindows, setPreferWindows] = usePreferWindows();
   const [windowId, setWindowId] = useState<string | null>(null);
-  // The Inspection shown over the page, the last one closed here, and those open in jdas serve (ADR 0041).
+  // The Inspection shown over the page, the last one closed here, and those open in joda serve (ADR 0041).
   const [inspection, setInspection] = useState<InspectionState | null>(null);
   const [inspected, setInspected] = useState<InspectionResult | null>(null);
   const [openInspections, setOpenInspections] = useState<InspectionSummary[]>([]);
@@ -132,7 +132,7 @@ export function App() {
       const { data } = await api.GET("/api/inspections");
       if (data) setOpenInspections(data);
     } catch {
-      // jdas serve is not answering; the problem note above says so
+      // joda serve is not answering; the problem note above says so
     }
   }, []);
   useEffect(() => void listInspections(), [listInspections]);
@@ -141,7 +141,7 @@ export function App() {
     setTerms(false);
     setInspected(null);
     setInspection(state);
-    // In the address, so loading the page again comes back to it (jdas serve answers any path with the page).
+    // In the address, so loading the page again comes back to it (joda serve answers any path with the page).
     window.history.replaceState(null, "", inspectionPath(state.id));
   }, []);
   const inspectionClosed = useCallback((result: InspectionResult | null) => {
@@ -158,9 +158,9 @@ export function App() {
         const { data } = await api.GET("/api/inspections/{id}", { params: { path: { id } } });
         if (data) return showInspection(data);
       } catch {
-        // jdas serve is not answering; the problem note above says so
+        // joda serve is not answering; the problem note above says so
       }
-      window.history.replaceState(null, "", "/"); // closed, or jdas serve was started again since
+      window.history.replaceState(null, "", "/"); // closed, or joda serve was started again since
     })();
   }, [showInspection]);
   const resume = async (id: string) => {
@@ -260,7 +260,7 @@ export function App() {
     <WindowsContext.Provider value={{ inWindow, onWindow: windowStarted }}>
       <div className={`page ${open || dialog || terms ? "is-behind" : ""}`}>
         <header className="top">
-          <h1>{project.data ? project.data.name : "jdas"}</h1>
+          <h1>{project.data ? project.data.name : "joda"}</h1>
           <LabelCloud pool={pool} />
         </header>
 

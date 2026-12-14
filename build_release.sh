@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build the wheel with the Dashboard's page in it (ADR 0012).
 #
-# The page is built from frontend/ into src/jdas/dashboard/static/, which is not in
+# The page is built from frontend/ into src/joda/dashboard/static/, which is not in
 # git; uv build packs that folder into the wheel. Without this step the wheel
-# ships without a page, and `jdas serve` shows only its placeholder.
+# ships without a page, and `joda serve` shows only its placeholder.
 #
 # Usage: ./build_release.sh [uv build options]
 set -euo pipefail
@@ -13,12 +13,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 uv run pytest -q tests/test_dashboard.py -k committed_schema
 
 (cd frontend && npm ci && npm test && npm run build)
-test -f src/jdas/dashboard/static/index.html
+test -f src/joda/dashboard/static/index.html
 
 rm -rf dist
 uv build --wheel "$@"
-wheel=$(ls dist/jdas-*.whl)
-if ! unzip -l "$wheel" | grep -q "jdas/dashboard/static/index.html"; then
+wheel=$(ls dist/joda-*.whl)
+if ! unzip -l "$wheel" | grep -q "joda/dashboard/static/index.html"; then
     echo "error: $wheel has no Dashboard page" >&2
     exit 1
 fi

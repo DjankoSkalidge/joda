@@ -1,6 +1,6 @@
-"""The Train queue (ADR 0052): runs that jdas serve starts one after the other.
+"""The Train queue (ADR 0052): runs that joda serve starts one after the other.
 
-The runs are started for real, as processes, of a fake `jdas train` that makes its run's
+The runs are started for real, as processes, of a fake `joda train` that makes its run's
 folder and holds its lock until the test lets it finish.
 """
 
@@ -15,32 +15,32 @@ pytest.importorskip("fastapi")
 from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.commands import Commands  # noqa: E402
-from jdas.dashboard.train_queue import QUEUE_FILENAME, Queue  # noqa: E402
-from jdas.lock import hold  # noqa: E402
-from jdas.project import init_project  # noqa: E402
+from joda.dashboard.app import create_app  # noqa: E402
+from joda.dashboard.commands import Commands  # noqa: E402
+from joda.dashboard.train_queue import QUEUE_FILENAME, Queue  # noqa: E402
+from joda.lock import hold  # noqa: E402
+from joda.project import init_project  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
 ORIGIN = f"http://127.0.0.1:{PORT}"
-CHANGE = {"Origin": ORIGIN, "X-Jdas": "1"}
+CHANGE = {"Origin": ORIGIN, "X-Joda": "1"}
 
-# `jdas train FAMILY --name=NAME ... -- PROJECT`: holds the run's lock until PROJECT/release-NAME
+# `joda train FAMILY --name=NAME ... -- PROJECT`: holds the run's lock until PROJECT/release-NAME
 # appears. With --note=fail it refuses before it makes the run's folder, as train does when busy.
-FAKE_JDAS = """
+FAKE_JODA = """
 import pathlib, sys, time
-from jdas.lock import hold
+from joda.lock import hold
 args = sys.argv[1:]
 print(" ".join(args), file=sys.stderr)
 if "--note=fail" in args:
-    print("jdas: error: it failed", file=sys.stderr)
+    print("joda: error: it failed", file=sys.stderr)
     sys.exit(1)
 name = next(a for a in args if a.startswith("--name="))[len("--name="):]
 project = pathlib.Path(args[-1])
 run = project / "runs" / name
 run.mkdir(parents=True)
-with hold(run / "jdas_train.lock", "jdas train", "busy"):
+with hold(run / "joda_train.lock", "joda train", "busy"):
     for _ in range(400):
         if (project / f"release-{name}").exists():
             break
@@ -60,8 +60,8 @@ def project(tmp_path):
 
 @pytest.fixture
 def commands(tmp_path):
-    fake = tmp_path / "fake_jdas.py"  # not jdas.py, which would be imported as jdas
-    fake.write_text(FAKE_JDAS)
+    fake = tmp_path / "fake_joda.py"  # not joda.py, which would be imported as joda
+    fake.write_text(FAKE_JODA)
     made = Commands(program=[sys.executable, str(fake)], windows=None)
     yield made
     made.close()
@@ -83,7 +83,7 @@ def queues(project, commands):
 def client(project, commands, queue):
     c = TestClient(create_app(project, TOKEN, PORT, page=project / "no-page", commands=commands, queue=queue),
                    base_url=ORIGIN)
-    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    c.cookies.set(f"joda_token_{PORT}", TOKEN)
     return c
 
 
@@ -140,7 +140,7 @@ def test_a_run_waits_for_one_started_elsewhere(project, commands, queues):
     busy = project / "runs" / "001-yolo26m"
     busy.mkdir(parents=True)
 
-    with hold(busy / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
         assert post(c, "/api/queue", {"family": "yolo"}).status_code == 201
         time.sleep(0.3)
         assert c.get("/api/queue").json()["running"] is None
@@ -150,16 +150,16 @@ def test_a_run_waits_for_one_started_elsewhere(project, commands, queues):
 def test_the_queue_is_kept_and_comes_back_paused(project, commands, queues):
     busy = project / "runs" / "busy"
     busy.mkdir(parents=True)
-    with hold(busy / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
         first = queues()
         c = client(project, commands, first)
         post(c, "/api/queue", {"family": "yolo", "name": "a"})
         post(c, "/api/queue", {"family": "yolo", "name": "b"})
         saved = json.loads((project / QUEUE_FILENAME).read_text())
         assert [entry["name"] for entry in saved["entries"]] == ["a", "b"]
-        first.close()  # as jdas serve does when it ends
+        first.close()  # as joda serve does when it ends
 
-        again = client(project, commands, queues())  # as jdas serve started again
+        again = client(project, commands, queues())  # as joda serve started again
         state = again.get("/api/queue").json()
     assert state["paused"] is True
     assert [entry["name"] for entry in state["entries"]] == ["a", "b"]
@@ -174,7 +174,7 @@ def test_a_run_refused_when_its_turn_comes_is_passed_over(project, commands, que
     busy = project / "runs" / "busy"
     busy.mkdir(parents=True)
     c = client(project, commands, queues())
-    with hold(busy / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
         post(c, "/api/queue", {"family": "yolo", "name": "a"})
         post(c, "/api/queue", {"family": "yolo", "name": "b"})
         (project / "runs" / "a").mkdir()  # made since it was queued
@@ -198,7 +198,7 @@ def test_a_run_whose_train_fails_before_it_starts_is_refused_with_its_error(proj
     until(lambda: any(e["refused"] for e in c.get("/api/queue").json()["entries"]))
     state = c.get("/api/queue").json()
     assert state["running"] is None
-    assert state["entries"][0]["refused"] == "jdas: error: it failed"
+    assert state["entries"][0]["refused"] == "joda: error: it failed"
 
 
 def test_queuing_checks_the_run_as_starting_it_does(project, commands, queues):
@@ -214,7 +214,7 @@ def test_a_queued_runs_name_is_taken(project, commands, queues):
     busy = project / "runs" / "busy"
     busy.mkdir(parents=True)
     c = client(project, commands, queues())
-    with hold(busy / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
         post(c, "/api/queue", {"family": "yolo", "name": "a"})
         post(c, "/api/queue", {"family": "yolo"})
 
@@ -233,7 +233,7 @@ def test_the_queue_is_ordered_and_runs_removed(project, commands, queues):
     busy = project / "runs" / "busy"
     busy.mkdir(parents=True)
     c = client(project, commands, queues())
-    with hold(busy / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
         ids = [post(c, "/api/queue", {"family": "yolo", "name": name}).json()["id"] for name in "abc"]
 
         assert c.put("/api/queue/order", json={"ids": ids[::-1]}, headers=CHANGE).status_code == 204
@@ -250,7 +250,7 @@ def test_stopping_a_run_pauses_the_runs_that_wait(project, commands, queues):
     c = client(project, commands, queue)
     busy = project / "runs" / "busy"
     busy.mkdir(parents=True)
-    with hold(busy / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
         post(c, "/api/queue", {"family": "yolo", "name": "a"})
         assert c.get("/api/queue").json()["paused"] is False
 

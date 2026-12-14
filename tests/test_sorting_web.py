@@ -6,8 +6,8 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jdas.sorting import SortSession  # noqa: E402
-from jdas.sorting_web.app import create_sort_app  # noqa: E402
+from joda.sorting import SortSession  # noqa: E402
+from joda.sorting_web.app import create_sort_app  # noqa: E402
 from test_sorting import with_orientation  # noqa: E402
 
 
@@ -17,7 +17,7 @@ def a_session(tmp_path):
 
 
 HOST, PORT, TOKEN = "127.0.0.1", 8360, "t0ken"
-CHANGE = {"origin": f"http://{HOST}:{PORT}", "x-jdas": "1"}
+CHANGE = {"origin": f"http://{HOST}:{PORT}", "x-joda": "1"}
 
 
 def a_device(session):
@@ -64,6 +64,6 @@ def test_a_request_without_the_token_is_refused(tmp_path):
 def test_the_sort_boxes_schema_is_the_one_the_page_was_built_from():
     from pathlib import Path
 
-    from jdas.sorting_web.schema import schema_json
+    from joda.sorting_web.schema import schema_json
 
     assert schema_json() == (Path(__file__).parent.parent / "frontend" / "openapi-sort_boxes.json").read_text()

@@ -1,6 +1,6 @@
 """The side programs' predict action (ADR 0031), run here against a stand-in for the training tool.
 
-They run in the tool's own environment, never imported by jdas; here `runpy` runs them in-process
+They run in the tool's own environment, never imported by joda; here `runpy` runs them in-process
 with a fake `ultralytics` or `rfdetr` module, so a change in how they read the tool's results shows.
 """
 
@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from conftest import make_image
 
-from jdas.trainers.rfdetr import SIDE as RFDETR_SIDE
-from jdas.trainers.ultralytics import SIDE as ULTRALYTICS_SIDE
+from joda.trainers.rfdetr import SIDE as RFDETR_SIDE
+from joda.trainers.ultralytics import SIDE as ULTRALYTICS_SIDE
 
 
 class Values(list):
@@ -147,13 +147,13 @@ def test_rfdetr_side_fails_when_a_batch_comes_back_short(tmp_path, monkeypatch):
         run_side(RFDETR_SIDE, tmp_path, monkeypatch, rfdetr_args(images(tmp_path, 8)))
 
 
-# --- jdas's side ------------------------------------------------------------------------------
+# --- joda's side ------------------------------------------------------------------------------
 
 
 def test_training_fails_instead_of_scoring_when_the_tool_leaves_an_image_out(tmp_path, capsys):
     from helpers import FakeTrainer, run, training_set
 
-    from jdas.trainers.base import Predicted
+    from joda.trainers.base import Predicted
 
     class ShortTrainer(FakeTrainer):
         def predict(self, weights, images, *rest, **options):
@@ -165,5 +165,5 @@ def test_training_fails_instead_of_scoring_when_the_tool_leaves_an_image_out(tmp
 
     assert code == 1
     assert "gave no result for 1 of 1 images" in capsys.readouterr().err
-    record = json.loads(next(Path(tmp_path / "runs").glob("*/jdas_train.json")).read_text())
+    record = json.loads(next(Path(tmp_path / "runs").glob("*/joda_train.json")).read_text())
     assert record["metrics"] is None and "gave no result" in record["error"]

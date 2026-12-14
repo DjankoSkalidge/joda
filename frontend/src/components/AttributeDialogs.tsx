@@ -9,7 +9,7 @@ import { DialogForm, Modal, ProblemLine } from "./Modal";
 import { RemoteSwitch } from "./Remote";
 
 /** Where Boxes are sorted: over this page, or on a phone or tablet on this network (ADR 0050). */
-const SORT_ON = "jdas-sort-on";
+const SORT_ON = "joda-sort-on";
 
 /** Change an Attribute over the Dashboard: the number of Boxes it changed, or why not. */
 async function change(body: AttributeRequest): Promise<Started<number>> {

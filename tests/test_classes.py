@@ -7,16 +7,16 @@ from helpers import FakeTrainer, a_pool
 from helpers import run as train
 from PIL import Image
 
-from jdas.box import Box
-from jdas.classes import Classes, TrainedClass, choose_classes, class_map, classes_of, parse_by
-from jdas.cli import main
-from jdas.detector import Prediction
-from jdas.errors import JdasError
-from jdas.inspection import GroundTruthStatus, PoolBoxes
-from jdas.pool import Pool
-from jdas.project_layout import PROJECT_FILENAME
-from jdas.structure import current_test_fingerprint, plan_training_set
-from jdas.suggestions import open_suggester
+from joda.box import Box
+from joda.classes import Classes, TrainedClass, choose_classes, class_map, classes_of, parse_by
+from joda.cli import main
+from joda.detector import Prediction
+from joda.errors import JodaError
+from joda.inspection import GroundTruthStatus, PoolBoxes
+from joda.pool import Pool
+from joda.project_layout import PROJECT_FILENAME
+from joda.structure import current_test_fingerprint, plan_training_set
+from joda.suggestions import open_suggester
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 BY_SIZE = Classes((TrainedClass.of_values("cat_big", "cat", {"size": "big"}),
@@ -41,7 +41,7 @@ def project(tmp_path, *leave_unset):
 
 
 def record(project, run="001-yolo26m"):
-    return json.loads((project / "runs" / run / "jdas_train.json").read_text())
+    return json.loads((project / "runs" / run / "joda_train.json").read_text())
 
 
 # --- the classes ----------------------------------------------------------------------------------
@@ -63,15 +63,15 @@ def test_a_class_named_as_a_label_is_refused(tmp_path):
     pool = Pool.open(a_pool(tmp_path), labels=["cat", "dog", "cat_big"])
     pool.add_attribute("cat", "size", ["big", "small"])
 
-    with pytest.raises(JdasError, match="cat_big would have the name of a Label"):
+    with pytest.raises(JodaError, match="cat_big would have the name of a Label"):
         choose_classes(pool, ["cat", "dog", "cat_big"], {"cat": "size"})
 
 
 def test_classes_are_given_as_label_colon_attribute(tmp_path):
     assert parse_by(["cat:size", " dog : pose "]) == {"cat": "size", "dog": "pose"}
-    with pytest.raises(JdasError, match="LABEL:ATTRIBUTE"):
+    with pytest.raises(JodaError, match="LABEL:ATTRIBUTE"):
         parse_by(["cat"])
-    with pytest.raises(JdasError, match="twice"):
+    with pytest.raises(JodaError, match="twice"):
         parse_by(["cat:size", "cat:pose"])
 
 
@@ -93,7 +93,7 @@ def test_renaming_a_choice_leaves_the_classes_unresolved(tmp_path):
     pool.rename_choice("cat", "size", "big", "large")
 
     assert BY_SIZE.missing(pool) == ["the Choice big of cat's size"]
-    with pytest.raises(JdasError, match="no longer has: the Choice big"):
+    with pytest.raises(JodaError, match="no longer has: the Choice big"):
         BY_SIZE.check_resolves(pool, "run 001")
 
 
@@ -113,7 +113,7 @@ def test_a_training_set_names_each_box_by_its_class(tmp_path):
 def test_a_box_without_the_attribute_set_stops_training(tmp_path):
     pool = sized(a_pool(tmp_path), leave_unset=("p003.jpg", "p009.jpg"))
 
-    with pytest.raises(JdasError, match="2 cat Boxes have no size.*sort-boxes POOL --label cat --attribute size"):
+    with pytest.raises(JodaError, match="2 cat Boxes have no size.*sort-boxes POOL --label cat --attribute size"):
         plan_training_set(pool, seed=1, by={"cat": "size"})
     plan_training_set(pool, seed=1)  # trained plainly, a cat is a cat
 
@@ -141,7 +141,7 @@ def test_a_plain_run_records_no_classes(tmp_path):
 
 # --- testing, inspecting and suggesting with the run ----------------------------------------------
 
-def test_jdas_test_reads_the_test_reserve_as_the_runs_classes(tmp_path):
+def test_joda_test_reads_the_test_reserve_as_the_runs_classes(tmp_path):
     folder = project(tmp_path)
     train(["yolo", str(folder / "pool"), "-y", "--classes", "cat:size"])
     pool = Pool.open(folder / "pool")
@@ -154,7 +154,7 @@ def test_jdas_test_reads_the_test_reserve_as_the_runs_classes(tmp_path):
     assert (tests / "labels" / "test" / "p009.txt").read_text().startswith("0 ")  # big now: class 0
 
 
-def test_jdas_test_refuses_a_run_whose_choice_is_gone(tmp_path, capsys):
+def test_joda_test_refuses_a_run_whose_choice_is_gone(tmp_path, capsys):
     folder = project(tmp_path)
     train(["yolo", str(folder / "pool"), "-y", "--classes", "cat:size"])
     Pool.open(folder / "pool").rename_choice("cat", "size", "small", "little")
@@ -177,7 +177,7 @@ def a_sized_run(tmp_path):
     onnx = tmp_path / "runs" / "001-yolo26m" / "weights" / "best.onnx"
     onnx.parent.mkdir(parents=True)
     onnx.write_bytes(b"onnx")
-    (onnx.parent.parent / "jdas_train.json").write_text(json.dumps({
+    (onnx.parent.parent / "joda_train.json").write_text(json.dumps({
         "onnx": str(onnx), "labels": BY_SIZE.names, "classes": BY_SIZE.record(),
         "metrics": {"confidence": 0.5, "labels": []}}))
     return onnx
@@ -220,11 +220,11 @@ def test_two_classes_on_one_object_are_one_suggestion_where_the_surer_put_it(tmp
 
 
 def test_a_model_believes_only_a_record_naming_its_own_classes(tmp_path):
-    from jdas.classes import classes_of_model
+    from joda.classes import classes_of_model
 
     model = tmp_path / "runs" / "001-yolo26m" / "weights" / "best.onnx"
     model.parent.mkdir(parents=True)
-    (model.parent.parent / "jdas_train.json").write_text(json.dumps({"labels": BY_SIZE.names,
+    (model.parent.parent / "joda_train.json").write_text(json.dumps({"labels": BY_SIZE.names,
                                                                     "classes": BY_SIZE.record()}))
 
     assert classes_of_model(model, BY_SIZE.names) == BY_SIZE
@@ -295,17 +295,17 @@ def test_a_class_without_values_is_its_whole_label_under_any_name(tmp_path):
 def test_a_class_map_is_refused_when(tmp_path, raw, message):
     pool = aged(a_pool(tmp_path))
 
-    with pytest.raises(JdasError, match=message):
+    with pytest.raises(JodaError, match=message):
         class_map(raw, pool)
 
 
 def test_a_class_map_naming_a_class_twice_is_refused(tmp_path):
-    from jdas.classes import read_class_map
+    from joda.classes import read_class_map
 
     path = tmp_path / "map.json"
     path.write_text('{"a": {"label": "cat"}, "a": {"label": "dog"}}')
 
-    with pytest.raises(JdasError, match="a is named twice"):
+    with pytest.raises(JodaError, match="a is named twice"):
         read_class_map(path, sized(a_pool(tmp_path)))
 
 
@@ -362,7 +362,7 @@ def test_a_class_can_hold_several_choices_of_an_attribute(tmp_path):
 def test_a_class_with_a_bad_list_of_choices_is_refused(tmp_path, values, message):
     pool = bred(a_pool(tmp_path))
 
-    with pytest.raises(JdasError, match=message):
+    with pytest.raises(JodaError, match=message):
         class_map({"x": {"label": "cat", "values": values}}, pool)
 
 
@@ -371,7 +371,7 @@ def test_classes_overlap_when_their_choices_share_one(tmp_path):
     raw = {"a": {"label": "cat", "values": {"breed": ["tabby", "siamese"]}},
            "b": {"label": "cat", "values": {"breed": ["siamese", "persian"]}}}
 
-    with pytest.raises(JdasError, match="a and b could both hold one cat Box"):
+    with pytest.raises(JodaError, match="a and b could both hold one cat Box"):
         class_map(raw, pool)
     apart = {**raw, "a": {"label": "cat", "values": {"breed": ["tabby"], "size": "big"}}}
     apart["c"] = {"label": "cat", "values": {"breed": "tabby", "size": "small"}}
@@ -391,21 +391,21 @@ def test_a_box_in_no_class_stops_training(tmp_path):
     pool = aged(a_pool(tmp_path))
     no_small = {name: spec for name, spec in BY_SIZE_AND_AGE.items() if name != "small_cat"}
 
-    with pytest.raises(JdasError, match=r"Boxes in no class: \d+ cat age=old size=small; add a class"):
+    with pytest.raises(JodaError, match=r"Boxes in no class: \d+ cat age=old size=small; add a class"):
         plan_training_set(pool, seed=1, classes=class_map(no_small, pool))
 
 
 def test_a_box_with_a_value_a_class_asks_for_unset_points_at_sort_boxes(tmp_path):
     pool = aged(a_pool(tmp_path), leave=("p004.jpg",))
 
-    with pytest.raises(JdasError, match="1 cat Box has no age.*--attribute age"):
+    with pytest.raises(JodaError, match="1 cat Box has no age.*--attribute age"):
         plan_training_set(pool, seed=1, classes=class_map(BY_SIZE_AND_AGE, pool))
 
 
 def test_a_class_map_cannot_go_with_only_labels_or_classes(tmp_path):
     pool = aged(a_pool(tmp_path))
 
-    with pytest.raises(JdasError, match="without --only-labels or --classes"):
+    with pytest.raises(JodaError, match="without --only-labels or --classes"):
         plan_training_set(pool, seed=1, only_labels=["cat"], classes=class_map(BY_SIZE_AND_AGE, pool))
 
 

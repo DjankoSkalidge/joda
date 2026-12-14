@@ -1,23 +1,23 @@
 // The page is built into the Python package, which serves it (ADR 0012).
-// While developing, run `jdas serve PROJECT --dev-page http://127.0.0.1:5173` next to
-// `npm run dev`: this dev server passes /api and /signin on to jdas serve.
+// While developing, run `joda serve PROJECT --dev-page http://127.0.0.1:5173` next to
+// `npm run dev`: this dev server passes /api and /signin on to joda serve.
 /// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
-const jdasServe = `http://127.0.0.1:${process.env.JDAS_PORT ?? "8359"}`;
+const jodaServe = `http://127.0.0.1:${process.env.JODA_PORT ?? "8359"}`;
 
 export default defineConfig({
   plugins: [react()],
   server: {
-    host: "127.0.0.1", // this machine only, like jdas serve
+    host: "127.0.0.1", // this machine only, like joda serve
     port: 5173,
     strictPort: true,
-    proxy: { "/api": jdasServe, "/signin": jdasServe },
+    proxy: { "/api": jodaServe, "/signin": jodaServe },
   },
   build: {
-    outDir: "../src/jdas/dashboard/static",
+    outDir: "../src/joda/dashboard/static",
     emptyOutDir: true,
     // Three pages: the Dashboard, the annotate page that annotate --remote serves (ADR 0036), and the
     // page sort-boxes --remote serves to set an Attribute on Boxes (ADR 0050).

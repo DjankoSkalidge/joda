@@ -85,7 +85,7 @@
         "type": "object"
       },
       "AddToPoolRequest": {
-        "description": "`jdas add-to-pool`; a null field is left to the command's default (GET /api/config).",
+        "description": "`joda add-to-pool`; a null field is left to the command's default (GET /api/config).",
         "properties": {
           "count": {
             "minimum": 1.0,
@@ -426,7 +426,7 @@
         "type": "object"
       },
       "AnnotateRequest": {
-        "description": "`jdas annotate` on the Project's Pool: for a phone, tablet or another computer (ADR 0036), or in its window.",
+        "description": "`joda annotate` on the Project's Pool: for a phone, tablet or another computer (ADR 0036), or in its window.",
         "properties": {
           "add_labels": {
             "default": [],
@@ -613,7 +613,7 @@
         "type": "object"
       },
       "AnnotatingRequest": {
-        "description": "Annotate over the Dashboard, held by jdas serve itself (ADR 0047): what `jdas annotate` takes.",
+        "description": "Annotate over the Dashboard, held by joda serve itself (ADR 0047): what `joda annotate` takes.",
         "properties": {
           "add_labels": {
             "default": [],
@@ -702,7 +702,7 @@
         "type": "object"
       },
       "AttributeRequest": {
-        "description": "A change to a Label's Attribute, as `jdas attribute` makes it (ADR 0050).",
+        "description": "A change to a Label's Attribute, as `joda attribute` makes it (ADR 0050).",
         "properties": {
           "action": {
             "enum": [
@@ -1104,10 +1104,10 @@
         "type": "object"
       },
       "Command": {
-        "description": "A jdas command this server started. Kept in its memory only, until it stops (ADR 0015).",
+        "description": "A joda command this server started. Kept in its memory only, until it stops (ADR 0015).",
         "properties": {
           "args": {
-            "description": "the arguments after 'jdas'",
+            "description": "the arguments after 'joda'",
             "items": {
               "type": "string"
             },
@@ -1205,7 +1205,7 @@
       "CommandDetail": {
         "properties": {
           "args": {
-            "description": "the arguments after 'jdas'",
+            "description": "the arguments after 'joda'",
             "items": {
               "type": "string"
             },
@@ -1673,7 +1673,7 @@
         "type": "object"
       },
       "InspectRequest": {
-        "description": "`jdas inspect` with a Training run's ONNX model.",
+        "description": "`joda inspect` with a Training run's ONNX model.",
         "properties": {
           "folder": {
             "anyOf": [
@@ -2328,12 +2328,12 @@
                 "type": "null"
               }
             ],
-            "description": "the command line; for a session held by jdas serve, the command that does the same from a terminal (ADR 0047)",
+            "description": "the command line; for a session held by joda serve, the command that does the same from a terminal (ADR 0047)",
             "title": "Command"
           },
           "dashboard": {
             "default": false,
-            "description": "annotate, sort-boxes, attribute: held by jdas serve, not a jdas process (ADR 0047)",
+            "description": "annotate, sort-boxes, attribute: held by joda serve, not a joda process (ADR 0047)",
             "title": "Dashboard",
             "type": "boolean"
           },
@@ -3165,7 +3165,7 @@
         "type": "object"
       },
       "QuantizeRequest": {
-        "description": "`jdas quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048).",
+        "description": "`joda quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048).",
         "properties": {
           "precision": {
             "const": "fp16",
@@ -3425,7 +3425,7 @@
             "type": "integer"
           },
           "scored_runs": {
-            "description": "the runs with weights trained under the current Reserve draw, that jdas test will no longer score",
+            "description": "the runs with weights trained under the current Reserve draw, that joda test will no longer score",
             "items": {
               "type": "string"
             },
@@ -3455,7 +3455,7 @@
       },
       "ReshuffleRequest": {
         "additionalProperties": false,
-        "description": "`jdas reshuffle PROJECT -y` (ADR 0035); a null setting keeps the Test reserve's current one.",
+        "description": "`joda reshuffle PROJECT -y` (ADR 0035); a null setting keeps the Test reserve's current one.",
         "properties": {
           "background_ratio": {
             "anyOf": [
@@ -3527,7 +3527,7 @@
                 "type": "null"
               }
             ],
-            "description": "the fingerprint of the current Test reserve for the run's Labels: when the newest test's differs, testing it again (jdas test) makes it comparable with runs tested on the current one",
+            "description": "the fingerprint of the current Test reserve for the run's Labels: when the newest test's differs, testing it again (joda test) makes it comparable with runs tested on the current one",
             "title": "Current Fingerprint"
           },
           "date": {
@@ -3544,7 +3544,7 @@
           },
           "earlier_draw": {
             "default": false,
-            "description": "trained under an earlier Reserve draw than the Pool's: it learned from some of the images reserved now, so jdas test does not score it and its scores do not compare (ADR 0035)",
+            "description": "trained under an earlier Reserve draw than the Pool's: it learned from some of the images reserved now, so joda test does not score it and its scores do not compare (ADR 0035)",
             "title": "Earlier Draw",
             "type": "boolean"
           },
@@ -3684,7 +3684,7 @@
           },
           "quantizing": {
             "default": false,
-            "description": "of `testing`: it is jdas quantize (ADR 0048)",
+            "description": "of `testing`: it is joda quantize (ADR 0048)",
             "title": "Quantizing",
             "type": "boolean"
           },
@@ -3804,12 +3804,12 @@
           },
           "testing": {
             "default": false,
-            "description": "jdas test is testing the run now (ADR 0023), or jdas quantize is quantizing it (ADR 0048): both hold its test lock and use the GPU",
+            "description": "joda test is testing the run now (ADR 0023), or joda quantize is quantizing it (ADR 0048): both hold its test lock and use the GPU",
             "title": "Testing",
             "type": "boolean"
           },
           "tests": {
-            "description": "every test of the run, oldest first: its own, then each jdas test",
+            "description": "every test of the run, oldest first: its own, then each joda test",
             "items": {
               "$ref": "#/components/schemas/RunTest"
             },
@@ -4038,7 +4038,7 @@
           },
           "quantizing": {
             "default": false,
-            "description": "of `testing`: it is jdas quantize (ADR 0048)",
+            "description": "of `testing`: it is joda quantize (ADR 0048)",
             "title": "Quantizing",
             "type": "boolean"
           },
@@ -4112,7 +4112,7 @@
           },
           "testing": {
             "default": false,
-            "description": "jdas test is testing the run now (ADR 0023), or jdas quantize is quantizing it (ADR 0048): both hold its test lock and use the GPU",
+            "description": "joda test is testing the run now (ADR 0023), or joda quantize is quantizing it (ADR 0048): both hold its test lock and use the GPU",
             "title": "Testing",
             "type": "boolean"
           },
@@ -4154,10 +4154,10 @@
         "type": "object"
       },
       "RunTest": {
-        "description": "One test of a run: its own, when it was trained, or a later `jdas test` on the Test reserve of then.\n\nSee ADR 0023.",
+        "description": "One test of a run: its own, when it was trained, or a later `joda test` on the Test reserve of then.\n\nSee ADR 0023.",
         "properties": {
           "by": {
-            "description": "train: the run's own test; test: a later jdas test",
+            "description": "train: the run's own test; test: a later joda test",
             "enum": [
               "train",
               "test"
@@ -4333,8 +4333,8 @@
       "Session": {
         "description": "This server: a page that sees `started` change knows the server was restarted, and its link is old.",
         "properties": {
-          "jdas_version": {
-            "title": "Jdas Version",
+          "joda_version": {
+            "title": "Joda Version",
             "type": "string"
           },
           "started": {
@@ -4344,7 +4344,7 @@
           }
         },
         "required": [
-          "jdas_version",
+          "joda_version",
           "started"
         ],
         "title": "Session",
@@ -4451,7 +4451,7 @@
         "type": "object"
       },
       "SortBoxesCommandRequest": {
-        "description": "`jdas sort-boxes` on the Project's Pool: on another device, or in its Tk window (ADR 0050, ADR 0047).",
+        "description": "`joda sort-boxes` on the Project's Pool: on another device, or in its Tk window (ADR 0050, ADR 0047).",
         "properties": {
           "attribute": {
             "description": "the Attribute to set",
@@ -4478,7 +4478,7 @@
         "type": "object"
       },
       "SortBoxesRequest": {
-        "description": "Sort Boxes over the Dashboard, held by jdas serve itself (ADR 0050): one Label's Attribute.",
+        "description": "Sort Boxes over the Dashboard, held by joda serve itself (ADR 0050): one Label's Attribute.",
         "properties": {
           "attribute": {
             "description": "the Attribute to set",
@@ -4796,7 +4796,7 @@
         "type": "object"
       },
       "TestRequest": {
-        "description": "`jdas test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023).",
+        "description": "`joda test PROJECT RUN ...`: test these runs again on the current Test reserve (ADR 0023).",
         "properties": {
           "runs": {
             "description": "the Training runs' names",
@@ -4860,7 +4860,7 @@
             "title": "Background Ratio"
           },
           "draw": {
-            "description": "the Reserve draw: 1 until the first jdas reshuffle (ADR 0035)",
+            "description": "the Reserve draw: 1 until the first joda reshuffle (ADR 0035)",
             "title": "Draw",
             "type": "integer"
           },
@@ -5073,7 +5073,7 @@
         "type": "object"
       },
       "TrainQueue": {
-        "description": "The Train queue: runs started one after the other by jdas serve, while it runs (ADR 0052).",
+        "description": "The Train queue: runs started one after the other by joda serve, while it runs (ADR 0052).",
         "properties": {
           "entries": {
             "description": "first to start first",
@@ -5084,7 +5084,7 @@
             "type": "array"
           },
           "paused": {
-            "description": "no next run starts; a queue that waited when jdas serve started is paused",
+            "description": "no next run starts; a queue that waited when joda serve started is paused",
             "title": "Paused",
             "type": "boolean"
           },
@@ -5111,7 +5111,7 @@
       },
       "TrainRequest": {
         "additionalProperties": false,
-        "description": "`jdas train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config).",
+        "description": "`joda train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config).",
         "properties": {
           "backgrounds": {
             "anyOf": [
@@ -5386,8 +5386,8 @@
     }
   },
   "info": {
-    "title": "jdas Dashboard",
-    "version": "see jdas"
+    "title": "joda Dashboard",
+    "version": "see joda"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5487,7 +5487,7 @@
         "summary": "Getannotate"
       },
       "post": {
-        "description": "Open annotate on the Pool's queue over the Dashboard; with `add_labels`, add those Labels first.\n\nIt holds the Pool's lock until it is closed (DELETE /api/annotate), so nothing else changes\nthe Pool meanwhile; refused at once as `jdas annotate` would refuse it.",
+        "description": "Open annotate on the Pool's queue over the Dashboard; with `add_labels`, add those Labels first.\n\nIt holds the Pool's lock until it is closed (DELETE /api/annotate), so nothing else changes\nthe Pool meanwhile; refused at once as `joda annotate` would refuse it.",
         "operationId": "openAnnotate",
         "requestBody": {
           "content": {
@@ -6051,7 +6051,7 @@
     },
     "/api/attributes": {
       "post": {
-        "description": "Add, rename or delete a Label's Attribute, or change its Choices, as `jdas attribute` does (ADR 0050).\n\nDone by jdas serve itself, holding the Pool's lock for the moment it takes; refused (409) while\nanother command has the Pool open. Removing a Choice or deleting an Attribute is not asked about\nhere: the page asks first.",
+        "description": "Add, rename or delete a Label's Attribute, or change its Choices, as `joda attribute` does (ADR 0050).\n\nDone by joda serve itself, holding the Pool's lock for the moment it takes; refused (409) while\nanother command has the Pool open. Removing a Choice or deleting an Attribute is not asked about\nhere: the page asks first.",
         "operationId": "changeAttribute",
         "requestBody": {
           "content": {
@@ -6272,7 +6272,7 @@
     },
     "/api/commands/add-to-pool": {
       "post": {
-        "description": "Start `jdas add-to-pool` into the Project's Pool.",
+        "description": "Start `joda add-to-pool` into the Project's Pool.",
         "operationId": "startAddToPool",
         "requestBody": {
           "content": {
@@ -6371,7 +6371,7 @@
     },
     "/api/commands/annotate": {
       "post": {
-        "description": "Annotate on another device (annotate --remote, ADR 0036), or in its Tk window on this computer (ADR 0047).\n\nWith `add_labels`, add those Labels first. A device's link and QR code come in the command's\ndetail once it has printed them. The window needs a display (409 otherwise). Annotating\nover the Dashboard is POST /api/annotate, held by jdas serve itself.",
+        "description": "Annotate on another device (annotate --remote, ADR 0036), or in its Tk window on this computer (ADR 0047).\n\nWith `add_labels`, add those Labels first. A device's link and QR code come in the command's\ndetail once it has printed them. The window needs a display (409 otherwise). Annotating\nover the Dashboard is POST /api/annotate, held by joda serve itself.",
         "operationId": "startAnnotate",
         "requestBody": {
           "content": {
@@ -6668,7 +6668,7 @@
     },
     "/api/commands/reshuffle": {
       "post": {
-        "description": "Start `jdas reshuffle -y` on the Project: a new Test reserve, for good (ADR 0035).",
+        "description": "Start `joda reshuffle -y` on the Project: a new Test reserve, for good (ADR 0035).",
         "operationId": "startReshuffle",
         "requestBody": {
           "content": {
@@ -6767,7 +6767,7 @@
     },
     "/api/commands/sort-boxes": {
       "post": {
-        "description": "Sort a Label's Boxes for one Attribute on another device (sort-boxes --remote) or in its Tk window.\n\nA device's link and QR code come in the command's detail once it has printed them. The window\nneeds a display (409 otherwise). Sorting over the Dashboard is POST /api/sort-boxes, held by\njdas serve itself (ADR 0050, ADR 0047).",
+        "description": "Sort a Label's Boxes for one Attribute on another device (sort-boxes --remote) or in its Tk window.\n\nA device's link and QR code come in the command's detail once it has printed them. The window\nneeds a display (409 otherwise). Sorting over the Dashboard is POST /api/sort-boxes, held by\njoda serve itself (ADR 0050, ADR 0047).",
         "operationId": "startSortBoxes",
         "requestBody": {
           "content": {
@@ -8774,7 +8774,7 @@
     },
     "/api/project/name": {
       "put": {
-        "description": "Set the name the Project is shown by, in its jdas_project.json.\n\nAn empty name goes back to the folder's (ADR 0039).",
+        "description": "Set the name the Project is shown by, in its joda_project.json.\n\nAn empty name goes back to the folder's (ADR 0039).",
         "operationId": "setProjectName",
         "requestBody": {
           "content": {
@@ -8866,7 +8866,7 @@
     },
     "/api/queue": {
       "get": {
-        "description": "The Train queue: runs jdas serve starts one after the other, while it runs (ADR 0052).",
+        "description": "The Train queue: runs joda serve starts one after the other, while it runs (ADR 0052).",
         "operationId": "getQueue",
         "responses": {
           "200": {
@@ -9831,7 +9831,7 @@
     },
     "/api/session": {
       "get": {
-        "description": "This server's jdas version and start time.",
+        "description": "This server's joda version and start time.",
         "operationId": "getSession",
         "responses": {
           "200": {
@@ -9974,7 +9974,7 @@
         "summary": "Getsortboxes"
       },
       "post": {
-        "description": "Sort a Label's Boxes for one Attribute over the Dashboard.\n\nIt holds the Pool's lock until it is closed (DELETE /api/sort-boxes), so nothing else changes the\nPool meanwhile; refused at once as `jdas sort-boxes` would refuse it.",
+        "description": "Sort a Label's Boxes for one Attribute over the Dashboard.\n\nIt holds the Pool's lock until it is closed (DELETE /api/sort-boxes), so nothing else changes the\nPool meanwhile; refused at once as `joda sort-boxes` would refuse it.",
         "operationId": "openSortBoxes",
         "requestBody": {
           "content": {
@@ -10538,7 +10538,7 @@
     },
     "/api/upload-to-pool": {
       "post": {
-        "description": "Add one uploaded photo or video to the Pool: `jdas add-to-pool` of that file, with --count 1.\n\nThe body is the file itself. It is kept among the server's own files until the command\nhas ended, and the Manifest records it as `upload:<filename>` (ADR 0019).",
+        "description": "Add one uploaded photo or video to the Pool: `joda add-to-pool` of that file, with --count 1.\n\nThe body is the file itself. It is kept among the server's own files until the command\nhas ended, and the Manifest records it as `upload:<filename>` (ADR 0019).",
         "operationId": "uploadToPool",
         "parameters": [
           {

@@ -8,7 +8,7 @@ import { DialogForm } from "./Modal";
 import { RemoteSwitch } from "./Remote";
 
 /** Where annotate opens: over the Dashboard (ADR 0047), or a page on a phone, tablet or other computer (ADR 0036). */
-const ANNOTATE_ON = "jdas-annotate-on";
+const ANNOTATE_ON = "joda-annotate-on";
 
 /** The Labels to send as `only_labels`: empty when every Label is ticked, an ordinary session (ADR 0034). */
 export function onlyLabels(labels: string[], off: ReadonlySet<string>): string[] {
@@ -27,7 +27,7 @@ export function AnnotateDialog(props: {
   /** The Training runs; those with an ONNX model can suggest Boxes. */
   runs: RunSummary[];
   onClose: () => void;
-  /** Annotate opened over the Dashboard, held by jdas serve itself (ADR 0047). */
+  /** Annotate opened over the Dashboard, held by joda serve itself (ADR 0047). */
   onOpened: (state: AnnotateState) => void;
   /** annotate --remote started, for a phone or tablet (ADR 0036). */
   onStarted: (id: string) => void;

@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from jdas import detector
-from jdas.box import Box
-from jdas.errors import JdasError
+from joda import detector
+from joda.box import Box
+from joda.errors import JodaError
 
 
 def test_letterbox_keeps_the_shape_and_centres_the_image():
@@ -214,7 +214,7 @@ def test_without_onnxruntime_the_error_says_how_to_install_it(tmp_path, monkeypa
     monkeypatch.setattr(builtins, "__import__", no_onnxruntime)
     model = tmp_path / "m.onnx"
     model.write_bytes(b"anything")
-    with pytest.raises(JdasError, match="--extra inspect"):
+    with pytest.raises(JodaError, match="--extra inspect"):
         detector.load_detector(model, 0.05)
 
 

@@ -40,7 +40,7 @@ type AddValues = {
   maxFrames: string; blurOn: boolean; blur: string; ignore: string; ignoreFolder: string;
 };
 
-const STORE = "jdas.addToPool.";
+const STORE = "joda.addToPool.";
 
 /** The values of the last Add to Pool from this browser, for the Project at `project`; null when there are none. */
 function loadAddValues(project: string): Partial<AddValues> | null {

@@ -14,7 +14,7 @@ So `background_ratio` may also be `proportional`, and that is the default for a 
 
 ## The Metadata file
 
-`background_ratio` (`negative_ratio` until version 5, ADR 0042) holds the string `"proportional"`, in the Test reserve and in earlier draws. That needs version 4, which an older jdas refuses as unsupported rather than as damaged. As with version 3 (ADR 0035), a Pool is written in the oldest version that holds it: 4 only while the reserve or an earlier draw is proportional, and version 4 always records the Reserve draw. As proportional is the default, a new Pool is written in version 4 from the start, so an older jdas cannot open it. Since ADR 0042 every Pool is written in version 5.
+`background_ratio` (`negative_ratio` until version 5, ADR 0042) holds the string `"proportional"`, in the Test reserve and in earlier draws. That needs version 4, which an older joda refuses as unsupported rather than as damaged. As with version 3 (ADR 0035), a Pool is written in the oldest version that holds it: 4 only while the reserve or an earlier draw is proportional, and version 4 always records the Reserve draw. As proportional is the default, a new Pool is written in version 4 from the start, so an older joda cannot open it. Since ADR 0042 every Pool is written in version 5.
 
 ## Considered Options
 

@@ -3,7 +3,7 @@ import { api, started, type ProjectSummary } from "../api/client";
 import { useSubmit } from "../useSubmit";
 import { DialogForm } from "./Modal";
 
-const MAX_NAME_LENGTH = 80; // the server's limit too (jdas.project.MAX_NAME_LENGTH)
+const MAX_NAME_LENGTH = 80; // the server's limit too (joda.project.MAX_NAME_LENGTH)
 
 /** Edit name, then a dialog to type the name the Project is shown by; empty goes back to its folder's (ADR 0039). */
 export function RenameProject(props: { project: ProjectSummary; onRenamed: () => void }) {

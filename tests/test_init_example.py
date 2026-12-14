@@ -1,19 +1,19 @@
-"""`jdas init PROJECT --example NAME`: a Project of drawn pictures to try jdas on (ADR 0049)."""
+"""`joda init PROJECT --example NAME`: a Project of drawn pictures to try joda on (ADR 0049)."""
 
 import random
 
 import pytest
 from PIL import Image
 
-import jdas.examples as examples
-from jdas.box import Box
-from jdas.cli import main
-from jdas.errors import JdasError
-from jdas.examples import EXAMPLES, Drawing
-from jdas.examples import drawing
-from jdas.pool import Pool
-from jdas.project import init_example
-from jdas.project_log import read_events
+import joda.examples as examples
+from joda.box import Box
+from joda.cli import main
+from joda.errors import JodaError
+from joda.examples import EXAMPLES, Drawing
+from joda.examples import drawing
+from joda.pool import Pool
+from joda.project import init_example
+from joda.project_log import read_events
 
 
 def test_the_default_example_project_has_300_pictures_240_of_them_annotated(tmp_path):
@@ -24,7 +24,7 @@ def test_the_default_example_project_has_300_pictures_240_of_them_annotated(tmp_
     assert report.unannotated == 60
     assert report.background > 0, "about a tenth of the pictures hold neither Label"
     assert list(pool.labels) == ["hotdog", "pizza"]
-    assert (tmp_path / "p" / "runs").is_dir() and (tmp_path / "p" / "jdas_project.json").is_file()
+    assert (tmp_path / "p" / "runs").is_dir() and (tmp_path / "p" / "joda_project.json").is_file()
 
 
 def test_counts_can_be_chosen_and_every_box_lies_on_its_image(tmp_path):
@@ -60,7 +60,7 @@ def test_the_same_seed_draws_the_same_project(tmp_path):
 
 @pytest.mark.parametrize("images, annotated", [(0, 0), (5, 6), (5, -1)])
 def test_impossible_counts_are_refused_before_anything_is_written(tmp_path, images, annotated):
-    with pytest.raises(JdasError):
+    with pytest.raises(JodaError):
         init_example(tmp_path / "p", "pizza_hotdog", images=images, annotated=annotated)
     assert not (tmp_path / "p").exists()
 
@@ -68,17 +68,17 @@ def test_impossible_counts_are_refused_before_anything_is_written(tmp_path, imag
 def test_a_folder_that_is_not_empty_is_refused(tmp_path):
     (tmp_path / "p").mkdir()
     (tmp_path / "p" / "notes.txt").write_text("mine")
-    with pytest.raises(JdasError, match="new or empty"):
+    with pytest.raises(JodaError, match="new or empty"):
         init_example(tmp_path / "p", "pizza_hotdog", images=2)
 
 
 def test_an_unknown_example_names_the_ones_there_are(tmp_path):
-    with pytest.raises(JdasError, match="pizza_hotdog"):
+    with pytest.raises(JodaError, match="pizza_hotdog"):
         init_example(tmp_path / "p", "tennis")
 
 
 def test_init_logs_the_example_and_its_seed(tmp_path):
-    init_example(tmp_path / "p", "pizza_hotdog", images=4, annotated=3, seed=5, command="jdas init p --example x")
+    init_example(tmp_path / "p", "pizza_hotdog", images=4, annotated=3, seed=5, command="joda init p --example x")
     [event] = read_events(tmp_path / "p")
     assert event["event"] == "init"
     assert event["example"] == "pizza_hotdog" and event["seed"] == 5
@@ -116,7 +116,7 @@ def test_the_cli_starts_an_example_project(tmp_path, capsys):
                  "--seed", "1"]) == 0
     out = capsys.readouterr().out
     assert "from the example pizza_hotdog: 5 images" in out
-    assert "2 Unannotated" in out and "Next: jdas annotate" in out
+    assert "2 Unannotated" in out and "Next: joda annotate" in out
 
 
 @pytest.mark.parametrize("extra, said", [

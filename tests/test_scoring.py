@@ -1,8 +1,8 @@
 import pytest
 
-from jdas.box import Box
-from jdas.detector import Prediction
-from jdas.scoring import average_precision, matches, own_thresholds, score
+from joda.box import Box
+from joda.detector import Prediction
+from joda.scoring import average_precision, matches, own_thresholds, score
 
 CAT = Box("cat", 0.3, 0.3, 0.2, 0.2)
 DOG = Box("dog", 0.7, 0.7, 0.2, 0.2)

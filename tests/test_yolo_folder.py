@@ -1,11 +1,11 @@
 import pytest
 from helpers import DATA_YAML, training_set
 
-from jdas.errors import JdasError
-from jdas.yolo_folder import check_yolo_folder, read_data_yaml
+from joda.errors import JodaError
+from joda.yolo_folder import check_yolo_folder, read_data_yaml
 
 
-def test_a_jdas_training_set_passes(tmp_path):
+def test_a_joda_training_set_passes(tmp_path):
     result = check_yolo_folder(training_set(tmp_path))
 
     assert result.names == {0: "cat", 1: "dog"}
@@ -22,12 +22,12 @@ def test_without_a_test_split_there_is_nothing_to_test(tmp_path):
 
 
 def test_a_folder_without_data_yaml_is_refused(tmp_path):
-    with pytest.raises(JdasError, match="no data.yaml"):
+    with pytest.raises(JodaError, match="no data.yaml"):
         check_yolo_folder(training_set(tmp_path, data_yaml=None))
 
 
 def test_a_missing_folder_is_refused(tmp_path):
-    with pytest.raises(JdasError, match="not a folder"):
+    with pytest.raises(JodaError, match="not a folder"):
         check_yolo_folder(tmp_path / "nope")
 
 
@@ -41,7 +41,7 @@ def test_a_missing_folder_is_refused(tmp_path):
 ])
 def test_a_data_yaml_ultralytics_cannot_use_is_refused(tmp_path, data_yaml, message):
     root = training_set(tmp_path, data_yaml, splits=("train", "val"))
-    with pytest.raises(JdasError, match=message):
+    with pytest.raises(JodaError, match=message):
         check_yolo_folder(root)
 
 
@@ -51,20 +51,20 @@ def test_a_path_pointing_elsewhere_is_refused_but_this_folder_is_fine(tmp_path):
     assert check_yolo_folder(root).root == root
 
     (root / "data.yaml").write_text('path: "/somewhere/else"\n' + DATA_YAML)
-    with pytest.raises(JdasError, match="delete the 'path:' line"):
+    with pytest.raises(JodaError, match="delete the 'path:' line"):
         check_yolo_folder(root)
 
 
 def test_a_test_folder_missing_from_data_yaml_is_refused(tmp_path):
     root = training_set(tmp_path, DATA_YAML.replace("test: images/test\n", ""))
-    with pytest.raises(JdasError, match="add the line 'test: images/test'"):
+    with pytest.raises(JodaError, match="add the line 'test: images/test'"):
         check_yolo_folder(root)
 
 
 def test_an_empty_train_split_is_refused(tmp_path):
     root = training_set(tmp_path)
     (root / "images" / "train" / "a.jpg").unlink()
-    with pytest.raises(JdasError, match="train Split .* has no images"):
+    with pytest.raises(JodaError, match="train Split .* has no images"):
         check_yolo_folder(root)
 
 
@@ -76,7 +76,7 @@ def test_an_empty_train_split_is_refused(tmp_path):
 def test_a_bad_label_line_is_refused_with_its_place(tmp_path, line, message):
     root = training_set(tmp_path)
     (root / "labels" / "val" / "a.txt").write_text("0 0.1 0.1 0.1 0.1\n" + line)
-    with pytest.raises(JdasError, match=f"a.txt, line 2: {message}"):
+    with pytest.raises(JodaError, match=f"a.txt, line 2: {message}"):
         check_yolo_folder(root)
 
 

@@ -85,7 +85,7 @@ describe("the Pool", () => {
   test("is busy while another command holds it, named when known", () => {
     expect(poolBusy(undefined)).toBeNull();
     expect(poolBusy({ open_in: null } as unknown as PoolSummary)).toBeNull();
-    expect(poolBusy({ open_in: { command: "jdas annotate cats" } } as unknown as PoolSummary)).toBe("The Pool is open in jdas annotate cats");
-    expect(poolBusy({ open_in: { command: null } } as unknown as PoolSummary)).toBe("The Pool is open in another jdas command");
+    expect(poolBusy({ open_in: { command: "joda annotate cats" } } as unknown as PoolSummary)).toBe("The Pool is open in joda annotate cats");
+    expect(poolBusy({ open_in: { command: null } } as unknown as PoolSummary)).toBe("The Pool is open in another joda command");
   });
 });

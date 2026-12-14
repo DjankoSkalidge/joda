@@ -65,7 +65,7 @@ describe("Reshuffle Test reserve", () => {
     const dialog = await screen.findByRole("dialog", { name: "Reshuffle into Reserve draw 2?" });
     expect(dialog).toHaveTextContent("12 images (11 with Boxes, 1 Background)");
     expect(dialog).toHaveTextContent("9 images");
-    expect(dialog).toHaveTextContent("jdas test will no longer score 001-yolo26m, 002-rf-detr-medium");
+    expect(dialog).toHaveTextContent("joda test will no longer score 001-yolo26m, 002-rf-detr-medium");
     expect(requests("POST", START)).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Reshuffle for good" }));
@@ -176,18 +176,18 @@ describe("Reshuffle Test reserve", () => {
 
   test("a refusal is shown under the warning, without a dialog", async () => {
     const user = userEvent.setup();
-    answer((r) => (r.path === PREVIEW_PATH ? { status: 409, body: { detail: "jdas test cats 001 is training or testing" } } : undefined));
+    answer((r) => (r.path === PREVIEW_PATH ? { status: 409, body: { detail: "joda test cats 001 is training or testing" } } : undefined));
     render(<ReshuffleReserve pool={pool()} onStarted={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: "Reshuffle Test reserve" }));
     await user.click(screen.getByRole("button", { name: "Continue…" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("jdas test cats 001 is training or testing");
+    expect(await screen.findByRole("alert")).toHaveTextContent("joda test cats 001 is training or testing");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   test("cannot start while the Pool is open in another command", () => {
-    render(<ReshuffleReserve pool={pool({ pid: 1, started: null, command: "jdas annotate cats" })} onStarted={vi.fn()} />);
+    render(<ReshuffleReserve pool={pool({ pid: 1, started: null, command: "joda annotate cats" })} onStarted={vi.fn()} />);
 
     expect(screen.getByRole("button", { name: "Reshuffle Test reserve" })).toBeDisabled();
   });

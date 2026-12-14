@@ -8,7 +8,7 @@
 import defaultTheme from "./styles.css?url";
 import { readStored, writeStored } from "./storage";
 
-const STORAGE_KEY = "jdas-theme";
+const STORAGE_KEY = "joda-theme";
 const DEFAULT_THEME = "default";
 
 /** What a theme sets that a stylesheet cannot; each one left out keeps the Dashboard's own. */

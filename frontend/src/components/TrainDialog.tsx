@@ -328,7 +328,7 @@ function trainsWithFor(family: FamilyConfig | undefined, model: string): Record<
 }
 
 /**
- * One training setting a run may change (OPTIONS in jdas.train; ADR 0024, 0026); empty keeps `current`.
+ * One training setting a run may change (OPTIONS in joda.train; ADR 0024, 0026); empty keeps `current`.
  * Its help shows over the field on hovering or focusing the ? beside its name, to keep the dialog short.
  */
 function OptionField(props: {

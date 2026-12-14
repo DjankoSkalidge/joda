@@ -1,7 +1,7 @@
-# jDAS
+# JODA
 
-Data annotation and structuring: from your own photos and videos to a Training set for an
-object-detection model.
+**J Object Detection Application**. Data annotation and structuring: from your own photos and videos
+to a Training set for an object-detection model.
 
 Domain terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions in [docs/adr](docs/adr).
 The workflow: **init** a Project → **add-to-pool** → **annotate** → **train** a model on the Pool
@@ -11,7 +11,7 @@ The workflow: **init** a Project → **add-to-pool** → **annotate** → **trai
 ## Install
 
 ```bash
-./install.sh          # uv sync + links `jdas` into ~/.local/bin (override with PREFIX=...)
+./install.sh          # uv sync + links `joda` into ~/.local/bin (override with PREFIX=...)
 ```
 
 `add-to-pool` needs `ffmpeg` to read video frames; without it, videos are skipped.
@@ -24,25 +24,25 @@ pass `--extra inspect` again on every later run, or `uv sync` removes it (ADR 00
 ## Start a Project
 
 ```bash
-jdas init ~/projects/cats --labels cat,dog                      # a new Project
-jdas init ~/projects/cats --labels cat,dog --reserve-backgrounds 0.3   # most pictures it will meet are empty
-jdas init ~/yolo-training                                       # adopt the pool/ already in this folder
+joda init ~/projects/cats --labels cat,dog                      # a new Project
+joda init ~/projects/cats --labels cat,dog --reserve-backgrounds 0.3   # most pictures it will meet are empty
+joda init ~/yolo-training                                       # adopt the pool/ already in this folder
 ```
 
 A Project is one folder holding a Pool and the Training runs made from it (ADR 0010):
 
 ```
 cats/
-├── jdas_project.json   marks the folder as a Project (a version, a date, and its name if set)
-├── pool/               the Pool: images, jdas_metadata.json, manifest.txt
+├── joda_project.json   marks the folder as a Project (a version, a date, and its name if set)
+├── pool/               the Pool: images, joda_metadata.json, manifest.txt
 ├── runs/               Training runs: 001-yolo26m/, 002-…
 ├── class_maps/         the Class map of each run the Dashboard started with one (ADR 0051)
-└── jdas_train_queue.json   the Dashboard's Train queue, while runs wait in it (ADR 0052)
+└── joda_train_queue.json   the Dashboard's Train queue, while runs wait in it (ADR 0052)
 ```
 
 `init` is the only way to start a Pool: `annotate` and `add-to-pool` refuse a folder without a
-`jdas_metadata.json` and point here. Every command that takes a Pool also takes its Project
-folder (except `inspect`), so `jdas annotate ~/projects/cats` annotates `~/projects/cats/pool`.
+`joda_metadata.json` and point here. Every command that takes a Pool also takes its Project
+folder (except `inspect`), so `joda annotate ~/projects/cats` annotates `~/projects/cats/pool`.
 
 | Option | Effect |
 |---|---|
@@ -51,16 +51,16 @@ folder (except `inspect`), so `jdas annotate ~/projects/cats` annotates `~/proje
 | `--reserve-backgrounds R` | By default (`proportional`) the Test reserve takes the same share of the Background images as `--reserve` does of the images with Boxes, so it holds the Pool's own mix (ADR 0037). A share R instead makes the reserve itself hold R Background images, and is enforced: set it to the share of empty pictures the model will meet in use, so its test scores count false alarms fairly |
 
 The reserve settings only affect images not yet decided, so they can only be chosen before the
-first image is annotated, or later with `jdas reshuffle`, which draws a new reserve. **Adopting:** on a folder that already holds a `pool/`, init keeps that
-Pool as it is (its Label set too; `--labels`, if given, must match it), adds `jdas_project.json`
+first image is annotated, or later with `joda reshuffle`, which draws a new reserve. **Adopting:** on a folder that already holds a `pool/`, init keeps that
+Pool as it is (its Label set too; `--labels`, if given, must match it), adds `joda_project.json`
 and a `runs/` if there is none, and changes nothing else: an old `runs/` or Training set next to
 it stays where it is. A `pool/` that was never annotated needs `--labels`.
 
 ### From an existing dataset
 
 ```bash
-jdas init ~/projects/cats --from ~/datasets/cats-yolo            # copies the images
-jdas init ~/projects/cats --from ~/datasets/cats-yolo --hardlink # links them: no extra space
+joda init ~/projects/cats --from ~/datasets/cats-yolo            # copies the images
+joda init ~/projects/cats --from ~/datasets/cats-yolo --hardlink # links them: no extra space
 ```
 
 `--from FOLDER` fills the new Pool from a YOLO or COCO dataset made elsewhere. FOLDER itself is
@@ -71,13 +71,13 @@ never changed (ADR 0040).
   `<split>/labels/` (Roboflow), and labels beside their images. Labels come from `data.yaml`,
   `classes.txt` or `obj.names`; without any of those, `--labels` names the class IDs 0, 1, ... in
   order. An image with a label file is annotated (an empty file: a Background image); **one without is
-  Unannotated**, for `jdas annotate`.
+  Unannotated**, for `joda annotate`.
 - **COCO**: every `.json` with `images` and `categories` is read, one Split each (from its name, such
   as `instances_val2017.json`, or its folder). Its images are found beside it, in an `images/` folder,
   in a folder named after it (`train2017/`), or by name. A listed image with no annotations is a
   Background image; crowd annotations are left out. Boxes measured on the stored pixels of an image
   with an EXIF rotation are turned with it.
-- **Labels**: `--labels` picks some of the dataset's, in the order that fixes jdas's class IDs.
+- **Labels**: `--labels` picks some of the dataset's, in the order that fixes joda's class IDs.
 - **A polygon** (segmentation) becomes the Box around it. A Box reaching past its image is cut to it.
 - **The Test reserve** is the dataset's `test` Split, and its share stays the one for images annotated
   later (unless `--reserve` is given). `--draw-reserve` draws a new one instead; a dataset without a
@@ -95,13 +95,13 @@ never changed (ADR 0040).
 ### From an example
 
 ```bash
-jdas init ~/projects/food --example pizza_hotdog                          # 300 pictures, 240 annotated
-jdas init ~/projects/food --example pizza_hotdog --images 50 --seed 1     # smaller, and the same every time
-jdas init ~/projects/table_tennis --example ping_pong
-jdas init ~/projects/street --example cars_bikes
+joda init ~/projects/food --example pizza_hotdog                          # 300 pictures, 240 annotated
+joda init ~/projects/food --example pizza_hotdog --images 50 --seed 1     # smaller, and the same every time
+joda init ~/projects/table_tennis --example ping_pong
+joda init ~/projects/street --example cars_bikes
 ```
 
-`--example NAME` fills the new Pool with pictures jdas draws itself, to try the whole cycle without
+`--example NAME` fills the new Pool with pictures joda draws itself, to try the whole cycle without
 photos of your own (ADR 0049). There are three:
 
 | Example | Draws | Label set |
@@ -111,7 +111,7 @@ photos of your own (ADR 0049). There are three:
 | `cars_bikes` | cars (saloons, hatchbacks, vans) and bicycles in a street, seen from the side, smaller farther away | `bike,car` |
 
 Most pictures are saved with their exact Ground Truth (about a
-tenth hold neither Label: Background images); the rest are Unannotated, for `jdas annotate`. The Test
+tenth hold neither Label: Background images); the rest are Unannotated, for `joda annotate`. The Test
 reserve is drawn for the annotated ones.
 
 | Option | Effect |
@@ -122,7 +122,7 @@ reserve is drawn for the annotated ones.
 | `--seed N` | The same seed draws the same Project |
 
 A new Example is a class with a `name`, its `labels`, a `description` and `draw(rng)`, which returns
-a picture and its Boxes; see `src/jdas/examples/`.
+a picture and its Boxes; see `src/joda/examples/`.
 
 ## Add to a Pool
 
@@ -130,16 +130,16 @@ Picks a random selection of images and video frames from your Source Media (subf
 included) and adds them to a Pool as numbered JPEGs, ready to annotate.
 
 ```bash
-jdas add-to-pool ~/media/Cars ~/projects/cars --count 500
-jdas add-to-pool ~/media/Cars ~/projects/cars --count 200 --filter-blur   # add more later
-jdas add-to-pool ~/media/Cars/odd_one.jpg ~/projects/cars --count 1      # one file, as it is
+joda add-to-pool ~/media/Cars ~/projects/cars --count 500
+joda add-to-pool ~/media/Cars ~/projects/cars --count 200 --filter-blur   # add more later
+joda add-to-pool ~/media/Cars/odd_one.jpg ~/projects/cars --count 1      # one file, as it is
 ```
 
 `SOURCE` is a folder, or one photo or video (a video gives `--count` frames).
 
 | Option | Effect |
 |---|---|
-| `POOL` | The Pool, or its Project; started with `jdas init`. A folder without a `jdas_metadata.json` is refused |
+| `POOL` | The Pool, or its Project; started with `joda init`. A folder without a `joda_metadata.json` is refused |
 | `--count N` | Add at most N pictures (required); fewer when the Source Media runs out, with a warning |
 | `--types TYPE` | `images`, `videos` (frames only) or `both` (default) |
 | `--share-type TYPE` | How the picks are divided among folders, see below (default `equal`) |
@@ -208,8 +208,8 @@ Every run adds a block to the Pool's `manifest.txt`: the date, the command, the 
 the seed and every option, then one line per picture, then the number written:
 
 ```
-# jdas-pool-manifest run 2026-11-16T14:39:22
-# command: jdas add-to-pool /media/Cars /home/you/yolo-training/pool --count 300
+# joda-pool-manifest run 2026-11-16T14:39:22
+# command: joda add-to-pool /media/Cars /home/you/yolo-training/pool --count 300
 # source: /media/Cars
 # seed: 1234567
 # options: --count 300 --types both --share-type equal --min-size 320 --filter-blur off --frame-gap 60 --max-frames-per-video 10
@@ -220,7 +220,7 @@ the seed and every option, then one line per picture, then the number written:
 ```
 
 Picture and source are separated by a tab. `@83.250` is the moment, in seconds, a video frame was
-taken from. The first line must start with `# jdas-pool-manifest`: a `manifest.txt` that does not
+taken from. The first line must start with `# joda-pool-manifest`: a `manifest.txt` that does not
 is not a Manifest, and add-to-pool refuses to add to its Pool. Older Manifests begin with
 `# dataset-picker`, the tool's name before it moved here from another tool; change that first line by
 hand to keep using them. Adding again never picks a source listed in the
@@ -231,29 +231,29 @@ have no recorded source.
 ## Annotate
 
 ```bash
-jdas annotate ~/projects/cats                         # the Project's Pool, with its Label set
-jdas annotate ~/projects/cats --labels cat,dog,bird   # add a Label: the full set, new ones at the end
-jdas annotate ~/projects/cats --redo 0007.jpg         # re-open specific images for editing
-jdas annotate ~/projects/cats --only-labels dog       # check the images for dog only
-jdas annotate ~/projects/cats --suggest-from ~/projects/cats/runs/003-yolo26m/weights/best.onnx
+joda annotate ~/projects/cats                         # the Project's Pool, with its Label set
+joda annotate ~/projects/cats --labels cat,dog,bird   # add a Label: the full set, new ones at the end
+joda annotate ~/projects/cats --redo 0007.jpg         # re-open specific images for editing
+joda annotate ~/projects/cats --only-labels dog       # check the images for dog only
+joda annotate ~/projects/cats --suggest-from ~/projects/cats/runs/003-yolo26m/weights/best.onnx
 ```
 
 Drag to draw a Box with the selected Label. Keys: `1`–`9` select a label, `Enter` or `Space` Save & Next,
 `S` Skip (image returns next session), `D` Discard (keeps the image out of every Training set for
 good), `←` Previous (back to the image before in this session, to change it and save again),
-`Ctrl+Z` undo; right-click deletes a Box. Everything is stored in `jdas_metadata.json`
+`Ctrl+Z` undo; right-click deletes a Box. Everything is stored in `joda_metadata.json`
 in the Pool.
 
 **The Test reserve:** the first time an image is saved, it is also reserved for Test or not, for
 good (ADR 0008). About 1 in 10 images with Boxes is reserved, plus Background images so that about
-1 in 10 of the reserve is one (both shares are chosen with `jdas init`). Reserved images only ever
+1 in 10 of the reserve is one (both shares are chosen with `joda init`). Reserved images only ever
 go into the test Split, so every Training run is tested on the same images, until you reshuffle
 it (see Reshuffle the Test reserve). A Pool from before the
 Test reserve may hold annotated images that are not decided yet: annotate decides them when it
 starts, and says how many.
 
 **Adding a Label later:** pass the full set with the new Label at the end, e.g.
-`jdas annotate ~/projects/cats --labels cat,dog`. Every image annotated before is now
+`joda annotate ~/projects/cats --labels cat,dog`. Every image annotated before is now
 *Incomplete* (not yet checked for `dog`) and comes back in the queue, with its Boxes shown, the
 new Label preselected and `check: dog` in the status line. Save & Next marks it checked for every
 Label. You can stop and resume as usual; `train` leaves Incomplete images out until then.
@@ -284,15 +284,15 @@ records the run and how many Suggestions were kept.
 ### On a phone, tablet or another computer (experimental)
 
 ```bash
-jdas annotate ~/projects/cats --remote                    # prints a link and a QR code
-jdas annotate ~/projects/cats --remote --only-labels dog  # every other option works too
-jdas annotate ~/projects/cats --remote --host 192.168.1.20 --port 8360
+joda annotate ~/projects/cats --remote                    # prints a link and a QR code
+joda annotate ~/projects/cats --remote --only-labels dog  # every other option works too
+joda annotate ~/projects/cats --remote --host 192.168.1.20 --port 8360
 ```
 
 Instead of a window, `--remote` serves the session as a web page to a device on the same network
 (ADR 0036). Scan the QR code with the device's camera, or type the link into its browser. The
 session runs on this computer as usual: same queue, same lock on the Pool, same Project log. The
-page draws Boxes itself and only talks to jdas on Save & Next, Skip, Discard and Back, so drawing
+page draws Boxes itself and only talks to joda on Save & Next, Skip, Discard and Back, so drawing
 never waits for the Wi-Fi.
 
 - **Touch:** draw with the Pencil, or hold a finger still for a moment and then drag. Swipe left
@@ -318,10 +318,10 @@ need port 8360 opened. It needs the `dashboard` extras, and the page built (`npm
 ### Attributes and Sort Boxes
 
 ```bash
-jdas attribute add ~/projects/hands --label hand --name orientation --choices left,right
-jdas attribute add ~/projects/hands --label hand --name maturity --choices baby,kid,adult
-jdas sort-boxes ~/projects/hands --label hand --attribute orientation           # sort in a window
-jdas sort-boxes ~/projects/hands --label hand --attribute orientation --remote  # on a phone or tablet
+joda attribute add ~/projects/hands --label hand --name orientation --choices left,right
+joda attribute add ~/projects/hands --label hand --name maturity --choices baby,kid,adult
+joda sort-boxes ~/projects/hands --label hand --attribute orientation           # sort in a window
+joda sort-boxes ~/projects/hands --label hand --attribute orientation --remote  # on a phone or tablet
 ```
 
 An Attribute is a question a Label's Boxes answer with one of 2 to 6 Choices (ADR 0050): a `hand`
@@ -331,15 +331,15 @@ Label's unset Boxes, a Box at a time: each is shown on its whole image and in a 
 with its other values; press its Choice's number or button, or Skip it, Delete it (not a hand at
 all) or go Back. Every decision is saved at once, so sorting can take several sessions.
 
-- **Changing them:** `jdas attribute rename`, `add-choice`, `rename-choice`, `remove-choice` and
+- **Changing them:** `joda attribute rename`, `add-choice`, `rename-choice`, `remove-choice` and
   `delete`, with `--label`, `--name` and `--choice`/`--to` as needed. Removing a Choice unsets it
   on its Boxes, and deleting an Attribute takes its values off every Box; both ask first, with
   how many Boxes lose a value (`-y` answers yes).
 - **Annotate** keeps a Box's values when it is moved or resized, drops them when its Label changes,
   and shows them read-only. New Boxes start unset. An unset value never makes an image Incomplete.
-- **Training by one:** `jdas train ... --classes hand:orientation` makes each Choice a class of its
+- **Training by one:** `joda train ... --classes hand:orientation` makes each Choice a class of its
   own (`hand_left`, `hand_right`); see *Train*.
-- **Training by several:** `jdas train ... --classes-file map.json` trains on the classes a Class
+- **Training by several:** `joda train ... --classes-file map.json` trains on the classes a Class
   map names (ADR 0051): each one Label's Boxes with the values you give it, in the map's order.
   A value is a Choice, or a list of Choices the class takes any of (`["ferrari", "lamborghini"]`).
   Only the Labels it names are trained on, and every Box of them must be in exactly one class:
@@ -361,22 +361,22 @@ all) or go Back. Every decision is saved at once, so sorting can take several se
   or, with *Sort on a phone or tablet*, on a device by QR code, as annotate is (ADR 0047).
 
 `split-label` is gone: a Pool with a Label split still in progress is refused. Finish or cancel it
-with the jdas version that started it first.
+with the joda version that started it first.
 
 ## Train
 
 ```bash
-jdas train yolo ~/projects/cats -y                  # runs go to ~/projects/cats/runs/001-yolo26m, 002-...
-jdas train yolo ~/projects/cats --note "more night photos" --backgrounds 0.2
-jdas train yolo ~/projects/cats --count 300 -y      # 300 train and val images, e.g. for a quick test run
-jdas train rt-detr ~/elsewhere/training_set --name detr-first-try   # a Training set made elsewhere
-jdas train rf-detr ~/projects/cats --model rf-detr-small --epochs 50
+joda train yolo ~/projects/cats -y                  # runs go to ~/projects/cats/runs/001-yolo26m, 002-...
+joda train yolo ~/projects/cats --note "more night photos" --backgrounds 0.2
+joda train yolo ~/projects/cats --count 300 -y      # 300 train and val images, e.g. for a quick test run
+joda train rt-detr ~/elsewhere/training_set --name detr-first-try   # a Training set made elsewhere
+joda train rf-detr ~/projects/cats --model rf-detr-small --epochs 50
 ```
 
 Trains a model on a Pool, tests the best epoch's model (its best weights) and exports it to ONNX
-for `jdas inspect` (and, for YOLO and RT-DETR, another tool). A training tool does the
+for `joda inspect` (and, for YOLO and RT-DETR, another tool). A training tool does the
 work: Ultralytics for YOLO and RT-DETR, Roboflow's rfdetr (pinned to one release) for RF-DETR.
-Each runs through `uvx` in an environment of its own, so PyTorch is never part of jdas
+Each runs through `uvx` in an environment of its own, so PyTorch is never part of joda
 (ADR 0007, 0031), but `uv` must be installed. Its training output is shown as it runs.
 
 | Argument | Effect |
@@ -384,16 +384,16 @@ Each runs through `uvx` in an environment of its own, so PyTorch is never part o
 | `FAMILY` | `yolo` (default model `yolo26m`), `rt-detr` (default `rtdetr-l`) or `rf-detr` (default `rf-detr-medium`; also `rf-detr-nano`, `-small`, `-large-2026`, the sizes with an Apache 2.0 licence) |
 | `FOLDER` | The Pool or its Project; or a YOLO Training set made elsewhere (`data.yaml`, `images/`, `labels/`) |
 | `RUNS` | Where Training runs go (default: `runs` next to `FOLDER`) |
-| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a run's `.pt` file (RF-DETR: `.pth`) to continue from. A model name is downloaded once into the Weights cache, `~/.cache/jdas/weights/` (or `$JDAS_CACHE/weights`), which every Project shares; each run records the file's path and sha256 |
+| `--model MODEL` | Another model of the family, e.g. `yolo26s`, or a run's `.pt` file (RF-DETR: `.pth`) to continue from. A model name is downloaded once into the Weights cache, `~/.cache/joda/weights/` (or `$JODA_CACHE/weights`), which every Project shares; each run records the file's path and sha256 |
 | `--name NAME` | The Training run's folder (default: numbered on from the highest numbered run, e.g. `008-yolo26m`); an existing one is refused |
-| `--note TEXT` | Why this run is made, e.g. `"fixed loose Boxes"`; kept in `jdas_train.json` |
+| `--note TEXT` | Why this run is made, e.g. `"fixed loose Boxes"`; kept in `joda_train.json` |
 | `-y`, `--yes` | Answer yes to every question |
 | `--val F` | Pool only: the share of images not reserved for Test that go to val (default 0.2) |
 | `--backgrounds R` | Pool only: the share of Background images in train and val (default 0.1); surplus ones are left out |
 | `--count N` | Pool only: use N images for train and val instead of all of them, with the Background ratio inside the N |
 | `--seed S` | Pool only: seed for drawing train and val (default: random, recorded) |
 | `--only-labels LABELS` | Pool only: train on these Labels only, e.g. `pigeon,sparrow`. Boxes of other Labels are left out, so an image with only those is a Background image, and an image only needs to be checked for these Labels. Class IDs follow the Label set's order. Scores compare only with runs on the same Labels (ADR 0017) |
-| `--classes LABEL:ATTRIBUTE` | Pool only: train these Labels by an Attribute, comma-separated, e.g. `hand:orientation`: each Choice is a class of its own (`hand_left`, `hand_right`), in the Label's place. Refused while any Box of the Label has it unset. The run records its classes; `jdas test`, inspect and `--suggest-from` read the Pool's Boxes as them; `--suggest-from` such a run suggests plain `hand` Boxes, leaving orientation for Sort Boxes. Each class has its own scores and threshold. A run whose Choice was renamed or removed since keeps its scores, but cannot be tested again (ADR 0050) |
+| `--classes LABEL:ATTRIBUTE` | Pool only: train these Labels by an Attribute, comma-separated, e.g. `hand:orientation`: each Choice is a class of its own (`hand_left`, `hand_right`), in the Label's place. Refused while any Box of the Label has it unset. The run records its classes; `joda test`, inspect and `--suggest-from` read the Pool's Boxes as them; `--suggest-from` such a run suggests plain `hand` Boxes, leaving orientation for Sort Boxes. Each class has its own scores and threshold. A run whose Choice was renamed or removed since keeps its scores, but cannot be tested again (ADR 0050) |
 | `--classes-file MAP.json` | Pool only: train on the classes a Class map names, in its order, each a Label's Boxes with some values (see *Attributes*). Only the Labels it names are trained on; refused while a Box of them is in no class, and with `--classes` or `--only-labels`. The Dashboard keeps the map of each run it starts in `class_maps/` in the Project (ADR 0051) |
 | `--without-folders FOLDERS` | Pool only: leave out the pictures picked from these Source folders (as add-to-pool recorded them in the Manifest), comma-separated, with everything under them; `by-hand` names the pictures added by hand or dropped on the Dashboard. Only train and val lose them: the test Split is still the whole Test reserve, so the scores compare with every run (ADR 0028) |
 
@@ -405,9 +405,9 @@ out. The test Split is the Pool's whole Test reserve (see Annotate), never trimm
 Training run is tested on the same images and the test Split only grows as the Pool does; train
 and val are drawn afresh from the other images for each run. Frames from one video are divided
 like any other image (ADR 0009). train only reads the Pool, and refuses while annotated images
-are not decided for the Test reserve yet (run `jdas annotate` once). A table of the Splits is
+are not decided for the Test reserve yet (run `joda annotate` once). A table of the Splits is
 shown before training starts. The seed, options and a fingerprint of the test Split (its images
-and their Boxes) are recorded in `training_set/jdas_structure.json`. Test scores with the same
+and their Boxes) are recorded in `training_set/joda_structure.json`. Test scores with the same
 fingerprint are directly comparable; with a different one (usually, once the Pool has grown),
 score the old model on the current test Split first.
 
@@ -418,14 +418,14 @@ automatic choice is too high for it (ADR 0021). One run can change some of them,
 optimizer and its learning rates (ADR 0024, 0026):
 
 ```bash
-jdas train rt-detr ~/projects/cats --epochs 200 --patience 50 --imgsz 960 --batch 8
-jdas train yolo ~/projects/cats --optimizer AdamW --lr0 0.001 --lrf 0.05 --weight-decay 0.001
+joda train rt-detr ~/projects/cats --epochs 200 --patience 50 --imgsz 960 --batch 8
+joda train yolo ~/projects/cats --optimizer AdamW --lr0 0.001 --lrf 0.05 --weight-decay 0.001
 ```
 
 | Option | Default | |
 |---|---|---|
 | `--epochs N`, `--patience N` | 150, 30 | Train at most N epochs; stop early after N without improving on val |
-| `--imgsz PIXELS` | 640 | A multiple of 32. The run is tested and exported at that size too, and so is every later `jdas test` of it |
+| `--imgsz PIXELS` | 640 | A multiple of 32. The run is tested and exported at that size too, and so is every later `joda test` of it |
 | `--batch B` | 0.85 | A number of images, or below 1 the share of GPU memory to fill |
 | `--optimizer` | `auto` (RT-DETR: `AdamW`) | `auto`, `SGD`, `AdamW` or `Adam`. `auto` picks one and its learning rate itself, from the Pool's size |
 | `--lr0 LR` | picked by `auto` (RT-DETR: 0.0001) | The starting learning rate. Refused with `--optimizer auto`, which would ignore it |
@@ -434,7 +434,7 @@ jdas train yolo ~/projects/cats --optimizer AdamW --lr0 0.001 --lrf 0.05 --weigh
 | `--weight-decay W` | 0.0005 | 0 to 0.1; more fights overfitting on a small Pool |
 
 Naming `AdamW` or `Adam` also sets `warmup_bias_lr=0.0`, as `auto` does. The run's
-`jdas_train.json` records what it trained with. The rest stays fixed.
+`joda_train.json` records what it trained with. The rest stays fixed.
 
 **RF-DETR** trains with settings of its own, not the ones above (ADR 0031), and takes only these
 options; `--optimizer` and `--lrf` are refused, since rfdetr always trains with AdamW:
@@ -461,7 +461,7 @@ without a label file are trained as Background images, with a warning.
 **After training**, the best weights are scored on the test Split, or on val if there is none (which
 flatters it: val picked the best epoch), and a table shows P, R, F1, mAP50 and mAP50-95 per Label.
 P, R and F1 are measured at the Confidence threshold where F1 is best, which is shown and
-recorded too; mAP does not depend on a threshold (ADR 0022). jdas computes these scores itself
+recorded too; mAP does not depend on a threshold (ADR 0022). joda computes these scores itself
 from the model's predictions, the same way for every family, rather than taking the training
 tool's own (ADR 0032).
 
@@ -476,14 +476,14 @@ nothing is exported. `Ctrl+C` stops training; if an epoch finished, the best mod
 still be tested and exported. `kill PID` (SIGTERM) stops it too, keeping the best weights but skipping
 the test and the export.
 
-**One at a time:** while a run trains, tests and exports it holds `jdas_train.lock` in its
-folder, and a second `jdas train` into the same runs folder is refused. Likewise `init`,
-`annotate` and `add-to-pool` refuse a Pool another of them has open (`jdas_pool.lock`). Both
+**One at a time:** while a run trains, tests and exports it holds `joda_train.lock` in its
+folder, and a second `joda train` into the same runs folder is refused. Likewise `init`,
+`annotate` and `add-to-pool` refuse a Pool another of them has open (`joda_pool.lock`). Both
 need Linux or macOS and a local disk. Without a terminal (output to a file or another program),
-`train` writes its output, the training tool's included, to `jdas_train.log` in the run's folder.
+`train` writes its output, the training tool's included, to `joda_train.log` in the run's folder.
 
 Each Training run's folder holds the training tool's results (`weights/best.pt`, `results.png`, ...; for RF-DETR, see above),
-`best.onnx` when exported, `jdas_train.log` when there was no terminal, and `jdas_train.json`: the
+`best.onnx` when exported, `joda_train.log` when there was no terminal, and `joda_train.json`: the
 command, note, model, Pool, Training set and its seed and test Split fingerprint, settings,
 the training tool's version, scores and ONNX path; `predictions/val.json` once tested; and
 `models/<precision>/` for each Quantized model (see Quantize). It is written before training starts and updated
@@ -493,8 +493,8 @@ after every step, with when the run started (`date`) and ended (`ended`), and wh
 ## Test again
 
 ```bash
-jdas test ~/projects/cats 003-rtdetr-l 004-yolo26m   # these runs
-jdas test ~/projects/cats --all                      # every run with best weights
+joda test ~/projects/cats 003-rtdetr-l 004-yolo26m   # these runs
+joda test ~/projects/cats --all                      # every run with best weights
 ```
 
 Scores each run's best weights again on the Project's current Test reserve, for the Labels that run
@@ -502,9 +502,9 @@ trained on (ADR 0023). The Test reserve grows as images are annotated, so runs t
 different times were scored on different test Splits; testing them again on the current one
 makes their scores comparable, and gives older runs their F1 and Confidence threshold
 (ADR 0022). A run already tested on this Test reserve is skipped, unless that test still has
-Ultralytics' own scores from before jdas scored every run (ADR 0032), or no threshold per Label
-yet (ADR 0033): `jdas test --all` once makes every run's newest scores jdas's, with each Label's
-own threshold. A run whose Training set is gone gets no thresholds per Label, with a warning. Each test is added to the run's `jdas_train.json` under `tests`,
+Ultralytics' own scores from before joda scored every run (ADR 0032), or no threshold per Label
+yet (ADR 0033): `joda test --all` once makes every run's newest scores joda's, with each Label's
+own threshold. A run whose Training set is gone gets no thresholds per Label, with a warning. Each test is added to the run's `joda_train.json` under `tests`,
 and its Training set is kept in `tests/<date>-<fingerprint>/` in the run's folder; the run's own test stays as it was. The
 Dashboard shows a run's newest test, lists the others, and inspect starts at the newest test's
 threshold. It refuses while a run trains or is tested, since both use the GPU, and train
@@ -514,27 +514,27 @@ is refused, and `--all` skips it and says so (see below).
 ## Quantize
 
 ```bash
-jdas quantize ~/projects/cats 004-yolo26m                    # FP16, the default
-jdas quantize ~/projects/cats 004-yolo26m --precision fp16
+joda quantize ~/projects/cats 004-yolo26m                    # FP16, the default
+joda quantize ~/projects/cats 004-yolo26m --precision fp16
 ```
 
 Makes a Quantized model of a run's ONNX export: a copy with its numbers stored at a lower
 precision, smaller and faster where it runs (ADR 0048). FP16 halves the file and costs about
 nothing in scores. It is made with ONNX Runtime's own converter, its input and output staying
-FP32, into the run's `models/fp16/`: `model.onnx`, and `jdas_model.json` with how it was made
+FP32, into the run's `models/fp16/`: `model.onnx`, and `joda_model.json` with how it was made
 and its scores. Making it again replaces it. It is scored once, as it is made, next to the export:
-both run by ONNX Runtime and scored by jdas on the run's own test Split, each Label at a threshold
+both run by ONNX Runtime and scored by joda on the run's own test Split, each Label at a threshold
 of its own chosen on val, so the difference is only what quantizing cost, and the command prints
-it. `jdas inspect` and `annotate --suggest-from` take `models/fp16/model.onnx` and use its own
-thresholds; `jdas test` does not test it again. It refuses a run without an ONNX export or whose
-Training set is gone, and, like `jdas test`, waits while a run trains or is tested.
+it. `joda inspect` and `annotate --suggest-from` take `models/fp16/model.onnx` and use its own
+thresholds; `joda test` does not test it again. It refuses a run without an ONNX export or whose
+Training set is gone, and, like `joda test`, waits while a run trains or is tested.
 
 ## Reshuffle the Test reserve
 
 ```bash
-jdas reshuffle ~/projects/cats                     # shows what it will draw, then asks
-jdas reshuffle ~/projects/cats --reserve 0.15 -y   # a bigger reserve, without asking
-jdas reshuffle ~/projects/cats --reserve-backgrounds proportional   # the Pool's own share of Background images
+joda reshuffle ~/projects/cats                     # shows what it will draw, then asks
+joda reshuffle ~/projects/cats --reserve 0.15 -y   # a bigger reserve, without asking
+joda reshuffle ~/projects/cats --reserve-backgrounds proportional   # the Pool's own share of Background images
 ```
 
 Draws a new Test reserve from the annotated images that are not reserved now, for when you have
@@ -548,12 +548,12 @@ later are decided one by one, as always.
 
 Each reshuffle starts a new *Reserve draw*. Every Training set and run records the draw it was made
 under (`reserve_draw`; runs from before count as draw 1). A run from an earlier draw learned from
-some of the images reserved now, so `jdas test` no longer scores it, Compare runs on the Dashboard
+some of the images reserved now, so `joda test` no longer scores it, Compare runs on the Dashboard
 flags it, and the Train Nudge says no model is trained on the new draw yet. Its own scores are
 kept, and it can still be inspected, on the Test reserve as well.
 
 Before anything changes, it shows how many images go into and out of the Test reserve, its
-settings, any Label without a Box in the new reserve, and the runs `jdas test` will no longer
+settings, any Label without a Box in the new reserve, and the runs `joda test` will no longer
 score, and asks (Enter is no). It refuses a setting it cannot draw, naming the highest it can;
 while a run trains or is tested; and while annotate or add-to-pool has the Pool open. The Metadata
 file keeps every earlier draw, and the Project log records the reshuffle.
@@ -561,13 +561,13 @@ file keeps every earlier draw, and the Project log records the reshuffle.
 ## Inspect
 
 ```bash
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any folder of images
-jdas inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test   # as trained
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --test-reserve            # as it is now
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated background incomplete
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --mistakes   # only where the model is wrong
-jdas inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --tiled      # also tiles, for small objects
+joda inspect runs/001-yolo26m/weights/best.onnx ~/photos/unseen            # any folder of images
+joda inspect runs/001-yolo26m/weights/best.onnx runs/001-yolo26m/training_set/images/test   # as trained
+joda inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --test-reserve            # as it is now
+joda inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --min-confidence 0.4
+joda inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --status annotated background incomplete
+joda inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --mistakes   # only where the model is wrong
+joda inspect runs/001-yolo26m/weights/best.onnx ~/projects/cats/pool --tiled      # also tiles, for small objects
 ```
 
 Shows every image in the folder, subfolders included, with the model's Predictions: a solid
@@ -578,12 +578,12 @@ exports are the same files another tool uses. Nothing in the folder is changed.
 
 `--status` shows only the Pool images with the given statuses, one or more of: `annotated`,
 `background` (Background images), `incomplete`, `unannotated` and `discarded`. It needs a Pool (a folder
-with `jdas_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
+with `joda_metadata.json`) and is refused on any other folder. Put it after `MODEL` and `FOLDER`,
 or argparse takes them for statuses.
 
 `--test-reserve` shows only the Pool's Test reserve: the images a run on the model's Labels is
-tested on, with their Ground Truth as it is in `jdas_metadata.json` now, the same images and
-Boxes `jdas test` scores. A run's own `training_set/images/test` is the copy it was trained and
+tested on, with their Ground Truth as it is in `joda_metadata.json` now, the same images and
+Boxes `joda test` scores. A run's own `training_set/images/test` is the copy it was trained and
 first tested with, and keeps the Boxes from then; after fixing Boxes, inspect with
 `--test-reserve` to see the model against the fixed ones (ADR 0027). It needs a Pool.
 
@@ -594,7 +594,7 @@ the threshold by 0.05, hold `Space` to hide the Predictions, `B` show/hide
 Ground Truth, `W` only Mistakes on/off, `M` mark/unmark the image, `Esc` close.
 
 **Ground Truth**, the Boxes you drew, is offered (button and `B`) when the folder has a
-`jdas_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
+`joda_metadata.json` in its root, or when its images have YOLO label files where Ultralytics
 looks for them (`…/images/test/a.jpg` → `…/labels/test/a.txt`, named from the `data.yaml`
 next to them). Its Boxes are dashed, with the Label in italics below. The status line says whether
 the image is annotated, a Background image, Unannotated, Incomplete or Discarded. Inspect the test
@@ -617,7 +617,7 @@ works with `--status`: `--status annotated incomplete --mistakes` judges the ann
 folder. For a Pool those are the names `annotate --redo` takes:
 
 ```bash
-jdas annotate ~/projects/cats --redo $(jdas inspect best.onnx ~/projects/cats/pool)
+joda annotate ~/projects/cats --redo $(joda inspect best.onnx ~/projects/cats/pool)
 ```
 
 Marked images are not kept anywhere else, so pass them on before the next Inspection.
@@ -626,7 +626,7 @@ Marked images are not kept anywhere else, so pass them on before the next Inspec
 it never mixes with the Marked images:
 
 ```
-Stopped at 0412.jpg (412 of 1830); to continue: jdas inspect best.onnx /home/you/projects/cats/pool --start-from 0412.jpg
+Stopped at 0412.jpg (412 of 1830); to continue: joda inspect best.onnx /home/you/projects/cats/pool --start-from 0412.jpg
 ```
 
 `--start-from IMAGE` opens at that image; the images before it stay reachable with `←`. The
@@ -639,11 +639,11 @@ result is kept in memory, so going back and moving the threshold are instant.
 ## Dashboard
 
 ```bash
-jdas serve ~/projects/cats             # opens http://127.0.0.1:8359/signin?token=... in the browser
-jdas serve ~/projects/cats --port 8400 --no-browser
+joda serve ~/projects/cats             # opens http://127.0.0.1:8359/signin?token=... in the browser
+joda serve ~/projects/cats --port 8400 --no-browser
 ```
 
-When the port is taken (by another `jdas serve`, say), it warns and tries the next one, until one
+When the port is taken (by another `joda serve`, say), it warns and tries the next one, until one
 is free; the link it prints has the port it got. With `--dev-page` a taken port stays an error,
 since the dev server passes requests on to one port only.
 
@@ -652,29 +652,29 @@ and its Training runs (running, finished, stopped, failed or crashed, with their
 epochs so far), and the Project log. It stores nothing of its own in the Project but the Train queue
 (ADR 0012, 0052). **Edit
 name** in Project details gives the Project a name to be shown by instead of its folder's; it is kept
-as `name` in `jdas_project.json`, and an empty name goes back to the folder's (ADR 0039).
+as `name` in `joda_project.json`, and an empty name goes back to the folder's (ADR 0039).
 
-`annotate` and `add-to-pool` append a line to the Project log, `jdas_log.jsonl` in the Project's
+`annotate` and `add-to-pool` append a line to the Project log, `joda_log.jsonl` in the Project's
 folder, when they end: how many images a session annotated, Discarded or Skipped, which Labels it added,
 and how many pictures add-to-pool added from where (ADR 0016). A session annotated or sorted over the
 Dashboard logs the command that does the same from a terminal, with `"dashboard": true` (ADR 0047). `reshuffle` logs the new Reserve draw;
 `train` logs a line when a run starts and one when it ends, with how it ended and its score; and deleting
 a run from the Dashboard logs what the run was (ADR 0038). Pools outside a Project have none.
 
-**Add to queue** in the Train dialog queues a run instead of starting it: `jdas serve` starts the
+**Add to queue** in the Train dialog queues a run instead of starting it: `joda serve` starts the
 queued runs one after the other, each when no other run trains or is tested, so a night's runs can be
 set up before leaving (ADR 0052). A run's name is chosen when it is queued, and it trains on the Pool as
 it is when it starts. A run refused then (the Pool changed since, say) stays in the queue with the
 reason, and the next one starts. The queue is shown above the runs, to reorder, pause or resume. It is
-kept in `jdas_train_queue.json` and outlasts a restart, but comes back paused, as it does when a run is
-stopped from the Dashboard. Runs start only while `jdas serve` runs, and not while the machine sleeps.
+kept in `joda_train_queue.json` and outlasts a restart, but comes back paused, as it does when a run is
+stopped from the Dashboard. Runs start only while `joda serve` runs, and not while the machine sleeps.
 
 Its API can also start commands: `add-to-pool`, `annotate --remote`, `sort-boxes --remote`, `train`,
-`quantize` and `inspect` run as `jdas` processes, exactly as from a terminal, and a running Training run can be
+`quantize` and `inspect` run as `joda` processes, exactly as from a terminal, and a running Training run can be
 stopped, with or without testing. Annotating, inspecting and sorting Boxes by an Attribute on this
-computer are held by `jdas serve` itself and shown over the page, so they need no display (ADR 0041,
-ADR 0047); only the folder dialog opens a window on this machine, and not when `jdas serve` runs over SSH. The commands started
-are remembered until `jdas serve` stops (ADR 0015). `jdas serve --api-docs` adds `/docs`, where
+computer are held by `joda serve` itself and shown over the page, so they need no display (ADR 0041,
+ADR 0047); only the folder dialog opens a window on this machine, and not when `joda serve` runs over SSH. The commands started
+are remembered until `joda serve` stops (ADR 0015). `joda serve --api-docs` adds `/docs`, where
 every endpoint can be tried; it loads Swagger UI from a CDN, so it is off by default.
 
 One photo or video dropped on the Pool hexagon is uploaded and added as it
@@ -690,40 +690,40 @@ It listens on `127.0.0.1` only. The link it prints holds a token that is new eve
 first visit swaps it for a cookie, and requests without it, or for another host name, are
 refused, so other websites open in the browser cannot read the Project. A request that changes
 something must also come from the Dashboard's own page (its `Origin`), as JSON with the header
-`X-Jdas: 1` (an upload sends the file as `application/octet-stream`, with the same header). A taken port is an error, not a reason to pick another.
+`X-Joda: 1` (an upload sends the file as `application/octet-stream`, with the same header). A taken port is an error, not a reason to pick another.
 
 ## Develop
 
 ```bash
 uv run pytest
 uv run ruff check     # lint: settings in pyproject.toml
-uv run mypy           # types, for src/jdas; the *_side.py programs run elsewhere and are left out
+uv run mypy           # types, for src/joda; the *_side.py programs run elsewhere and are left out
 ```
 
 All three pass; run them before a commit.
 
 The Dashboard's page is a React + TypeScript app in `frontend/` (needs Node.js 20.19 or newer;
 its tests, and so `./build_release.sh`, need 22.22 or newer).
-To work on it, run the Vite dev server and `jdas serve` side by side, and open the link
-`jdas serve` prints: the dev server passes the API on to it, and reloads the page on every save.
+To work on it, run the Vite dev server and `joda serve` side by side, and open the link
+`joda serve` prints: the dev server passes the API on to it, and reloads the page on every save.
 
 ```bash
 cd frontend && npm install && npm run dev        # http://127.0.0.1:5173, the page
-jdas serve ~/projects/cats --dev-page http://127.0.0.1:5173
+joda serve ~/projects/cats --dev-page http://127.0.0.1:5173
 ```
 
 `npm test` runs the page's tests (Vitest, in `frontend/src/**/*.test.ts(x)`): the logic that lives
 only in the page, such as which test set Compare runs scores on, and what the add-to-pool and
-Train forms send. They run against a fake API (`src/test/fakeApi.ts`), so no `jdas serve` is
+Train forms send. They run against a fake API (`src/test/fakeApi.ts`), so no `joda serve` is
 needed. `npm run typecheck` checks the page against the API. Its types are generated from
 `frontend/openapi.json` before every dev, build and typecheck run. `./build_release.sh` builds
-the page into `src/jdas/dashboard/static/` and then the wheel, and refuses a wheel without it.
+the page into `src/joda/dashboard/static/` and then the wheel, and refuses a wheel without it.
 
 After changing the Dashboard's API models, regenerate the schema the front end's types come
 from; a test fails until you do:
 
 ```bash
-uv run python -m jdas.dashboard.schema > frontend/openapi.json
-uv run python -m jdas.annotate_web.schema > frontend/openapi-annotate.json   # annotate --remote's page
-uv run python -m jdas.sorting_web.schema > frontend/openapi-sort_boxes.json      # sort-boxes --remote's page
+uv run python -m joda.dashboard.schema > frontend/openapi.json
+uv run python -m joda.annotate_web.schema > frontend/openapi-annotate.json   # annotate --remote's page
+uv run python -m joda.sorting_web.schema > frontend/openapi-sort_boxes.json      # sort-boxes --remote's page
 ```

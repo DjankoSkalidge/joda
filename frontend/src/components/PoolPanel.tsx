@@ -48,7 +48,7 @@ function PoolDetails({ pool, onStarted }: { pool: PoolSummary; onStarted: () => 
     <>
       {pool.open_in && (
         <p className="notice">
-          Open in <code>{pool.open_in.command ?? "another jdas command"}</code>
+          Open in <code>{pool.open_in.command ?? "another joda command"}</code>
           {pool.open_in.started && <> since {new Date(pool.open_in.started).toLocaleTimeString()}</>}: it cannot
           be added to or annotated until that ends.
         </p>
@@ -105,7 +105,7 @@ function PoolDetails({ pool, onStarted }: { pool: PoolSummary; onStarted: () => 
 
 /**
  * Reshuffle the Test reserve (ADR 0035): a warning to confirm, like Delete run, then a dialog with what the
- * new draw takes, where its settings can be changed, to confirm again. Only then does `jdas reshuffle -y` run.
+ * new draw takes, where its settings can be changed, to confirm again. Only then does `joda reshuffle -y` run.
  */
 export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => void }) {
   const [warning, setWarning] = useState(false);
@@ -275,7 +275,7 @@ export function ReshuffleReserve(props: { pool: PoolSummary; onStarted: () => vo
           ))}
           {preview.scored_runs.length > 0 && (
             <p className="hint is-problem">
-              jdas test will no longer score {preview.scored_runs.join(", ")}:{" "}
+              joda test will no longer score {preview.scored_runs.join(", ")}:{" "}
               {preview.scored_runs.length === 1 ? "it was" : "they were"} trained under Reserve draw {preview.draw - 1}.
             </p>
           )}

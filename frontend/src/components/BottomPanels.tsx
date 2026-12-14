@@ -58,7 +58,7 @@ function ProjectDetails(props: {
     ["Labels", project.pool.labels.join(", ")],
     ["Training runs", `${(runs ?? []).length} (${finished.length} finished)`],
     ["Best run", best ? `${best.name}: mAP50-95 ${formatScore(best.scores?.map50_95)}` : "–"],
-    ["jdas", session?.jdas_version ?? ""],
+    ["joda", session?.joda_version ?? ""],
   ];
   return (
     <div className="panel">

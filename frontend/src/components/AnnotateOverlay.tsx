@@ -12,11 +12,11 @@ const REQUESTS = {
     return api.POST("/api/annotate/previous", { body: { position } });
   },
   close: () => api.DELETE("/api/annotate"),
-  signedOut: "Open the link that 'jdas serve' printed, then Annotate again.",
+  signedOut: "Open the link that 'joda serve' printed, then Annotate again.",
 };
 
 /**
- * Annotate held by jdas serve itself, over the whole Dashboard (ADR 0047): the view annotate
+ * Annotate held by joda serve itself, over the whole Dashboard (ADR 0047): the view annotate
  * --remote shows on a phone, with the Dashboard's session. It closes when the page closes it, and
  * when the page is left; like closing the window, that drops unsaved Boxes.
  */

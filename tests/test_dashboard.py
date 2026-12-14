@@ -11,15 +11,15 @@ pytest.importorskip("fastapi")
 from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jdas.box import Box  # noqa: E402
-from jdas.cli import main  # noqa: E402
-from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.serve import listen, listen_from, serve  # noqa: E402
-from jdas.errors import JdasError  # noqa: E402
-from jdas.lock import hold  # noqa: E402
-from jdas.pool import Pool  # noqa: E402
-from jdas.project import init_project  # noqa: E402
-from jdas.structure import current_test_fingerprint  # noqa: E402
+from joda.box import Box  # noqa: E402
+from joda.cli import main  # noqa: E402
+from joda.dashboard.app import create_app  # noqa: E402
+from joda.dashboard.serve import listen, listen_from, serve  # noqa: E402
+from joda.errors import JodaError  # noqa: E402
+from joda.lock import hold  # noqa: E402
+from joda.pool import Pool  # noqa: E402
+from joda.project import init_project  # noqa: E402
+from joda.structure import current_test_fingerprint  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
@@ -47,7 +47,7 @@ def run_folder(folder, name, record=None, results=None):
     run_dir = folder / "runs" / name
     run_dir.mkdir(parents=True)
     if record is not None:
-        (run_dir / "jdas_train.json").write_text(json.dumps(record))
+        (run_dir / "joda_train.json").write_text(json.dumps(record))
     if results is not None:
         (run_dir / "results.csv").write_text(results)
     return run_dir
@@ -55,7 +55,7 @@ def run_folder(folder, name, record=None, results=None):
 
 def record(**changes):
     return {
-        "date": "2026-11-21T10:00:00", "command": "jdas train yolo cats -y", "note": "first try",
+        "date": "2026-11-21T10:00:00", "command": "joda train yolo cats -y", "note": "first try",
         "family": "yolo", "model": "yolo26m.pt", "training_set": "/x/training_set",
         "test_fingerprint": "0123456789abcdef", "settings": {"epochs": 150, "device": "0"},
         "trainer": "ultralytics", "interrupted": False, "trainer_version": "8.4.215",
@@ -68,7 +68,7 @@ def record(**changes):
 def client(folder, page=None, signed_in=True):
     c = TestClient(create_app(folder, TOKEN, PORT, page=page), base_url=f"http://127.0.0.1:{PORT}")
     if signed_in:
-        c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+        c.cookies.set(f"joda_token_{PORT}", TOKEN)
     return c
 
 
@@ -83,7 +83,7 @@ def test_the_token_link_signs_in_with_a_strict_cookie_and_leaves_the_address_bar
     assert response.status_code == 303
     assert response.headers["location"] == "/"
     cookie = response.headers["set-cookie"]
-    assert cookie.startswith(f"jdas_token_{PORT}={TOKEN};")
+    assert cookie.startswith(f"joda_token_{PORT}={TOKEN};")
     assert "HttpOnly" in cookie and "SameSite=strict" in cookie
     assert c.get("/api/project").status_code == 200
 
@@ -93,7 +93,7 @@ def test_the_api_refuses_requests_without_the_token(tmp_path):
 
     assert c.get("/api/project").status_code == 401
     assert c.get("/api/runs").status_code == 401
-    c.cookies.set(f"jdas_token_{PORT}", "guess")
+    c.cookies.set(f"joda_token_{PORT}", "guess")
     assert c.get("/api/runs").status_code == 401
     assert c.get("/signin?token=guess", follow_redirects=False).status_code == 401
     assert c.get("/signin", follow_redirects=False).status_code == 401
@@ -138,12 +138,12 @@ def test_the_project_summary_counts_the_pool(tmp_path):
 
 def test_a_damaged_metadata_file_is_an_error_with_its_reason(tmp_path):
     folder = project(tmp_path)
-    (folder / "pool" / "jdas_metadata.json").write_text("{")
+    (folder / "pool" / "joda_metadata.json").write_text("{")
 
     response = client(folder).get("/api/project")
 
     assert response.status_code == 500
-    assert "jdas_metadata.json" in response.json()["detail"]
+    assert "joda_metadata.json" in response.json()["detail"]
 
 
 # --- Training runs -------------------------------------------------------------------------
@@ -155,11 +155,11 @@ def test_runs_are_listed_by_name_with_their_state(tmp_path):
     run_folder(folder, "002-yolo26m", record(interrupted=True, metrics=None, onnx=None))
     run_folder(folder, "003-yolo26m")  # failed before the first epoch
     crashed = run_folder(folder, "004-yolo26m")
-    (crashed / "jdas_train.lock").write_text('{"pid": 1}\n')
+    (crashed / "joda_train.lock").write_text('{"pid": 1}\n')
     running = run_folder(folder, "005-yolo26m")
     (folder / "runs" / "yolo26m.pt").write_bytes(b"pretrained weights Ultralytics downloaded")
 
-    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(running / "joda_train.lock", "joda train yolo cats -y", "busy"):
         runs = client(folder).get("/api/runs").json()
 
     assert [(r["name"], r["state"]) for r in runs] == [
@@ -188,7 +188,7 @@ def test_a_run_shows_its_scores_per_label_and_its_epochs_so_far(tmp_path):
     run = client(folder).get("/api/runs/001-yolo26m").json()
 
     assert run["state"] == "finished"
-    assert run["command"] == "jdas train yolo cats -y"
+    assert run["command"] == "joda train yolo cats -y"
     assert run["label_scores"][0]["label"] == "dog"
     assert [e["epoch"] for e in run["epochs"]] == [1, 2]  # the row being written is left out
     assert run["epochs"][1]["map50"] == 0.4
@@ -253,7 +253,7 @@ def test_a_run_shows_how_many_images_each_split_of_its_training_set_had(tmp_path
     folder = project(tmp_path)
     training_set = tmp_path / "training_set"
     training_set.mkdir()
-    (training_set / "jdas_structure.json").write_text(json.dumps({"counts": {"train": 80, "val": 20, "test": 12}}))
+    (training_set / "joda_structure.json").write_text(json.dumps({"counts": {"train": 80, "val": 20, "test": 12}}))
     run_folder(folder, "001-yolo26m", record(training_set=str(training_set)))
     run_folder(folder, "002-yolo26m", record())  # its Training set is gone
 
@@ -274,7 +274,7 @@ def test_an_unknown_run_or_a_path_outside_runs_is_not_found(tmp_path):
 
 def test_a_damaged_record_shows_the_run_as_failed(tmp_path):
     folder = project(tmp_path)
-    (run_folder(folder, "001-yolo26m") / "jdas_train.json").write_text("not json")
+    (run_folder(folder, "001-yolo26m") / "joda_train.json").write_text("not json")
 
     runs = client(folder).get("/api/runs").json()
 
@@ -292,9 +292,9 @@ def with_model(folder, name, **changes):
 
 
 def log(folder, *events):
-    with open(folder / "jdas_log.jsonl", "a") as f:
+    with open(folder / "joda_log.jsonl", "a") as f:
         for ended, annotated, background, discarded in events:
-            f.write(json.dumps({"event": "annotate", "started": ended, "ended": ended, "command": "jdas annotate",
+            f.write(json.dumps({"event": "annotate", "started": ended, "ended": ended, "command": "joda annotate",
                                 "annotated": annotated, "background": background, "discarded": discarded, "skipped": 0,
                                 "added_labels": []}) + "\n")
 
@@ -337,7 +337,7 @@ def test_a_failed_newer_run_does_not_silence_the_nudge(tmp_path):
 
 
 def test_the_train_nudge_reads_each_runs_record_once(tmp_path, monkeypatch):
-    from jdas.dashboard import reading
+    from joda.dashboard import reading
 
     folder = project(tmp_path)
     with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
@@ -370,7 +370,7 @@ def test_no_nudge_while_a_run_is_running(tmp_path):
     log(folder, ("2026-11-21T09:00:00", 30, 2, 0))
     with_model(folder, "001-yolo26m", date="2026-11-20T10:00:00")
     running = run_folder(folder, "002-yolo26m")
-    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(running / "joda_train.lock", "joda train yolo cats -y", "busy"):
         assert train_nudge(folder) is None
 
 
@@ -526,16 +526,16 @@ def test_the_api_docs_are_only_served_when_asked_for(tmp_path):
 def test_the_committed_schema_is_up_to_date():
     from pathlib import Path
 
-    from jdas.dashboard.schema import schema_json
+    from joda.dashboard.schema import schema_json
 
     committed = Path(__file__).parent.parent / "frontend" / "openapi.json"
     assert committed.read_text() == schema_json(), (
         "the API changed: regenerate the front end's schema with "
-        "'uv run python -m jdas.dashboard.schema > frontend/openapi.json'"
+        "'uv run python -m joda.dashboard.schema > frontend/openapi.json'"
     )
 
 
-# --- jdas serve ----------------------------------------------------------------------------
+# --- joda serve ----------------------------------------------------------------------------
 
 
 def test_serve_refuses_a_folder_that_is_not_a_project(tmp_path, capsys):
@@ -550,7 +550,7 @@ def test_listen_alone_refuses_a_taken_port(tmp_path):
     taken.bind(("127.0.0.1", 0))
     taken.listen()
     try:
-        with pytest.raises(JdasError, match=f"port {taken.getsockname()[1]} is in use"):
+        with pytest.raises(JodaError, match=f"port {taken.getsockname()[1]} is in use"):
             listen(taken.getsockname()[1])
     finally:
         taken.close()
@@ -566,7 +566,7 @@ def test_serve_moves_on_from_a_taken_port_to_the_next_free_one_with_a_warning():
         sock = listen_from(port, warnings.append)
         try:
             assert sock.getsockname()[1] > port
-            assert warnings[0] == (f"jdas serve: warning: port {port} is in use (maybe by another 'jdas serve'); "
+            assert warnings[0] == (f"joda serve: warning: port {port} is in use (maybe by another 'joda serve'); "
                                    f"trying {port + 1}")
             assert len(warnings) == sock.getsockname()[1] - port  # one for each port it passed
         finally:
@@ -586,7 +586,7 @@ def test_the_server_listens_on_127_0_0_1_only(tmp_path):
 def test_serve_without_the_dashboard_extra_says_how_to_install_it(tmp_path, capsys, monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "jdas.dashboard.serve", None)  # as if uvicorn were missing
+    monkeypatch.setitem(sys.modules, "joda.dashboard.serve", None)  # as if uvicorn were missing
 
     code = main(["serve", str(project(tmp_path)), "--no-browser"])
 
@@ -641,13 +641,13 @@ def test_nan_in_results_becomes_null_and_a_nan_epoch_is_left_out(tmp_path):
 
 
 def test_an_unexpected_error_is_answered_as_json(tmp_path, monkeypatch):
-    from jdas.dashboard import app as app_module
+    from joda.dashboard import app as app_module
 
     folder = project(tmp_path)
     monkeypatch.setattr(app_module, "run_folders", lambda project: 1 / 0)
 
     response = TestClient(create_app(folder, TOKEN, PORT), base_url=f"http://127.0.0.1:{PORT}",
-                          raise_server_exceptions=False, cookies={f"jdas_token_{PORT}": TOKEN}).get("/api/runs")
+                          raise_server_exceptions=False, cookies={f"joda_token_{PORT}": TOKEN}).get("/api/runs")
 
     assert response.status_code == 500
     assert "ZeroDivisionError" in response.json()["detail"]
@@ -667,7 +667,7 @@ def test_a_run_stopped_while_testing_shows_as_stopped(tmp_path):
 
 
 def test_the_pool_summary_has_an_etag_and_is_not_read_again_while_unchanged(tmp_path, monkeypatch):
-    from jdas.dashboard import app as app_module
+    from joda.dashboard import app as app_module
 
     folder = project(tmp_path)
     reads = []
@@ -704,7 +704,7 @@ def test_a_restarted_server_never_answers_304_to_an_etag_of_the_server_before(tm
 def test_the_pool_lists_its_source_folders_from_the_newest_runs_choice(tmp_path):
     folder = project(tmp_path)
     pool_dir = folder / "pool"
-    (pool_dir / "manifest.txt").write_text("# jdas-pool-manifest run 2026-11-25\n"
+    (pool_dir / "manifest.txt").write_text("# joda-pool-manifest run 2026-11-25\n"
                                            "a.jpg\t/media/x/1.jpg\nb.jpg\t/media/y/2.jpg\nd.jpg\tupload:3.jpg\n")
     c = client(folder)
 
@@ -729,7 +729,7 @@ def test_the_pool_lists_its_source_folders_from_the_newest_runs_choice(tmp_path)
 def test_the_session_says_when_the_server_started(tmp_path):
     session = client(project(tmp_path)).get("/api/session").json()
 
-    assert session["started"] and session["jdas_version"]
+    assert session["started"] and session["joda_version"]
 
 
 def test_a_running_run_shows_its_record_and_a_failed_one_why(tmp_path):
@@ -738,7 +738,7 @@ def test_a_running_run_shows_its_record_and_a_failed_one_why(tmp_path):
     run_folder(folder, "002-yolo26m", record(metrics=None, onnx=None, ended="2026-11-21T10:05:00",
                                               error="training failed (exit code 1)"))
 
-    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(running / "joda_train.lock", "joda train yolo cats -y", "busy"):
         runs = client(folder).get("/api/runs").json()
 
     assert runs[0]["state"] == "running"
@@ -750,7 +750,7 @@ def test_a_running_run_shows_its_record_and_a_failed_one_why(tmp_path):
 
 @pytest.mark.parametrize("url", ["https://127.0.0.1:5173", "http://example.com:5173", "http://127.0.0.1:5173/x"])
 def test_the_dev_page_must_be_a_dev_server_on_this_machine(tmp_path, url):
-    with pytest.raises(JdasError, match="--dev-page"):
+    with pytest.raises(JodaError, match="--dev-page"):
         serve(project(tmp_path), port=0, open_browser=False, dev_page=url)
 
 

@@ -4,7 +4,7 @@ import { useSubmit } from "../useSubmit";
 import { ProblemLine } from "./Modal";
 
 /**
- * The Train queue (ADR 0052): the runs jdas serve starts one after the other, while it runs. Shown
+ * The Train queue (ADR 0052): the runs joda serve starts one after the other, while it runs. Shown
  * above the runs while any wait; each can be moved up or down, retried when it was refused, or removed.
  */
 export function TrainQueue(props: { queue?: Queue; onChanged: () => void }) {
@@ -47,7 +47,7 @@ export function TrainQueue(props: { queue?: Queue; onChanged: () => void }) {
         {queue.paused
           ? "No queued run starts until you resume. "
           : "The next run starts when no run is training or being tested. "}
-        Runs start only while jdas serve runs; each trains on the Pool as it is when it starts.
+        Runs start only while joda serve runs; each trains on the Pool as it is when it starts.
       </p>
       <ol className="train-queue-list">
         {queue.entries.map((entry, index) => (

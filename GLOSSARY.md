@@ -1,4 +1,4 @@
-# jDAS
+# JODA
 
 Data annotation and structuring: from your own photos and videos to a Training set for an object-detection model.
 
@@ -38,7 +38,7 @@ _Avoid_: Option, value (a Box's value is the Choice it has)
 A JSON file naming each class a run trains on, in class-ID order: one Label, and the values its Boxes must have (`train --classes-file`, ADR 0051). Every Box of a Label it names must be in exactly one class.
 _Avoid_: Label map, class mapping
 
-**Sort Boxes** (`jdas sort-boxes`):
+**Sort Boxes** (`joda sort-boxes`):
 Setting one Attribute on a Label's unset Boxes, a Box at a time, with a key per Choice (ADR 0050).
 _Avoid_: Label split, review
 
@@ -92,12 +92,12 @@ _Avoid_: Dataset, Dataset folder, input folder, image folder
 The folder that holds one Pool together with the Training runs made from it, and the Project's own record. The Pool stays a folder of its own inside it. It is shown by its name, set on the Dashboard, or else by its folder's name (ADR 0039).
 _Avoid_: Workspace, dataset, repo
 
-**Example** (`jdas init --example`):
-A kind of drawn picture a new Project can be filled with, to try jdas without photos of one's own: `pizza_hotdog` draws pizzas and hotdogs on a table, `ping_pong` paddles and balls on a ping pong table, `cars_bikes` cars and bikes in a street. jdas draws each picture and knows its Ground Truth exactly; most are saved as annotated, the rest left Unannotated (ADR 0049).
+**Example** (`joda init --example`):
+A kind of drawn picture a new Project can be filled with, to try joda without photos of one's own: `pizza_hotdog` draws pizzas and hotdogs on a table, `ping_pong` paddles and balls on a ping pong table, `cars_bikes` cars and bikes in a street. joda draws each picture and knows its Ground Truth exactly; most are saved as annotated, the rest left Unannotated (ADR 0049).
 _Avoid_: Demo, sample dataset, synthetic data
 
 **Metadata file**:
-The `jdas_metadata.json` file in a Pool's root; the single source of truth for the Label set, every Annotation, and every Discarded image.
+The `joda_metadata.json` file in a Pool's root; the single source of truth for the Label set, every Annotation, and every Discarded image.
 _Avoid_: Labels file, annotation file
 
 **Manifest**:
@@ -105,7 +105,7 @@ The `manifest.txt` in a Pool, recording the source (a photo, a video and moment,
 _Avoid_: Source list, index
 
 **Project log**:
-The `jdas_log.jsonl` in a Project's root: one line per annotate session, add-to-pool run or Reshuffle, two per Training run (when it starts and when it ends), and one per deleted run, saying when it happened and what it did. Written by those commands, and by the Dashboard when it deletes a run; read by the Dashboard. See ADR 0016 and 0038.
+The `joda_log.jsonl` in a Project's root: one line per annotate session, add-to-pool run or Reshuffle, two per Training run (when it starts and when it ends), and one per deleted run, saying when it happened and what it did. Written by those commands, and by the Dashboard when it deletes a run; read by the Dashboard. See ADR 0016 and 0038.
 _Avoid_: History, activity log, audit log
 
 ### Structuring
@@ -122,7 +122,7 @@ _Avoid_: Section, eval, partition, fold, Label split (gone: Boxes carry Attribut
 The images of a Pool that are reserved for Test: they only ever go into the test Split, so every Training run is scored on the same images. An image is reserved for Test or not when it is first annotated, and stays that way until a Reshuffle.
 _Avoid_: Held out, test set, eval set, holdout
 
-**Reshuffle** (`jdas reshuffle`):
+**Reshuffle** (`joda reshuffle`):
 Drawing a new Test reserve from the images that are not reserved now, after the old one has been studied too closely to score fairly; the old reserve goes to train and val. It starts a new Reserve draw (ADR 0035).
 _Avoid_: Redraw, reset, re-split
 
@@ -130,24 +130,24 @@ _Avoid_: Redraw, reset, re-split
 One era of a Pool's Test reserve, numbered from 1 and ended by a Reshuffle. Every Training run records the draw it was trained under; a run from an earlier draw trained on some of today's test images, so it is not scored on them again (ADR 0035).
 _Avoid_: Reserve version, generation, epoch (an epoch is a pass of training)
 
-**Test again** (`jdas test`):
+**Test again** (`joda test`):
 Scoring a Training run's model once more, on the Test reserve as it is now, so it compares with runs trained later. The run's own test, from when it was trained, is kept beside it (ADR 0023).
 _Avoid_: Re-evaluate, retest (as a word in the docs)
 
 **Training run**:
-One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`jdas_train.json`). It can be deleted from the Dashboard once it is not running, folder and all, leaving no trace (ADR 0020). From a Pool, it can train on a subset of the Label set (ADR 0017) and leave out Source folders (ADR 0028).
+One training of a model on a Training set, with its own numbered folder holding that Training set (when trained from a Pool), the weights (`best.pt`, `last.pt`), the training curves, the test results and a record of how it was made (`joda_train.json`). It can be deleted from the Dashboard once it is not running, folder and all, leaving no trace (ADR 0020). From a Pool, it can train on a subset of the Label set (ADR 0017) and leave out Source folders (ADR 0028).
 _Avoid_: Experiment, job, training (for the result)
 
 **Model family**:
-A kind of detection model that `jdas train` can train, such as YOLO or RT-DETR. It decides the default model, the training tool and what a Training set must look like.
+A kind of detection model that `joda train` can train, such as YOLO or RT-DETR. It decides the default model, the training tool and what a Training set must look like.
 _Avoid_: Architecture, backend, framework
 
-**Quantized model** (`jdas quantize`):
+**Quantized model** (`joda quantize`):
 A copy of a Training run's ONNX export with its numbers stored at a lower precision, such as FP16, to be smaller and faster where it runs. It belongs to its run, keeps its own Confidence thresholds, and is scored once, when it is made, against the export it came from (ADR 0048).
 _Avoid_: Compressed model, optimized model, variant, export (for the copy)
 
 **Weights cache**:
-The folder (`~/.cache/jdas/weights/` by default) where pretrained weights named by a bare model name, such as `yolo26m`, are downloaded once and shared by every Project on the machine. Not part of any Project; deleting it only costs downloading again. See ADR 0018.
+The folder (`~/.cache/joda/weights/` by default) where pretrained weights named by a bare model name, such as `yolo26m`, are downloaded once and shared by every Project on the machine. Not part of any Project; deleting it only costs downloading again. See ADR 0018.
 _Avoid_: Model cache, model store, weights folder
 
 **Background ratio**:
@@ -191,11 +191,11 @@ _Avoid_: Flagged, starred, selected
 ### Overseeing (proposed, not built yet)
 
 **Dashboard**:
-A page in the browser, served by `jdas serve` on the local machine, that shows the state of a Project (Pool counts, Training runs and their scores, training progress) and has buttons that start the jdas commands. It only reads the Project's files and starts commands; annotating happens in the annotate window or on another device. Inspections it holds itself and shows in its own page, since they change nothing. See ADR 0012, 0015, 0036 and 0041.
+A page in the browser, served by `joda serve` on the local machine, that shows the state of a Project (Pool counts, Training runs and their scores, training progress) and has buttons that start the joda commands. It only reads the Project's files and starts commands; annotating happens in the annotate window or on another device. Inspections it holds itself and shows in its own page, since they change nothing. See ADR 0012, 0015, 0036 and 0041.
 _Avoid_: GUI (for the Dashboard alone), web app, control panel, portal
 
 **Train queue**:
-Training runs set up on the Dashboard to start one after the other, each when no other run trains or is tested, while `jdas serve` runs. A queued run has its name already and trains on the Pool as it is when it starts; one refused then stays queued with the reason and is passed over. Kept in `jdas_train_queue.json` in the Project; paused when `jdas serve` starts or a run is stopped (ADR 0052).
+Training runs set up on the Dashboard to start one after the other, each when no other run trains or is tested, while `joda serve` runs. A queued run has its name already and trains on the Pool as it is when it starts; one refused then stays queued with the reason and is passed over. Kept in `joda_train_queue.json` in the Project; paused when `joda serve` starts or a run is stopped (ADR 0052).
 _Avoid_: Batch, schedule, job queue
 
 **Nudge**:

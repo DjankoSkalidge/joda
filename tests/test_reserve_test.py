@@ -4,14 +4,14 @@ import pytest
 from helpers import FakeTrainer, a_pool
 from helpers import run as train
 
-from jdas.box import Box
-from jdas.cli import main
-from jdas.lock import hold
-from jdas.pool import Pool
-from jdas.project_layout import PROJECT_FILENAME
-from jdas.classes import Classes
-from jdas.structure import current_test_fingerprint
-from jdas.training_run import LOCK_FILENAME, TEST_LOCK_FILENAME
+from joda.box import Box
+from joda.cli import main
+from joda.lock import hold
+from joda.pool import Pool
+from joda.project_layout import PROJECT_FILENAME
+from joda.classes import Classes
+from joda.structure import current_test_fingerprint
+from joda.training_run import LOCK_FILENAME, TEST_LOCK_FILENAME
 
 
 def a_project_with_a_run(tmp_path, *options):
@@ -28,7 +28,7 @@ def run_test(argv, trainer=None):
 
 
 def record(project, run="001-yolo26m"):
-    return json.loads((project / "runs" / run / "jdas_train.json").read_text())
+    return json.loads((project / "runs" / run / "joda_train.json").read_text())
 
 
 def change_a_reserved_box(project):
@@ -61,8 +61,8 @@ def test_a_run_is_tested_on_the_current_test_reserve_and_the_test_is_added_to_it
     assert tested["test_fingerprint"] == now
     assert tested["test_fingerprint"] != after["test_fingerprint"]
     assert tested["images"] == 10 and tested["confidence"] == 0.18 and tested["overall"]["f1"] == 1.0
-    assert tested["scorer"] == "jdas"
-    assert tested["command"].startswith("jdas test")
+    assert tested["scorer"] == "joda"
+    assert tested["command"].startswith("joda test")
 
 
 def test_the_test_set_is_kept_in_the_run_with_its_labels_in_the_runs_class_order(tmp_path):
@@ -81,7 +81,7 @@ def test_the_test_set_is_kept_in_the_run_with_its_labels_in_the_runs_class_order
 
 
 def test_inspect_starts_at_the_threshold_of_the_newest_test(tmp_path):
-    from jdas.training_run import best_confidence
+    from joda.training_run import best_confidence
 
     project = a_project_with_a_run(tmp_path)
     change_a_reserved_box(project)
@@ -104,18 +104,18 @@ def test_a_run_already_tested_on_this_test_reserve_is_skipped(tmp_path, capsys):
     assert "already tested on this Test reserve" in capsys.readouterr().err
 
 
-def test_a_test_scored_by_ultralytics_is_done_again_by_jdas(tmp_path):
+def test_a_test_scored_by_ultralytics_is_done_again_by_joda(tmp_path):
     project = a_project_with_a_run(tmp_path)
     run_test([str(project), "001-yolo26m"])
-    path = project / "runs" / "001-yolo26m" / "jdas_train.json"
+    path = project / "runs" / "001-yolo26m" / "joda_train.json"
     old = json.loads(path.read_text())
-    del old["tests"][0]["scorer"]  # as tested before jdas scored every run (ADR 0032)
+    del old["tests"][0]["scorer"]  # as tested before joda scored every run (ADR 0032)
     path.write_text(json.dumps(old))
 
     _, trainer = run_test([str(project), "001-yolo26m"])
 
     assert [c[0] for c in trainer.calls] == ["predict"]
-    assert [t.get("scorer") for t in record(project)["tests"]] == [None, "jdas"]
+    assert [t.get("scorer") for t in record(project)["tests"]] == [None, "joda"]
 
 
 def test_a_run_trained_on_some_labels_is_tested_on_those_only(tmp_path):
@@ -170,18 +170,18 @@ def test_testing_is_refused_while_a_run_trains(tmp_path, capsys):
     project = a_project_with_a_run(tmp_path)
     (project / "runs" / "002-yolo26m").mkdir()
 
-    with hold(project / "runs" / "002-yolo26m" / LOCK_FILENAME, "jdas train yolo pool", "{holder}"):
+    with hold(project / "runs" / "002-yolo26m" / LOCK_FILENAME, "joda train yolo pool", "{holder}"):
         code, trainer = run_test([str(project), "001-yolo26m"])
 
     assert code == 1
     assert trainer.calls == []
-    assert "jdas train yolo pool" in capsys.readouterr().err
+    assert "joda train yolo pool" in capsys.readouterr().err
 
 
 def test_training_is_refused_while_a_run_is_tested(tmp_path, capsys):
     project = a_project_with_a_run(tmp_path)
 
-    with hold(project / "runs" / "001-yolo26m" / TEST_LOCK_FILENAME, "jdas test cats 001-yolo26m", "{holder}"):
+    with hold(project / "runs" / "001-yolo26m" / TEST_LOCK_FILENAME, "joda test cats 001-yolo26m", "{holder}"):
         code, trainer, _ = train(["yolo", str(project / "pool"), "-y"])
 
     assert code == 1
@@ -223,7 +223,7 @@ def test_val_is_predicted_again_when_the_weights_changed(tmp_path):
 def test_a_run_without_val_predictions_is_tested_again_with_them(tmp_path):
     project = a_project_with_a_run(tmp_path)
     run_test([str(project), "001-yolo26m"])
-    path = project / "runs" / "001-yolo26m" / "jdas_train.json"
+    path = project / "runs" / "001-yolo26m" / "joda_train.json"
     old = json.loads(path.read_text())
     for row in old["tests"][0]["labels"]:
         del row["own"]  # as tested before each Label had a threshold of its own

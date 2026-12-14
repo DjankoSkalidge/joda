@@ -1,4 +1,4 @@
-"""Annotate held by jdas serve itself, shown over the Dashboard (ADR 0047), as Sort Boxes is."""
+"""Annotate held by joda serve itself, shown over the Dashboard (ADR 0047), as Sort Boxes is."""
 
 import json
 
@@ -9,18 +9,18 @@ pytest.importorskip("fastapi")
 from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jdas.box import Box  # noqa: E402
-from jdas.dashboard.annotating import HOLDER, Annotating  # noqa: E402
-from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.sorting import Sorting  # noqa: E402
-from jdas.lock import POOL_LOCK_FILENAME, hold_pool, holder_of  # noqa: E402
-from jdas.pool import Pool  # noqa: E402
-from jdas.project import init_project  # noqa: E402
+from joda.box import Box  # noqa: E402
+from joda.dashboard.annotating import HOLDER, Annotating  # noqa: E402
+from joda.dashboard.app import create_app  # noqa: E402
+from joda.dashboard.sorting import Sorting  # noqa: E402
+from joda.lock import POOL_LOCK_FILENAME, hold_pool, holder_of  # noqa: E402
+from joda.pool import Pool  # noqa: E402
+from joda.project import init_project  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
 ORIGIN = f"http://127.0.0.1:{PORT}"
-CHANGE = {"Origin": ORIGIN, "X-Jdas": "1"}
+CHANGE = {"Origin": ORIGIN, "X-Joda": "1"}
 DOG = {"label": "dog", "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}
 
 
@@ -45,7 +45,7 @@ def client(project, annotating, sorting=None):
     app = create_app(project, TOKEN, PORT, page=project / "no-page", annotating=annotating,
                      sorting=sorting)
     c = TestClient(app, base_url=ORIGIN)
-    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    c.cookies.set(f"joda_token_{PORT}", TOKEN)
     return c
 
 
@@ -54,11 +54,11 @@ def post(c, path, body=None):
 
 
 def close(c):
-    return c.delete("/api/annotate", headers={"X-Jdas": "1", "Origin": ORIGIN})
+    return c.delete("/api/annotate", headers={"X-Joda": "1", "Origin": ORIGIN})
 
 
 def log_lines(project):
-    path = project / "jdas_log.jsonl"
+    path = project / "joda_log.jsonl"
     lines = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
     return [line for line in lines if line["event"] == "annotate"]
 
@@ -114,7 +114,7 @@ def test_closing_writes_the_log_line_as_annotate_does(project, annotating):
     assert {k: line[k] for k in ("dashboard", "background", "added_labels", "checked_labels")} == {
         "dashboard": True, "background": 1, "added_labels": ["bird"], "checked_labels": ["bird"]}
     # The command that does the same from a terminal (ADR 0047), not who held the Pool.
-    assert line["command"] == f"jdas annotate --labels=cat,dog,bird --only-labels=bird -- {project / 'pool'}"
+    assert line["command"] == f"joda annotate --labels=cat,dog,bird --only-labels=bird -- {project / 'pool'}"
     assert c.get("/api/log").json()[-1]["dashboard"] is True
     assert Pool.open(project / "pool").labels == ["cat", "dog", "bird"]
 
@@ -154,7 +154,7 @@ def test_images_are_asked_for_by_position(project, annotating):
 def test_what_annotate_refuses_is_refused_and_lets_go_of_the_pool(project, annotating, body, status, says):
     run = project / "runs" / "001-yolo26m"
     run.mkdir(parents=True)
-    (run / "jdas_train.json").write_text("{}")
+    (run / "joda_train.json").write_text("{}")
 
     response = post(client(project, annotating), "/api/annotate", body)
 
@@ -189,14 +189,14 @@ def test_only_one_is_open_at_a_time_and_sort_boxes_waits_for_it(project, annotat
 
 
 def test_it_is_refused_while_a_command_has_the_pool(project, annotating):
-    with hold_pool(project / "pool", "jdas sort-boxes"):
+    with hold_pool(project / "pool", "joda sort-boxes"):
         response = post(client(project, annotating), "/api/annotate")
 
     assert response.status_code == 409
-    assert "jdas sort-boxes" in response.json()["detail"]
+    assert "joda sort-boxes" in response.json()["detail"]
 
 
-def test_when_jdas_serve_stops_it_is_closed_and_logged(project, annotating):
+def test_when_joda_serve_stops_it_is_closed_and_logged(project, annotating):
     c = client(project, annotating)
     post(c, "/api/annotate")
     post(c, "/api/annotate/save", {"position": 1, "boxes": [DOG]})

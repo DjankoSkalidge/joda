@@ -45,7 +45,7 @@ describe("the numbers", () => {
 });
 
 describe("the section", () => {
-  test("offers to quantize a run that has none yet, and starts jdas quantize", async () => {
+  test("offers to quantize a run that has none yet, and starts joda quantize", async () => {
     const user = userEvent.setup();
     answer((r) => (r.method === "POST" && r.path === START ? { status: 202, body: { id: "c1" } } : undefined));
     answer((r) => (r.path === "/api/commands/c1" ? { body: { id: "c1", exit_code: null, stdout: "", stderr: "" } } : undefined));

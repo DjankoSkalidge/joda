@@ -1,6 +1,6 @@
 // What a refused request says, apart from any API client, so the device pages can use it too.
 
-/** The text of an error answer: jdas's own `detail`, or the first of a validation error's. */
+/** The text of an error answer: joda's own `detail`, or the first of a validation error's. */
 export function detailOf(response: Response, error: unknown): string {
   if (typeof error === "object" && error !== null && "detail" in error) {
     const detail = (error as { detail: unknown }).detail;

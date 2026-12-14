@@ -206,13 +206,13 @@ function TestScores({ runs, onTested }: { runs: Compared[]; onTested: () => void
         <p className="notice">
           {earlier.join(", ")} {earlier.length === 1 ? "was" : "were"} trained before the Test reserve was reshuffled,
           and learned from some of the images reserved now. {earlier.length === 1 ? "Its" : "Their"} scores, from the
-          earlier Reserve draw, do not compare with the others', and jdas does not test{" "}
+          earlier Reserve draw, do not compare with the others', and joda does not test{" "}
           {earlier.length === 1 ? "it" : "them"} again (ADR 0035).
         </p>
       )}
       {distinct > 1 && labelSets.size > 1 && (
         <p className="notice">
-          These runs trained on different Label sets, so jdas cannot tell whether they were tested on the same images
+          These runs trained on different Label sets, so joda cannot tell whether they were tested on the same images
           (a test Split's fingerprint includes its Labels). Their overall scores do not compare, and nothing is marked
           best across groups ({groupList(groups)}). The mAP50-95 of a Label they share does compare when "Tested on"
           shows the same Test reserve for both.

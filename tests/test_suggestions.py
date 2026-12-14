@@ -5,10 +5,10 @@ import json
 import pytest
 from PIL import Image
 
-from jdas.box import Box
-from jdas.detector import Prediction
-from jdas.errors import JdasError
-from jdas.suggestions import open_suggester
+from joda.box import Box
+from joda.detector import Prediction
+from joda.errors import JodaError
+from joda.suggestions import open_suggester
 
 
 class FakeDetector:
@@ -26,7 +26,7 @@ def a_run(tmp_path, metrics):
     onnx = tmp_path / "runs" / "001-yolo26m" / "weights" / "best.onnx"
     onnx.parent.mkdir(parents=True)
     onnx.write_bytes(b"onnx")
-    (onnx.parent.parent / "jdas_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": metrics}))
+    (onnx.parent.parent / "joda_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": metrics}))
     return onnx
 
 
@@ -81,7 +81,7 @@ def test_labels_the_run_was_not_trained_on_get_no_suggestions(tmp_path):
 def test_a_model_knowing_none_of_the_labels_checked_is_refused(tmp_path):
     onnx = a_run(tmp_path, {"confidence": 0.5, "labels": [own("cat", 0.2)]})
 
-    with pytest.raises(JdasError, match="knows none of the Labels this session checks"):
+    with pytest.raises(JodaError, match="knows none of the Labels this session checks"):
         opened(onnx, checking=["bird"])
 
 
@@ -89,5 +89,5 @@ def test_a_model_of_no_tested_run_is_refused_before_it_loads(tmp_path):
     onnx = tmp_path / "best.onnx"
     onnx.write_bytes(b"onnx")
 
-    with pytest.raises(JdasError, match="not the ONNX export of a tested Training run.*jdas test"):
+    with pytest.raises(JodaError, match="not the ONNX export of a tested Training run.*joda test"):
         open_suggester(onnx, ["cat"], lambda model, min_score: pytest.fail("loaded"), print)

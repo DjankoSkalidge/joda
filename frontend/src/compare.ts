@@ -17,7 +17,7 @@ export function pickTests(details: RunDetail[]): (RunTest | null)[] {
 }
 
 /**
- * The runs whose newest test is not on the current Test reserve (or has no threshold yet): jdas test fixes that.
+ * The runs whose newest test is not on the current Test reserve (or has no threshold yet): joda test fixes that.
  * Never a run from an earlier Reserve draw: it learned from some of today's test images (ADR 0035).
  */
 export function behindTheReserve(runs: Compared[]): Compared[] {

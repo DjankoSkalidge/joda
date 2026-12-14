@@ -1,4 +1,4 @@
-"""Inspections in the Dashboard's own page (ADR 0041): the InspectionSession, held by jdas serve."""
+"""Inspections in the Dashboard's own page (ADR 0041): the InspectionSession, held by joda serve."""
 
 import io
 import json
@@ -12,19 +12,19 @@ from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from jdas.box import Box  # noqa: E402
-from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.commands import Commands  # noqa: E402
-from jdas.dashboard.inspections import Inspections  # noqa: E402
-from jdas.detector import ModelUnavailable, Prediction  # noqa: E402
-from jdas.palette import label_color  # noqa: E402
-from jdas.pool import Pool  # noqa: E402
-from jdas.project import init_project  # noqa: E402
+from joda.box import Box  # noqa: E402
+from joda.dashboard.app import create_app  # noqa: E402
+from joda.dashboard.commands import Commands  # noqa: E402
+from joda.dashboard.inspections import Inspections  # noqa: E402
+from joda.detector import ModelUnavailable, Prediction  # noqa: E402
+from joda.palette import label_color  # noqa: E402
+from joda.pool import Pool  # noqa: E402
+from joda.project import init_project  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
 ORIGIN = f"http://127.0.0.1:{PORT}"
-CHANGE = {"Origin": ORIGIN, "X-Jdas": "1"}
+CHANGE = {"Origin": ORIGIN, "X-Joda": "1"}
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
 
@@ -60,7 +60,7 @@ def project(tmp_path):
     run = folder / "runs" / "001-yolo26m"
     (run / "weights").mkdir(parents=True)
     (run / "weights" / "best.onnx").write_bytes(b"onnx")
-    (run / "jdas_train.json").write_text(json.dumps({"onnx": str(run / "weights" / "best.onnx")}))
+    (run / "joda_train.json").write_text(json.dumps({"onnx": str(run / "weights" / "best.onnx")}))
     return folder
 
 
@@ -70,7 +70,7 @@ def client(project, detector=None, **options):
     app = create_app(project, TOKEN, PORT, page=project / "no-page", commands=Commands(windows="no display"),
                      inspections=inspections)
     c = TestClient(app, base_url=ORIGIN)
-    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    c.cookies.set(f"joda_token_{PORT}", TOKEN)
     return c
 
 
@@ -154,7 +154,7 @@ def test_a_model_that_cannot_load_is_refused_with_why(project):
 
     app = create_app(project, TOKEN, PORT, page=project / "no-page", inspections=Inspections(load_model=refuse))
     c = TestClient(app, base_url=ORIGIN)
-    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    c.cookies.set(f"joda_token_{PORT}", TOKEN)
 
     answer = c.post("/api/inspections", json={"run": "001-yolo26m", "on": "pool"}, headers=CHANGE)
 
@@ -234,7 +234,7 @@ def test_closing_answers_with_the_marked_images_and_where_it_stopped(project):
     state = act(c, state, "PUT", "mark", {"position": 2, "marked": True})
     state = act(c, state, "PUT", "mark", {"position": 2, "marked": True})  # marking twice keeps it marked
 
-    closed = c.delete(f"/api/inspections/{state['id']}", headers={"X-Jdas": "1", "Origin": ORIGIN})
+    closed = c.delete(f"/api/inspections/{state['id']}", headers={"X-Joda": "1", "Origin": ORIGIN})
 
     assert closed.json() == {"marked": ["a.jpg", "b.jpg"], "stopped_at": "b.jpg", "position": 2, "total": 3}
     assert c.get(f"/api/inspections/{state['id']}").status_code == 404

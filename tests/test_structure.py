@@ -8,11 +8,11 @@ import shutil
 import pytest
 from conftest import make_image
 
-from jdas.box import Box
-from jdas.errors import JdasError
-from jdas.pool import Pool, TestReserve
-from jdas.classes import Classes
-from jdas.structure import current_test_fingerprint, plan_training_set, write_yolo
+from joda.box import Box
+from joda.errors import JodaError
+from joda.pool import Pool, TestReserve
+from joda.classes import Classes
+from joda.structure import current_test_fingerprint, plan_training_set, write_yolo
 
 CAT = Box("cat", 0.5, 0.5, 0.2, 0.2)
 
@@ -57,11 +57,11 @@ def test_images_are_divided_by_the_split_fractions(tmp_path):
 
 def test_planning_changes_nothing_in_the_pool(tmp_path):
     pool = pool_with(tmp_path, positives=30)
-    before = (tmp_path / "jdas_metadata.json").read_text()
+    before = (tmp_path / "joda_metadata.json").read_text()
 
     plan_training_set(pool, seed=1)
 
-    assert (tmp_path / "jdas_metadata.json").read_text() == before
+    assert (tmp_path / "joda_metadata.json").read_text() == before
 
 
 def test_the_test_split_is_exactly_the_usable_images_reserved_for_test(tmp_path):
@@ -80,7 +80,7 @@ def test_annotated_images_not_yet_decided_are_refused_with_a_pointer_to_annotate
     undecided = TestReserve(reserved=reserved, not_reserved=set(annotations) - reserved - {"n000.jpg", "n001.jpg"})
     Pool.create(tmp_path, pool.labels, annotations, reserve=undecided)  # nothing decided yet
 
-    with pytest.raises(JdasError, match=r"2 annotated images are not decided.*jdas annotate"):
+    with pytest.raises(JodaError, match=r"2 annotated images are not decided.*joda annotate"):
         plan_training_set(Pool.open(tmp_path), seed=1)
 
 
@@ -148,7 +148,7 @@ def test_same_seed_gives_the_same_plan_and_a_seed_is_always_recorded(tmp_path):
 @pytest.mark.parametrize("val", [-0.1, 1.0])
 def test_impossible_val_fractions_are_refused(tmp_path, val):
     pool = pool_with(tmp_path, positives=10)
-    with pytest.raises(JdasError, match="--val"):
+    with pytest.raises(JodaError, match="--val"):
         plan_training_set(pool, val=val, backgrounds=0.0, seed=1)
 
 
@@ -189,7 +189,7 @@ def test_zero_background_ratio_leaves_out_all_background_images(tmp_path):
 def test_too_few_background_images_for_an_explicit_ratio_is_refused_with_the_maximum(tmp_path):
     pool = pool_with(tmp_path, positives=95, backgrounds=5)
 
-    with pytest.raises(JdasError, match=r"5 Background images.*at most 0\.0\d"):
+    with pytest.raises(JodaError, match=r"5 Background images.*at most 0\.0\d"):
         plan_training_set(pool, backgrounds=0.2, seed=1)
 
 
@@ -205,7 +205,7 @@ def test_too_few_background_images_for_the_default_ratio_warns_and_uses_them_all
 @pytest.mark.parametrize("ratio", [-0.1, 1.0])
 def test_impossible_background_ratio_is_refused(tmp_path, ratio):
     pool = pool_with(tmp_path, positives=10, backgrounds=10)
-    with pytest.raises(JdasError, match="--backgrounds"):
+    with pytest.raises(JodaError, match="--backgrounds"):
         plan_training_set(pool, backgrounds=ratio, seed=1)
 
 
@@ -256,7 +256,7 @@ def test_images_sharing_a_name_keep_only_the_first_with_a_one_line_note(tmp_path
 @pytest.mark.parametrize("positives", [1, 0], ids=["val-empty", "nothing-annotated"])
 def test_a_split_that_ends_up_empty_is_refused(tmp_path, positives):
     pool = pool_with(tmp_path, positives=positives)
-    with pytest.raises(JdasError, match="empty"):
+    with pytest.raises(JodaError, match="empty"):
         plan_training_set(pool, val=0.2, backgrounds=0.0, seed=1)
 
 
@@ -332,7 +332,7 @@ def test_count_above_the_usable_images_uses_them_all_with_a_warning(tmp_path):
 
 def test_count_below_one_is_refused(tmp_path):
     pool = pool_with(tmp_path, positives=20)
-    with pytest.raises(JdasError, match="--count"):
+    with pytest.raises(JodaError, match="--count"):
         plan_training_set(pool, count=0, seed=1)
 
 
@@ -410,7 +410,7 @@ def test_record_file_holds_seed_options_and_counts(plan, tmp_path):
 
     write_yolo(plan, out)
 
-    record = json.loads((out / "jdas_structure.json").read_text())
+    record = json.loads((out / "joda_structure.json").read_text())
     assert record["seed"] == 7
     assert record["options"] == {
         "val": 0.2, "backgrounds": 0.1, "count": None, "reserve_fraction": 0.1,
@@ -427,7 +427,7 @@ def test_record_file_holds_the_reserve_draw_the_test_split_was_drawn_in(plan, tm
     write_yolo(plan_training_set(plan.pool, val=0.2, seed=7), tmp_path / "second")
 
     def draw(name):
-        return json.loads((tmp_path / name / "jdas_structure.json").read_text())["reserve_draw"]
+        return json.loads((tmp_path / name / "joda_structure.json").read_text())["reserve_draw"]
 
     assert (draw("first"), draw("second")) == (1, 2)
 
@@ -437,7 +437,7 @@ def test_existing_non_empty_output_folder_is_refused_and_left_alone(plan, tmp_pa
     out.mkdir()
     (out / "old.txt").write_text("keep me")
 
-    with pytest.raises(JdasError, match="not empty"):
+    with pytest.raises(JodaError, match="not empty"):
         write_yolo(plan, out)
 
     assert sorted(p.name for p in out.iterdir()) == ["old.txt"]
@@ -541,7 +541,7 @@ def test_images_need_only_be_checked_for_the_labels_trained_on(tmp_path):
     pool = mixed_pool(tmp_path)
     pool = Pool.open(tmp_path, labels=["bird", "cat", "dog", "fox"])  # every image is Incomplete now
 
-    with pytest.raises(JdasError):
+    with pytest.raises(JodaError):
         plan_training_set(pool, seed=1)  # nothing is checked for fox
     plan = plan_training_set(pool, seed=1, only_labels=["cat", "dog"])
 
@@ -552,7 +552,7 @@ def test_images_need_only_be_checked_for_the_labels_trained_on(tmp_path):
 
 @pytest.mark.parametrize("only, message", [(["cat", "wolf"], "wolf not in the Label set"), ([], "at least one")])
 def test_only_labels_must_be_labels_of_the_pool(tmp_path, only, message):
-    with pytest.raises(JdasError, match=message):
+    with pytest.raises(JodaError, match=message):
         plan_training_set(mixed_pool(tmp_path), seed=1, only_labels=only)
 
 
@@ -561,7 +561,7 @@ def test_only_labels_must_be_labels_of_the_pool(tmp_path, only, message):
 
 def with_sources(pool, folder_of):
     """Write a Manifest giving each image of `pool` the source folder `folder_of(name)`."""
-    from jdas.manifest import MANIFEST_FILENAME, MANIFEST_MARKER
+    from joda.manifest import MANIFEST_FILENAME, MANIFEST_MARKER
     lines = [f"{MANIFEST_MARKER} run 2026-11-25"]
     lines += [f"{n}\t{folder_of(n)}/{n}" for n in pool.images() if folder_of(n)]
     (pool.folder / MANIFEST_FILENAME).write_text("\n".join(lines) + "\n")
@@ -596,7 +596,7 @@ def test_by_hand_names_the_images_without_a_manifest_line(tmp_path):
 def test_a_folder_without_pictures_of_the_pool_is_refused(tmp_path):
     pool = with_sources(pool_with(tmp_path, positives=10), lambda n: "/media/a")
 
-    with pytest.raises(JdasError, match="no picture of the Pool comes from /media/ab"):
+    with pytest.raises(JodaError, match="no picture of the Pool comes from /media/ab"):
         plan_training_set(pool, seed=1, without_folders=["/media/ab"])
 
 
@@ -606,7 +606,7 @@ def test_a_folder_without_pictures_of_the_pool_is_refused(tmp_path):
 def written_fingerprint(plan, out):
     """The Test fingerprint a Training set written from `plan` into `out` records."""
     write_yolo(plan, out)
-    return json.loads((out / "jdas_structure.json").read_text())["test_fingerprint"]
+    return json.loads((out / "joda_structure.json").read_text())["test_fingerprint"]
 
 
 @pytest.mark.parametrize("only", [None, ["cat"]])

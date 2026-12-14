@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from jdas.orientation import normalize_orientation
+from joda.orientation import normalize_orientation
 
 ORIENTATION = 0x0112
 MAKE = 0x010F

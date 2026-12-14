@@ -1,4 +1,4 @@
-"""`jdas init PROJECT --from FOLDER` with a COCO dataset (ADR 0040)."""
+"""`joda init PROJECT --from FOLDER` with a COCO dataset (ADR 0040)."""
 
 import json
 
@@ -6,12 +6,12 @@ import pytest
 from conftest import make_image
 from PIL import Image, ImageOps
 
-from jdas.box import Box
-from jdas.dataset_import import read_dataset, upright_box
-from jdas.errors import JdasError
-from jdas.manifest import read_manifest
-from jdas.pool import Pool
-from jdas.project import init_from_dataset
+from joda.box import Box
+from joda.dataset_import import read_dataset, upright_box
+from joda.errors import JodaError
+from joda.manifest import read_manifest
+from joda.pool import Pool
+from joda.project import init_from_dataset
 
 SIZE = (40, 30)  # every test image, as stored: 40 wide, 30 high
 
@@ -116,7 +116,7 @@ def test_an_unknown_category_stops_the_import_and_says_where(tmp_path):
     make_image(root, "a.jpg", SIZE)
     coco(root / "train.json", [(1, "a.jpg")], [box(1, 7, 0, 0, 10, 10)])
 
-    with pytest.raises(JdasError, match=r"train.json: annotations\[0\]: category 7"):
+    with pytest.raises(JodaError, match=r"train.json: annotations\[0\]: category 7"):
         read_dataset(root)
 
 
@@ -125,7 +125,7 @@ def test_a_damaged_coco_file_says_what_is_missing(tmp_path):
     make_image(root, "a.jpg", SIZE)
     (root / "train.json").write_text(json.dumps({"images": [{"id": 1}], "categories": []}))
 
-    with pytest.raises(JdasError, match=r"images\[0\] needs id and file_name"):
+    with pytest.raises(JodaError, match=r"images\[0\] needs id and file_name"):
         read_dataset(root, "coco")
 
 

@@ -12,10 +12,10 @@ const BACKEND = deviceBackend<SortState, SortAct>({
   },
   claim: () => api.POST("/api/claim"),
   finish: () => api.POST("/api/finish"),
-  signedOut: "Open the link, or scan the QR code, that jdas sort-boxes printed for this session.",
+  signedOut: "Open the link, or scan the QR code, that joda sort-boxes printed for this session.",
 });
 
-/** The page of `jdas sort-boxes --remote` (ADR 0050): its session, on a phone or a tablet, one device at a time. */
+/** The page of `joda sort-boxes --remote` (ADR 0050): its session, on a phone or a tablet, one device at a time. */
 export function SortBoxesPage() {
   return <SortBoxesView backend={BACKEND} />;
 }

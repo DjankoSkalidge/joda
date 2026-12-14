@@ -410,8 +410,8 @@
     }
   },
   "info": {
-    "title": "jdas annotate --remote",
-    "version": "see jdas"
+    "title": "joda annotate --remote",
+    "version": "see joda"
   },
   "openapi": "3.1.0",
   "paths": {

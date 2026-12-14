@@ -1,4 +1,4 @@
-"""`jdas init PROJECT --from FOLDER`: a Project from a dataset annotated elsewhere (ADR 0040)."""
+"""`joda init PROJECT --from FOLDER`: a Project from a dataset annotated elsewhere (ADR 0040)."""
 
 import json
 
@@ -6,14 +6,14 @@ import pytest
 from conftest import make_image
 from PIL import Image
 
-from jdas.box import Box
-from jdas.cli import main
-from jdas.dataset_import import read_dataset, yolo_label_path
-from jdas.errors import JdasError
-from jdas.manifest import read_manifest
-from jdas.pool import Pool
-from jdas.project import init_from_dataset
-from jdas.project_log import read_events
+from joda.box import Box
+from joda.cli import main
+from joda.dataset_import import read_dataset, yolo_label_path
+from joda.errors import JodaError
+from joda.manifest import read_manifest
+from joda.pool import Pool
+from joda.project import init_from_dataset
+from joda.project_log import read_events
 
 DATA_YAML = "names:\n  0: cat\n  1: dog\n"
 
@@ -29,7 +29,7 @@ def image_with_labels(root, image, lines=None):
 
 
 def ultralytics_dataset(root):
-    """images/<split>/ and labels/<split>/, with a data.yaml: what Ultralytics and jdas write."""
+    """images/<split>/ and labels/<split>/, with a data.yaml: what Ultralytics and joda write."""
     (root / "data.yaml").parent.mkdir(parents=True, exist_ok=True)
     (root / "data.yaml").write_text(DATA_YAML)
     image_with_labels(root, "images/train/a.jpg", ["0 0.5 0.5 0.2 0.2"])
@@ -128,7 +128,7 @@ def test_a_label_line_it_cannot_read_stops_the_import_and_names_the_file_and_lin
     (root / "data.yaml").write_text(DATA_YAML)
     image_with_labels(root, "images/train/a.jpg", ["0 0.5 0.5 0.2 0.2", line])
 
-    with pytest.raises(JdasError, match=said) as refused:
+    with pytest.raises(JodaError, match=said) as refused:
         read_dataset(root)
     assert "a.txt:2" in str(refused.value)
 
@@ -137,7 +137,7 @@ def test_without_class_names_labels_names_the_class_ids(tmp_path):
     root = tmp_path / "data"
     image_with_labels(root, "images/train/a.jpg", ["1 0.5 0.5 0.2 0.2"])
 
-    with pytest.raises(JdasError, match="pass --labels"):
+    with pytest.raises(JodaError, match="pass --labels"):
         read_dataset(root)
     [image] = read_dataset(root, labels=["cat", "dog"]).images
 
@@ -161,7 +161,7 @@ def test_init_from_copies_the_images_into_a_new_pool_with_their_annotations(tmp_
     assert pool.annotation(names["empty.jpg"]) == []
     assert pool.annotation(names["new.jpg"]) is None
     assert (report.annotated, report.background, report.unannotated, report.linked) == (4, 2, 1, 0)
-    assert (tmp_path / "cats" / "jdas_project.json").is_file() and (tmp_path / "cats" / "runs").is_dir()
+    assert (tmp_path / "cats" / "joda_project.json").is_file() and (tmp_path / "cats" / "runs").is_dir()
     assert sorted((p.relative_to(source), p.read_bytes()) for p in source.rglob("*") if p.is_file()) == before
 
 
@@ -196,7 +196,7 @@ def test_labels_picks_some_of_the_datasets_labels_and_leaves_the_other_boxes_out
 
 
 def test_a_label_the_dataset_does_not_have_is_refused_before_anything_is_written(tmp_path):
-    with pytest.raises(JdasError, match="--labels bird: not in the dataset"):
+    with pytest.raises(JodaError, match="--labels bird: not in the dataset"):
         init_from_dataset(tmp_path / "cats", ultralytics_dataset(tmp_path / "data"), labels=["cat", "bird"])
 
     assert not (tmp_path / "cats").exists()
@@ -205,7 +205,7 @@ def test_a_label_the_dataset_does_not_have_is_refused_before_anything_is_written
 def test_the_manifest_and_the_project_log_record_the_import(tmp_path):
     source = ultralytics_dataset(tmp_path / "data")
 
-    init_from_dataset(tmp_path / "cats", source, command="jdas init cats --from data")
+    init_from_dataset(tmp_path / "cats", source, command="joda init cats --from data")
 
     manifest = (tmp_path / "cats" / "pool" / "manifest.txt").read_text()
     assert f"# import: yolo from {source.resolve()}" in manifest
@@ -246,14 +246,14 @@ def test_a_project_folder_that_is_not_new_or_empty_is_refused(tmp_path):
     (tmp_path / "cats").mkdir()
     (tmp_path / "cats" / "notes.txt").write_text("mine")
 
-    with pytest.raises(JdasError, match="new or empty PROJECT"):
+    with pytest.raises(JodaError, match="new or empty PROJECT"):
         init_from_dataset(tmp_path / "cats", ultralytics_dataset(tmp_path / "data"))
 
 
 def test_a_project_inside_the_dataset_is_refused(tmp_path):
     source = ultralytics_dataset(tmp_path / "data")
 
-    with pytest.raises(JdasError, match="is inside"):
+    with pytest.raises(JodaError, match="is inside"):
         init_from_dataset(source / "project", source)
 
 
@@ -269,7 +269,7 @@ def test_the_command_says_what_it_imported(tmp_path, capsys):
     assert "from a YOLO dataset: 7 images, copied" in out
     assert "4 with Boxes, 2 Background images, 1 Unannotated" in out
     assert "2 images, the dataset's test Split" in out
-    assert f"Next: jdas annotate {tmp_path / 'cats'}" in out
+    assert f"Next: joda annotate {tmp_path / 'cats'}" in out
 
 
 def test_the_import_flags_need_from(tmp_path, capsys):
@@ -292,5 +292,5 @@ def test_a_pool_made_from_a_dataset_trains_like_any_other(tmp_path):
     code, trainer, _ = run(["yolo", str(tmp_path / "cats"), "--seed", "1", "-y"])
 
     assert code == 0
-    record = json.loads((tmp_path / "cats" / "runs" / "001-yolo26m" / "jdas_train.json").read_text())
+    record = json.loads((tmp_path / "cats" / "runs" / "001-yolo26m" / "joda_train.json").read_text())
     assert record["labels"] == ["cat", "dog"]

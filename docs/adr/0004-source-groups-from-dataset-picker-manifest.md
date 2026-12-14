@@ -2,7 +2,7 @@
 
 Superseded by ADR 0009: video frames are no longer grouped.
 
-Near-duplicate frames from one video must stay in one Split, or validation scores look better than the model really is (data leakage). When the Pool holds a Manifest (`manifest.txt`, first line starting with `# jdas-pool-manifest`), the structuring tool reads it and treats all frames sharing a video source (`path@seconds`, same path) as one Source group. The Manifest is optional: without it, or with a foreign `manifest.txt` (ignored with a warning), every image is its own Source group.
+Near-duplicate frames from one video must stay in one Split, or validation scores look better than the model really is (data leakage). When the Pool holds a Manifest (`manifest.txt`, first line starting with `# joda-pool-manifest`), the structuring tool reads it and treats all frames sharing a video source (`path@seconds`, same path) as one Source group. The Manifest is optional: without it, or with a foreign `manifest.txt` (ignored with a warning), every image is its own Source group.
 
 ## Considered Options
 
@@ -12,4 +12,4 @@ Near-duplicate frames from one video must stay in one Split, or validation score
 
 ## Consequences
 
-- The Manifest format was first defined by `dataset-picker`. That tool has since moved into jdas as `add-to-pool`, so jdas now owns the format in one place (`jdas/manifest.py`). The marker was `# dataset-picker` until it was renamed to `# jdas-pool-manifest`. Only the new marker is read: a Manifest written before the rename counts as a foreign `manifest.txt` until its first line is changed by hand.
+- The Manifest format was first defined by `dataset-picker`. That tool has since moved into joda as `add-to-pool`, so joda now owns the format in one place (`joda/manifest.py`). The marker was `# dataset-picker` until it was renamed to `# joda-pool-manifest`. Only the new marker is read: a Manifest written before the rename counts as a foreign `manifest.txt` until its first line is changed by hand.

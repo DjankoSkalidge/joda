@@ -5,16 +5,16 @@ import sys
 
 import pytest
 
-from jdas.lock import POOL_LOCK_FILENAME, Holder, LockHeld, hold, hold_pool, holder_of
+from joda.lock import POOL_LOCK_FILENAME, Holder, LockHeld, hold, hold_pool, holder_of
 
 
 def test_a_lock_records_its_holder_while_held_and_is_deleted_after(tmp_path):
     path = tmp_path / "x.lock"
 
-    with hold(path, "jdas annotate cats", "busy: {holder}"):
+    with hold(path, "joda annotate cats", "busy: {holder}"):
         holder = holder_of(path)
         assert holder.pid == os.getpid()
-        assert holder.command == "jdas annotate cats"
+        assert holder.command == "joda annotate cats"
         assert holder.started
 
     assert not path.exists()
@@ -24,13 +24,13 @@ def test_a_lock_records_its_holder_while_held_and_is_deleted_after(tmp_path):
 def test_a_second_holder_is_refused_with_who_holds_it(tmp_path):
     path = tmp_path / "x.lock"
 
-    with hold(path, "jdas annotate cats", "first"):
+    with hold(path, "joda annotate cats", "first"):
         with pytest.raises(LockHeld) as refused:
-            with hold(path, "jdas add-to-pool", "the Pool is open in {holder}; close it"):
+            with hold(path, "joda add-to-pool", "the Pool is open in {holder}; close it"):
                 pass
 
     message = str(refused.value)
-    assert message.startswith("the Pool is open in jdas annotate cats (pid ")
+    assert message.startswith("the Pool is open in joda annotate cats (pid ")
     assert message.endswith("; close it")
     assert refused.value.holder.pid == os.getpid()
 
@@ -49,8 +49,8 @@ def test_a_lock_file_left_by_a_killed_process_blocks_nobody(tmp_path):
     path = tmp_path / "x.lock"
     child = subprocess.Popen(
         [sys.executable, "-c",
-         "import sys, time; from pathlib import Path; from jdas.lock import hold\n"
-         "with hold(Path(sys.argv[1]), 'jdas train yolo cats', 'busy'):\n"
+         "import sys, time; from pathlib import Path; from joda.lock import hold\n"
+         "with hold(Path(sys.argv[1]), 'joda train yolo cats', 'busy'):\n"
          "    print('held', flush=True); time.sleep(60)",
          str(path)],
         stdout=subprocess.PIPE, text=True,
@@ -58,7 +58,7 @@ def test_a_lock_file_left_by_a_killed_process_blocks_nobody(tmp_path):
     try:
         assert child.stdout.readline() == "held\n"
         assert holder_of(path).pid == child.pid
-        assert holder_of(path).command == "jdas train yolo cats"
+        assert holder_of(path).command == "joda train yolo cats"
         with pytest.raises(LockHeld):
             with hold(path, None, "busy"):
                 pass
@@ -82,14 +82,14 @@ def test_an_unreadable_lock_file_still_refuses(tmp_path):
                 pass
 
     assert refused.value.holder == Holder(None, None, None)
-    assert str(refused.value) == "open in another jdas command"
+    assert str(refused.value) == "open in another joda command"
 
 
 def test_the_pool_lock_lives_in_the_pool(tmp_path):
-    with hold_pool(tmp_path, "jdas annotate cats"):
+    with hold_pool(tmp_path, "joda annotate cats"):
         assert (tmp_path / POOL_LOCK_FILENAME).is_file()
-        with pytest.raises(LockHeld, match=f"the Pool {tmp_path} is open in jdas annotate cats"):
-            with hold_pool(tmp_path, "jdas annotate cats"):
+        with pytest.raises(LockHeld, match=f"the Pool {tmp_path} is open in joda annotate cats"):
+            with hold_pool(tmp_path, "joda annotate cats"):
                 pass
 
 
@@ -111,8 +111,8 @@ def test_someone_asking_who_holds_the_lock_does_not_make_a_command_refuse(tmp_pa
     )
     try:
         assert child.stdout.readline() == "probing\n"
-        with hold(path, "jdas annotate cats", "busy"):
-            assert holder_of(path).command == "jdas annotate cats"
+        with hold(path, "joda annotate cats", "busy"):
+            assert holder_of(path).command == "joda annotate cats"
     finally:
         child.wait()
 

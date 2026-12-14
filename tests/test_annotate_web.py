@@ -11,17 +11,17 @@ from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from jdas.annotation import AnnotationSession  # noqa: E402
-from jdas.box import Box  # noqa: E402
-from jdas.cli import main  # noqa: E402
-from jdas.pool import Pool  # noqa: E402
-from jdas.project import init_project  # noqa: E402
-from jdas.annotate_web.app import create_remote_app  # noqa: E402
-from jdas.web_images import MAX_SIDE  # noqa: E402
+from joda.annotation import AnnotationSession  # noqa: E402
+from joda.box import Box  # noqa: E402
+from joda.cli import main  # noqa: E402
+from joda.pool import Pool  # noqa: E402
+from joda.project import init_project  # noqa: E402
+from joda.annotate_web.app import create_remote_app  # noqa: E402
+from joda.web_images import MAX_SIDE  # noqa: E402
 
 HOST, PORT, TOKEN = "192.168.1.20", 8360, "t0ken"
 ORIGIN = f"http://{HOST}:{PORT}"
-CHANGE = {"origin": ORIGIN, "x-jdas": "1"}
+CHANGE = {"origin": ORIGIN, "x-joda": "1"}
 
 
 def a_session(tmp_path, names=("a.jpg", "b.jpg", "c.jpg"), labels=("cat", "dog"), only=None):
@@ -198,7 +198,7 @@ def test_only_its_own_page_may_change_things(tmp_path):
     client = device(a_session(tmp_path))
 
     other_site = client.post("/api/skip", json={"position": 1},
-                             headers={"origin": "http://evil.example", "x-jdas": "1"})
+                             headers={"origin": "http://evil.example", "x-joda": "1"})
     no_header = client.post("/api/skip", json={"position": 1}, headers={"origin": ORIGIN})
     a_form = client.post("/api/skip", data={"position": "1"}, headers=CHANGE)
 
@@ -245,12 +245,12 @@ def test_the_page_is_served_from_the_built_front_end(tmp_path):
 def test_the_committed_schema_is_up_to_date():
     from pathlib import Path
 
-    from jdas.annotate_web.schema import schema_json
+    from joda.annotate_web.schema import schema_json
 
     committed = Path(__file__).parent.parent / "frontend" / "openapi-annotate.json"
     assert committed.read_text() == schema_json(), (
         "the annotate page's API changed: regenerate its schema with "
-        "'uv run python -m jdas.annotate_web.schema > frontend/openapi-annotate.json'"
+        "'uv run python -m joda.annotate_web.schema > frontend/openapi-annotate.json'"
     )
 
 
@@ -272,7 +272,7 @@ def test_annotate_remote_runs_the_session_in_the_remote_ui(tmp_path, capsys):
 
     assert code == 0
     assert seen == {"host": "192.168.1.20", "port": 9000, "project": "cats", "image": "a.jpg"}
-    log = [json.loads(line) for line in (folder / "jdas_log.jsonl").read_text().splitlines()]
+    log = [json.loads(line) for line in (folder / "joda_log.jsonl").read_text().splitlines()]
     assert log[-1]["event"] == "annotate" and log[-1]["background"] == 1
 
 

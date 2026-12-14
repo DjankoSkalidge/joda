@@ -98,7 +98,7 @@ describe("the Annotate dialog (ADR 0044)", () => {
     expect(bodyOf("POST", ANNOTATE)).toMatchObject({ remote: true });
     expect(onStarted).toHaveBeenCalledWith("c1");
     expect(onOpened).not.toHaveBeenCalled();
-    expect(window.localStorage.getItem("jdas-annotate-on")).toBe("device");
+    expect(window.localStorage.getItem("joda-annotate-on")).toBe("device");
   });
 
   test("a run with an ONNX model can suggest Boxes, newest first (ADR 0045)", async () => {

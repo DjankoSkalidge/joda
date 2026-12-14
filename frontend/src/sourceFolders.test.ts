@@ -44,7 +44,7 @@ describe("Source folders (ADR 0028)", () => {
     saveDraft({ project: "/p/cats", basedOn: "003-yolo26m", off: ["by-hand"] });
     expect(loadDraft("/p/cats")).toEqual({ project: "/p/cats", basedOn: "003-yolo26m", off: ["by-hand"] });
     expect(loadDraft("/p/dogs")).toBeNull();
-    localStorage.setItem("jdas.sourceFolders:/p/broken", '{"off": "not a list"}');
+    localStorage.setItem("joda.sourceFolders:/p/broken", '{"off": "not a list"}');
     expect(loadDraft("/p/broken")).toBeNull();
   });
 });

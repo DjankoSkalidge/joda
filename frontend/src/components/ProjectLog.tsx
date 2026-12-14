@@ -378,7 +378,7 @@ function CommandOutput({ id }: { id: string }) {
   const text = lastLines(`${detail.stderr}${detail.stdout}`, 12);
   return (
     <>
-      <code className="command-line">jdas {detail.command} {detail.args.join(" ")}</code>
+      <code className="command-line">joda {detail.command} {detail.args.join(" ")}</code>
       {text && <pre>{text}</pre>}
     </>
   );

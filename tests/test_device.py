@@ -1,10 +1,10 @@
-"""What the device servers share (jdas.device, ADR 0036, ADR 0047): the address they listen on, and the link."""
+"""What the device servers share (joda.device, ADR 0036, ADR 0047): the address they listen on, and the link."""
 
 import io
 
 import pytest
 
-from jdas.device.serve import LINK_PREFIX, AddressRefused, choose_host, print_link
+from joda.device.serve import LINK_PREFIX, AddressRefused, choose_host, print_link
 
 
 @pytest.mark.parametrize("host", ["192.168.1.20", "10.0.0.5", "172.16.3.4", "127.0.0.1", "100.101.102.103"])

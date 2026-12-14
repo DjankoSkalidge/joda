@@ -5,12 +5,12 @@ import json
 import pytest
 from conftest import make_image
 
-from jdas.annotation import AnnotationSession
-from jdas.attributes import Attribute
-from jdas.box import Box
-from jdas.errors import JdasError
-from jdas.pool import Pool
-from jdas.sorting import SortSession
+from joda.annotation import AnnotationSession
+from joda.attributes import Attribute
+from joda.box import Box
+from joda.errors import JodaError
+from joda.pool import Pool
+from joda.sorting import SortSession
 
 HAND = Box("hand", 0.3, 0.3, 0.1, 0.1)
 HAND2 = Box("hand", 0.7, 0.7, 0.1, 0.1)
@@ -72,7 +72,7 @@ def test_a_damaged_attribute_is_refused(tmp_path, change, says):
     data = json.loads(pool.metadata_path.read_text())
     change(data)
     pool.metadata_path.write_text(json.dumps(data))
-    with pytest.raises(JdasError, match=says):
+    with pytest.raises(JodaError, match=says):
         Pool.open(tmp_path)
 
 
@@ -81,7 +81,7 @@ def test_a_label_split_still_in_progress_is_refused(tmp_path):
     data = json.loads(pool.metadata_path.read_text())
     data["label_split"] = {"old": "hand", "new": ["left", "right"]}
     pool.metadata_path.write_text(json.dumps(data))
-    with pytest.raises(JdasError, match="Label split of 'hand'"):
+    with pytest.raises(JodaError, match="Label split of 'hand'"):
         Pool.open(tmp_path)
     data["label_split"] = None  # a finished one, or none, is fine
     pool.metadata_path.write_text(json.dumps(data))
@@ -107,7 +107,7 @@ def test_unset_values_leave_an_image_complete(tmp_path):
 ])
 def test_an_attribute_that_cannot_be_added_is_refused(tmp_path, label, name, choices, says):
     pool = with_orientation(tmp_path)
-    with pytest.raises(JdasError, match=says):
+    with pytest.raises(JodaError, match=says):
         pool.add_attribute(label, name, choices)
 
 
@@ -135,7 +135,7 @@ def test_removing_a_choice_unsets_the_boxes_that_had_it(tmp_path):
     assert pool.remove_choice("hand", "orientation", "left") == 2
     assert pool.attribute("hand", "orientation").choices == ("right", "unknown")
     assert [box for _, box in pool.unset("hand", "orientation")] == [HAND, HAND]
-    with pytest.raises(JdasError, match="2 to 6"):
+    with pytest.raises(JodaError, match="2 to 6"):
         pool.remove_choice("hand", "orientation", "right")  # one would be left
 
 
@@ -236,12 +236,12 @@ def test_back_undoes_each_kind_of_step(tmp_path):
 
 def test_a_session_with_nothing_to_sort_or_an_unknown_attribute_is_refused(tmp_path):
     pool = with_orientation(tmp_path)
-    with pytest.raises(JdasError, match="no Attribute"):
+    with pytest.raises(JodaError, match="no Attribute"):
         SortSession(pool, "hand", "maturity")
     session = SortSession(pool, "hand", "orientation")
     while not session.done:
         session.sort(1)
-    with pytest.raises(JdasError, match="nothing to sort"):
+    with pytest.raises(JodaError, match="nothing to sort"):
         SortSession(pool, "hand", "orientation")
 
 
@@ -253,9 +253,9 @@ def test_an_option_out_of_range_is_refused(tmp_path):
 
 # --- the commands ---------------------------------------------------------------------------
 
-from jdas.cli import main  # noqa: E402
-from jdas.project import init_project  # noqa: E402
-from jdas.project_log import read_events  # noqa: E402
+from joda.cli import main  # noqa: E402
+from joda.project import init_project  # noqa: E402
+from joda.project_log import read_events  # noqa: E402
 
 
 def a_project(tmp_path):
@@ -357,7 +357,7 @@ def test_sort_boxes_refuses_wrong_options(tmp_path, capsys, args, says):
 
 # --- the crop the window and the page show ------------------------------------------------------
 
-from jdas.sorting import crop_around  # noqa: E402
+from joda.sorting import crop_around  # noqa: E402
 
 
 def test_the_crop_is_the_box_with_a_margin_inside_the_image():

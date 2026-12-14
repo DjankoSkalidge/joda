@@ -1,5 +1,5 @@
-from jdas.box import Box
-from jdas.viewport import Viewport
+from joda.box import Box
+from joda.viewport import Viewport
 
 # A 200x100 image on a 400x400 canvas: scaled x2 to 400x200, centred
 # vertically, so it occupies canvas y 100..300.

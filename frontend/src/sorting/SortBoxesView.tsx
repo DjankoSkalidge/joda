@@ -12,7 +12,7 @@ export type SortAct = { kind: "sort"; option: number } | { kind: "delete" } | { 
 
 /**
  * Where a SortBoxesView's session is held: sort-boxes' own server, for a phone or tablet, or
- * jdas serve, over the Dashboard (ADR 0050).
+ * joda serve, over the Dashboard (ADR 0050).
  */
 export type SortBoxesBackend = ToolBackend<State, SortAct>;
 
@@ -31,7 +31,7 @@ const WORDS: SessionWords = {
 export function SortBoxesView(props: { backend: SortBoxesBackend; initial?: State }) {
   const { backend } = props;
   const session = useToolSession(backend, props.initial, {
-    offline: "No answer from jdas: check the network, or whether the session still runs.",
+    offline: "No answer from joda: check the network, or whether the session still runs.",
   });
   const { state, busy, toast, setToast } = session;
   const image = useImage(state, backend.imageUrl, setToast);

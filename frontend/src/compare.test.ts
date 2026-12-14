@@ -69,7 +69,7 @@ describe("which score is marked best (ADR 0008)", () => {
   });
 });
 
-describe("which runs jdas test may score again (ADR 0023, 0035)", () => {
+describe("which runs joda test may score again (ADR 0023, 0035)", () => {
   const behindRun = (name: string, earlier_draw: boolean) =>
     ({ ...run(name, [test("old", "2026-11-20T10:00:00")]), current_fingerprint: "now", earlier_draw }) as RunDetail;
   const compared = (detail: RunDetail): Compared => ({ detail, color: "#000", test: detail.tests.at(-1) ?? null });

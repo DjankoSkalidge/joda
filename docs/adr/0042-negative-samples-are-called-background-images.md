@@ -1,6 +1,6 @@
 # Negative samples are called Background images
 
-An image confirmed to hold none of the Labels was a **Negative sample**, and the share of them in a Split the **Negative ratio**. "Background image" is the name most detection tools and papers use for it (Ultralytics among them), so jdas now uses it too: a **Background image**, and the **Background ratio**. The rename covers more than the wording. It also renames the CLI, the Dashboard's API and what jdas writes to disk, so the old name does not stay in what a user types or opens:
+An image confirmed to hold none of the Labels was a **Negative sample**, and the share of them in a Split the **Negative ratio**. "Background image" is the name most detection tools and papers use for it (Ultralytics among them), so joda now uses it too: a **Background image**, and the **Background ratio**. The rename covers more than the wording. It also renames the CLI, the Dashboard's API and what joda writes to disk, so the old name does not stay in what a user types or opens:
 
 - **CLI**: `--negatives` is `--backgrounds`, `--reserve-negatives` is `--reserve-backgrounds`, and `--status negative` is `--status background`. The old flags are gone, not aliased.
 - **Metadata file**: `negative_ratio`, in `test_reserve` and in each of `earlier_draws`, is `background_ratio`.

@@ -2,7 +2,7 @@
 
 Inspecting a whole Pool with the Ground Truth on means paging through hundreds of images where the model is right to find the few where it is not. Those few are what an Inspection is for: they point at a box drawn wrong, or at pictures the model needs more of.
 
-So inspect can show only the **Mistakes**: annotated images and Background images whose Predictions at the Confidence threshold disagree with their Ground Truth. `jdas inspect --mistakes` starts with it on, the Dashboard's Inspect forms have an "Only Mistakes" checkbox that passes it, and `W` toggles it in the window.
+So inspect can show only the **Mistakes**: annotated images and Background images whose Predictions at the Confidence threshold disagree with their Ground Truth. `joda inspect --mistakes` starts with it on, the Dashboard's Inspect forms have an "Only Mistakes" checkbox that passes it, and `W` toggles it in the window.
 
 - **Matching** (`inspection.compare`): Predictions are taken most confident first; each takes the unmatched Ground Truth Box with its Label that it overlaps most, when their IoU is at least 0.5 (as mAP50). A Ground Truth Box left over is **missed**, a Prediction left over is **extra**; any Prediction on a Background image is extra. A wrong Label is one missed and one extra, not a kind of its own. The IoU is fixed, not an option.
 - **Judged images**: only annotated images and Background images, from a Pool's Metadata file or from YOLO label files. Incomplete images are not judged: their unchecked Labels would show as missed. Unannotated and Discarded images have nothing to judge by, and neither has an image the model failed on.

@@ -1,12 +1,12 @@
-"""A Project's name: set on the Dashboard, kept in jdas_project.json, the folder's name until then (ADR 0039)."""
+"""A Project's name: set on the Dashboard, kept in joda_project.json, the folder's name until then (ADR 0039)."""
 
 import json
 
 import pytest
 
-from jdas.errors import JdasError
-from jdas.project import MAX_NAME_LENGTH, init_project, project_name, set_project_name
-from jdas.project_layout import PROJECT_FILENAME
+from joda.errors import JodaError
+from joda.project import MAX_NAME_LENGTH, init_project, project_name, set_project_name
+from joda.project_layout import PROJECT_FILENAME
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def test_a_name_that_is_not_one_short_line_is_refused_and_nothing_changes(folder
 def test_a_record_it_cannot_read_is_not_overwritten(folder):
     (folder / PROJECT_FILENAME).write_text("[1, 2]\n")
 
-    with pytest.raises(JdasError):
+    with pytest.raises(JodaError):
         set_project_name(folder, "Garden cats")
 
     assert (folder / PROJECT_FILENAME).read_text() == "[1, 2]\n"
@@ -80,14 +80,14 @@ def dashboard(folder):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from jdas.dashboard.app import create_app
+    from joda.dashboard.app import create_app
 
     c = TestClient(create_app(folder, "t", 8359, page=folder / "no-page"), base_url="http://127.0.0.1:8359")
-    c.cookies.set("jdas_token_8359", "t")
+    c.cookies.set("joda_token_8359", "t")
     return c
 
 
-CHANGE = {"Origin": "http://127.0.0.1:8359", "X-Jdas": "1"}
+CHANGE = {"Origin": "http://127.0.0.1:8359", "X-Joda": "1"}
 
 
 def test_the_dashboard_sets_the_name_and_shows_it_at_once(folder):
@@ -112,6 +112,6 @@ def test_the_dashboard_refuses_a_name_that_is_not_one_short_line(folder):
 def test_only_the_dashboards_own_page_can_rename(folder):
     c = dashboard(folder)
 
-    assert c.put("/api/project/name", json={"name": "x"}, headers={"X-Jdas": "1"}).status_code == 403
+    assert c.put("/api/project/name", json={"name": "x"}, headers={"X-Joda": "1"}).status_code == 403
     assert c.put("/api/project/name", json={"name": "x"}, headers={"Origin": CHANGE["Origin"]}).status_code == 403
     assert project_name(folder) == "cats"

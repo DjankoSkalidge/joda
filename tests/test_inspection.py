@@ -5,10 +5,10 @@ import pytest
 from conftest import make_image
 from PIL import Image
 
-from jdas.box import Box
-from jdas.classes import Classes
-from jdas.detector import Prediction
-from jdas.inspection import (
+from joda.box import Box
+from joda.classes import Classes
+from joda.detector import Prediction
+from joda.inspection import (
     Disagreement,
     InspectionSession,
     GroundTruthStatus,
@@ -18,8 +18,8 @@ from jdas.inspection import (
     find_images,
     ground_truth_for,
 )
-from jdas.pool import Pool, TestReserve
-from jdas.yolo_folder import read_data_yaml_names, yolo_label_path
+from joda.pool import Pool, TestReserve
+from joda.yolo_folder import read_data_yaml_names, yolo_label_path
 
 
 def prediction(confidence, label="cat"):
@@ -213,7 +213,7 @@ def test_a_metadata_file_gives_ground_truth_and_the_status_of_each_image(tmp_pat
 
 def test_inspecting_never_changes_the_metadata_file(tmp_path):
     pool_folder(tmp_path)
-    before = (tmp_path / "jdas_metadata.json").read_bytes()
+    before = (tmp_path / "joda_metadata.json").read_bytes()
     session = InspectionSession(
         tmp_path, find_images(tmp_path), FakeModel(),
         ground_truth=ground_truth_for(tmp_path, find_images(tmp_path), Classes.plain(["cat"])),
@@ -224,7 +224,7 @@ def test_inspecting_never_changes_the_metadata_file(tmp_path):
         session.toggle_mark()
         session.next()
 
-    assert (tmp_path / "jdas_metadata.json").read_bytes() == before
+    assert (tmp_path / "joda_metadata.json").read_bytes() == before
 
 
 def test_ground_truth_is_shown_only_when_switched_on(tmp_path):
@@ -321,7 +321,7 @@ def test_data_yaml_names_are_read_in_the_usual_forms(tmp_path, text, names):
     assert read_data_yaml_names(tmp_path / "data.yaml") == names
 
 
-def test_jdas_data_yaml_names_survive_quoting(tmp_path):
+def test_joda_data_yaml_names_survive_quoting(tmp_path):
     (tmp_path / "data.yaml").write_text(f"names:\n  0: {json.dumps('say \"hi\"')}\n")
     assert read_data_yaml_names(tmp_path / "data.yaml") == {0: 'say "hi"'}
 

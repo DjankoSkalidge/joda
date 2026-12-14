@@ -1,4 +1,4 @@
-"""Sort Boxes and Attribute changes held by jdas serve itself, over the Dashboard (ADR 0050, as ADR 0041)."""
+"""Sort Boxes and Attribute changes held by joda serve itself, over the Dashboard (ADR 0050, as ADR 0041)."""
 
 import json
 
@@ -9,17 +9,17 @@ pytest.importorskip("fastapi")
 from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jdas.box import Box  # noqa: E402
-from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.sorting import HOLDER, Sorting  # noqa: E402
-from jdas.lock import POOL_LOCK_FILENAME, hold_pool, holder_of  # noqa: E402
-from jdas.pool import Pool  # noqa: E402
-from jdas.project import init_project  # noqa: E402
+from joda.box import Box  # noqa: E402
+from joda.dashboard.app import create_app  # noqa: E402
+from joda.dashboard.sorting import HOLDER, Sorting  # noqa: E402
+from joda.lock import POOL_LOCK_FILENAME, hold_pool, holder_of  # noqa: E402
+from joda.pool import Pool  # noqa: E402
+from joda.project import init_project  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
 ORIGIN = f"http://127.0.0.1:{PORT}"
-CHANGE = {"Origin": ORIGIN, "X-Jdas": "1"}
+CHANGE = {"Origin": ORIGIN, "X-Joda": "1"}
 START = {"label": "dog", "attribute": "size"}
 
 
@@ -47,7 +47,7 @@ def sorting():
 def client(project, sorting):
     app = create_app(project, TOKEN, PORT, page=project / "no-page", sorting=sorting)
     c = TestClient(app, base_url=ORIGIN)
-    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    c.cookies.set(f"joda_token_{PORT}", TOKEN)
     return c
 
 
@@ -56,11 +56,11 @@ def post(c, path, body=None):
 
 
 def close(c):
-    return c.delete("/api/sort-boxes", headers={"X-Jdas": "1", "Origin": ORIGIN})
+    return c.delete("/api/sort-boxes", headers={"X-Joda": "1", "Origin": ORIGIN})
 
 
 def log_lines(project, event="sort-boxes"):
-    path = project / "jdas_log.jsonl"
+    path = project / "joda_log.jsonl"
     lines = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
     return [line for line in lines if line["event"] == event]
 
@@ -107,7 +107,7 @@ def test_each_decision_is_saved_at_once_and_closing_writes_the_log_line(project,
     assert {k: line[k] for k in ("dashboard", "label", "attribute", "sorted", "deleted", "left")} == {
         "dashboard": True, "label": "dog", "attribute": "size", "sorted": 1, "deleted": 1, "left": 0}
     # The command that does the same from a terminal (ADR 0047), not who held the Pool.
-    assert line["command"] == f"jdas sort-boxes --label=dog --attribute=size -- {project / 'pool'}"
+    assert line["command"] == f"joda sort-boxes --label=dog --attribute=size -- {project / 'pool'}"
 
 
 def test_skip_and_back(project, sorting):
@@ -170,11 +170,11 @@ def test_sorting_that_cannot_start_is_refused_and_lets_go_of_the_pool(project, s
 
 
 def test_it_is_refused_while_a_command_has_the_pool(project, sorting):
-    with hold_pool(project / "pool", "jdas annotate"):
+    with hold_pool(project / "pool", "joda annotate"):
         response = post(client(project, sorting), "/api/sort-boxes", START)
 
     assert response.status_code == 409
-    assert "jdas annotate" in response.json()["detail"]
+    assert "joda annotate" in response.json()["detail"]
 
 
 def test_closing_without_a_change_writes_no_log_line(project, sorting):
@@ -186,7 +186,7 @@ def test_closing_without_a_change_writes_no_log_line(project, sorting):
     assert log_lines(project) == []
 
 
-def test_when_jdas_serve_stops_it_is_closed_and_logged(project, sorting):
+def test_when_joda_serve_stops_it_is_closed_and_logged(project, sorting):
     c = client(project, sorting)
     post(c, "/api/sort-boxes", START)
     post(c, "/api/sort-boxes/sort", {"position": 1, "option": 1})
@@ -216,7 +216,7 @@ def test_an_attribute_is_changed_and_logged(project, sorting):
     line = log_lines(project, "attribute")[-1]
     assert {k: line[k] for k in ("action", "dashboard", "label", "attribute", "choice", "boxes")} == {
         "action": "remove-choice", "dashboard": True, "label": "dog", "attribute": "size", "choice": "big", "boxes": 1}
-    assert line["command"] == (f"jdas attribute remove-choice --label=dog --name=size --choice=big -y -- "
+    assert line["command"] == (f"joda attribute remove-choice --label=dog --name=size --choice=big -y -- "
                                f"{project / 'pool'}")
     summary = c.get("/api/project").json()["pool"]
     dog = next(count for count in summary["label_counts"] if count["label"] == "dog")
@@ -236,7 +236,7 @@ def test_a_change_that_cannot_be_made_is_refused(project, sorting, body):
 
 
 def test_a_change_is_refused_while_a_command_has_the_pool(project, sorting):
-    with hold_pool(project / "pool", "jdas annotate"):
+    with hold_pool(project / "pool", "joda annotate"):
         response = post(client(project, sorting), "/api/attributes",
                         {"action": "delete", "label": "dog", "attribute": "size"})
     assert response.status_code == 409

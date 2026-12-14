@@ -1,10 +1,10 @@
 // A tool session that a view shows one item at a time: Annotate and Sort Boxes (ADR 0036, 0047, 0050).
-// The session is held by the computer that runs jdas: by the tool's own server for a phone or tablet
-// (annotate and sort-boxes --remote), or by jdas serve over the Dashboard. Both answer with the same
+// The session is held by the computer that runs joda: by the tool's own server for a phone or tablet
+// (annotate and sort-boxes --remote), or by joda serve over the Dashboard. Both answer with the same
 // models, so one view shows both; a ToolBackend says where its requests go.
 import { useEffect, useMemo, useRef } from "react";
 import { detailOf } from "../api/errors";
-import { JDAS_HEADERS } from "../api/headers";
+import { JODA_HEADERS } from "../api/headers";
 
 /** Why a request failed, as the page tells it. */
 export type Failure =
@@ -29,7 +29,7 @@ function failureOf(response: Response, error: unknown): Failure {
   return { kind: "refused", detail };
 }
 
-/** In the Dashboard: a 404 means the session was closed meanwhile (in another tab, or jdas serve restarted). */
+/** In the Dashboard: a 404 means the session was closed meanwhile (in another tab, or joda serve restarted). */
 function dashboardFailureOf(response: Response, error: unknown): Failure {
   if (response.status === 404) return { kind: "gone", detail: detailOf(response, error) };
   return failureOf(response, error);
@@ -95,7 +95,7 @@ export function deviceBackend<State, Act>(requests: {
 }
 
 /**
- * The same session held by jdas serve over the whole Dashboard (ADR 0047), under `path`. It holds the
+ * The same session held by joda serve over the whole Dashboard (ADR 0047), under `path`. It holds the
  * Pool's lock while open, so it closes when the view closes it, and when the page is left: nothing is
  * left open unattended. `requests` must be the same object on every render (module constants).
  */
@@ -131,7 +131,7 @@ export function useDashboardBackend<State, Act, Counts>(
 }
 
 /**
- * Leaving the page (closing the tab, reloading) closes the session held by jdas serve, as Close
+ * Leaving the page (closing the tab, reloading) closes the session held by joda serve, as Close
  * does (ADR 0047): it holds the Pool's lock, which must not be held for nobody. `closed` is set
  * once it has been closed already.
  */
@@ -141,7 +141,7 @@ function useCloseOnLeave(path: string, closed: { current: boolean }) {
       if (closed.current) return;
       closed.current = true;
       const url = new URL(path, window.location.origin);
-      void fetch(url, { method: "DELETE", keepalive: true, headers: JDAS_HEADERS }).catch(() => undefined);
+      void fetch(url, { method: "DELETE", keepalive: true, headers: JODA_HEADERS }).catch(() => undefined);
     };
     window.addEventListener("pagehide", leave);
     return () => window.removeEventListener("pagehide", leave);

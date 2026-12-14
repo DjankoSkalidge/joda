@@ -28,7 +28,7 @@ export function testSetName(test: RunTest): string {
   return `${test.split === "val" ? "val Split" : "Test reserve"} ${when}${images}`.trim();
 }
 
-/** A button that starts `jdas test` on `runs`, then follows it until it ends. */
+/** A button that starts `joda test` on `runs`, then follows it until it ends. */
 export function TestAgain(props: { runs: string[]; label: string; disabled: string | null; onEnd: () => void }) {
   const [commandId, setCommandId] = useState<string | null>(null);
   const { problem, send } = useSubmit();

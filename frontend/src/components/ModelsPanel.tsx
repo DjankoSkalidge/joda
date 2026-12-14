@@ -232,7 +232,7 @@ function RunTests(props: { detail: RunDetail; busy: string | null; onEnd: () => 
       {detail.earlier_draw && (
         <p className="hint">
           Trained under Reserve draw {detail.reserve_draw}, before the Test reserve was reshuffled: it learned from some
-          of the images reserved now, so jdas does not test it on them. Its scores are from its own draw.
+          of the images reserved now, so joda does not test it on them. Its scores are from its own draw.
         </p>
       )}
       {!current && detail.current_fingerprint && !detail.earlier_draw && (

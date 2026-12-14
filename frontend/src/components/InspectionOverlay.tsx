@@ -15,7 +15,7 @@ function pause(ms: number): Promise<void> {
 }
 
 /**
- * An Inspection held by jdas serve, shown over the whole Dashboard (ADR 0041): the image with its
+ * An Inspection held by joda serve, shown over the whole Dashboard (ADR 0041): the image with its
  * Predictions and Ground Truth, and the inspect window's keys. Anything that is kept, or needs the
  * model, is the server's; Space and B only change what this page draws.
  */
@@ -72,7 +72,7 @@ export function InspectionOverlay(props: {
         if (current.busy && Date.now() - asked < MIN_ASK_MS) await pause(MIN_ASK_MS);
       }
     } catch {
-      setToast("jdas serve is not answering");
+      setToast("joda serve is not answering");
     } finally {
       waiting.current = false;
     }
@@ -97,7 +97,7 @@ export function InspectionOverlay(props: {
       if (data) void follow(data);
       else failed(response, error);
     } catch {
-      setToast("jdas serve is not answering");
+      setToast("joda serve is not answering");
     } finally {
       inFlight.current = false;
     }
@@ -122,7 +122,7 @@ export function InspectionOverlay(props: {
         if (data) apply(data);
         else failed(response, error);
       } catch {
-        setToast("jdas serve is not answering");
+        setToast("joda serve is not answering");
       }
     }, THRESHOLD_DELAY_MS);
   };
@@ -134,7 +134,7 @@ export function InspectionOverlay(props: {
       if (response.status === 404) return props.onClosed(null); // closed already, or the server restarted
       setToast("The Inspection could not be closed; try again.");
     } catch {
-      setToast("jdas serve is not answering");
+      setToast("joda serve is not answering");
     }
   }, [id, props]);
 
@@ -145,7 +145,7 @@ export function InspectionOverlay(props: {
         if (data) apply(data);
         else failed(response, error);
       } catch {
-        setToast("jdas serve is not answering");
+        setToast("joda serve is not answering");
       }
     })();
   };

@@ -1,5 +1,5 @@
 [project]
-name = "jdas"
+name = "joda"
 version = "0.1.0"
 description = "Data annotation and structuring: from your own photos and videos to a trained object-detection model"
 readme = "README.md"
@@ -13,16 +13,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# jdas inspect runs models with ONNX Runtime (ADR 0006).
+# joda inspect runs models with ONNX Runtime (ADR 0006).
 inspect = [
     "onnxruntime>=1.20",
 ]
-# jdas quantize converts models with onnx and scores them with ONNX Runtime (ADR 0048).
+# joda quantize converts models with onnx and scores them with ONNX Runtime (ADR 0048).
 quantize = [
     "onnx>=1.17",
     "onnxruntime>=1.20",
 ]
-# jdas serve: the Dashboard's API (ADR 0012).
+# joda serve: the Dashboard's API (ADR 0012).
 dashboard = [
     "fastapi>=0.115",
     "segno>=1.6",
@@ -30,7 +30,7 @@ dashboard = [
 ]
 
 [project.scripts]
-jdas = "jdas.cli:main"
+joda = "joda.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]
@@ -50,14 +50,14 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# Only tests/test_*.py: a module such as src/jdas/reserve_test.py is code, not a test file.
+# Only tests/test_*.py: a module such as src/joda/reserve_test.py is code, not a test file.
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 
 [tool.ruff]
 line-length = 120
 src = ["src", "tests"]
-extend-exclude = ["demos", "jaco_files"]  # experiments and notes, not part of jdas
+extend-exclude = ["demos", "jaco_files"]  # experiments and notes, not part of joda
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "SIM"]
@@ -65,7 +65,7 @@ ignore = ["SIM108"]  # its one-line ternaries read worse than the if/else they r
 
 [tool.ruff.lint.flake8-bugbear]
 # Safe as defaults: FastAPI's way to declare a parameter, and a frozen dataclass.
-extend-immutable-calls = ["fastapi.Query", "jdas.trainers.base.Attach"]
+extend-immutable-calls = ["fastapi.Query", "joda.trainers.base.Attach"]
 
 [tool.ruff.lint.per-file-ignores]
 # B018: reading a property on its own is how a test makes it compute. SIM117: a nested
@@ -75,7 +75,7 @@ extend-immutable-calls = ["fastapi.Query", "jdas.trainers.base.Attach"]
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src"
-packages = ["jdas"]
+packages = ["joda"]
 check_untyped_defs = true
 plugins = ["pydantic.mypy"]  # reads the Dashboard's models' fields and defaults as pydantic does
 # The side programs run in the training tools' own environments (ADR 0031), with their imports.

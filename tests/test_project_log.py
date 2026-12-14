@@ -1,4 +1,4 @@
-"""The Project log (ADR 0016): annotate and add-to-pool append an event to jdas_log.jsonl when they end."""
+"""The Project log (ADR 0016): annotate and add-to-pool append an event to joda_log.jsonl when they end."""
 
 import json
 import zlib
@@ -8,12 +8,12 @@ import pytest
 from conftest import make_image
 from PIL import Image
 
-from jdas.add_to_pool import tool
-from jdas.box import Box
-from jdas.cli import main
-from jdas.pool import Pool
-from jdas.project import init_project
-from jdas.project_log import LOG_FILENAME, append_event, read_events
+from joda.add_to_pool import tool
+from joda.box import Box
+from joda.cli import main
+from joda.pool import Pool
+from joda.project import init_project
+from joda.project_log import LOG_FILENAME, append_event, read_events
 
 
 def noise(path, seed):
@@ -47,12 +47,12 @@ def test_add_to_pool_logs_what_it_added(tmp_path):
     folder = project(tmp_path)
     source = photos(tmp_path / "photos", 3)
 
-    tool.add_to_pool(source, folder / "pool", count=5, seed=7, command="jdas add-to-pool photos cats --count 5")
+    tool.add_to_pool(source, folder / "pool", count=5, seed=7, command="joda add-to-pool photos cats --count 5")
 
     [event] = events(folder)
     assert event["event"] == "add-to-pool"
     assert event | {"started": None, "ended": None} == {
-        "event": "add-to-pool", "started": None, "ended": None, "command": "jdas add-to-pool photos cats --count 5",
+        "event": "add-to-pool", "started": None, "ended": None, "command": "joda add-to-pool photos cats --count 5",
         "source": str(source.resolve()), "wanted": 5, "written": 3, "seed": 7,
     }
     assert event["started"] <= event["ended"]
@@ -114,7 +114,7 @@ def test_annotate_logs_what_the_session_did(tmp_path):
     assert event["event"] == "annotate"
     assert (event["annotated"], event["background"], event["skipped"], event["discarded"]) == (1, 1, 1, 1)
     assert event["added_labels"] == []
-    assert event["command"].startswith("jdas annotate")
+    assert event["command"].startswith("joda annotate")
 
 
 def test_annotate_logs_even_when_the_window_ends_in_an_error(tmp_path):
@@ -176,7 +176,7 @@ def test_the_dashboard_serves_the_log_with_wrong_fields_left_empty(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from jdas.dashboard.app import create_app
+    from joda.dashboard.app import create_app
 
     folder = project(tmp_path)
     append_event(folder / "pool", {"event": "add-to-pool", "started": "2026-11-21T10:00:00", "written": 5,
@@ -184,7 +184,7 @@ def test_the_dashboard_serves_the_log_with_wrong_fields_left_empty(tmp_path):
     append_event(folder / "pool", {"event": "rename-label"})  # not one the log knows
     append_event(folder / "pool", {"event": "annotate", "annotated": 2, "added_labels": ["bird", 3]})
     c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
-    c.cookies.set("jdas_token_8359", "t")
+    c.cookies.set("joda_token_8359", "t")
 
     log = c.get("/api/log").json()
 
@@ -210,7 +210,7 @@ def a_project_to_train(tmp_path):
     from helpers import a_pool
 
     pool = a_pool(tmp_path)
-    (tmp_path / "jdas_project.json").write_text("{}\n")
+    (tmp_path / "joda_project.json").write_text("{}\n")
     return pool
 
 
@@ -218,10 +218,10 @@ def dashboard_log(folder):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from jdas.dashboard.app import create_app
+    from joda.dashboard.app import create_app
 
     c = TestClient(create_app(folder, "t", 8359), base_url="http://127.0.0.1:8359")
-    c.cookies.set("jdas_token_8359", "t")
+    c.cookies.set("joda_token_8359", "t")
     return c.get("/api/log").json()
 
 
@@ -239,7 +239,7 @@ def test_train_logs_a_line_when_it_starts_and_one_when_it_ends(tmp_path):
     assert started["started"] == ended["started"] and ended["ended"]
     assert (ended["state"], ended["note"], ended["family"]) == ("finished", "first try", "yolo")
     assert ended["split"] == "test" and ended["map50_95"] == pytest.approx(1.0)
-    assert ended["command"].startswith("jdas train")
+    assert ended["command"].startswith("joda train")
 
 
 def test_the_dashboard_serves_a_run_as_one_event(tmp_path):
@@ -277,14 +277,14 @@ def test_a_run_in_another_runs_folder_is_not_logged(tmp_path):
 
 
 def test_a_run_that_started_and_never_ended_is_running_while_its_lock_is_held_and_crashed_after(tmp_path):
-    from jdas.lock import hold
+    from joda.lock import hold
 
     folder = project(tmp_path)
     run_dir = folder / "runs" / "001-yolo26m"
     run_dir.mkdir(parents=True)
     append_event(folder / "pool", {"event": "train-started", "run": "001-yolo26m", "started": "2026-11-28T10:00:00"})
 
-    with hold(run_dir / "jdas_train.lock", "jdas train", "{holder}"):
+    with hold(run_dir / "joda_train.lock", "joda train", "{holder}"):
         [running] = dashboard_log(folder)
     [crashed] = dashboard_log(folder)
 

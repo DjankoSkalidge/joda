@@ -3,9 +3,9 @@
 import pytest
 from conftest import make_image
 
-from jdas.box import Box
-from jdas.box_stats import ImageSizes, SizedBox, find_outliers, label_box_stats, size_spreads, stats_of
-from jdas.pool import Pool
+from joda.box import Box
+from joda.box_stats import ImageSizes, SizedBox, find_outliers, label_box_stats, size_spreads, stats_of
+from joda.pool import Pool
 
 
 def sized(image, w, h, cx=0.5, cy=0.5, image_w=100, image_h=100, index=0):

@@ -1,9 +1,9 @@
 import pytest
 from PIL import Image
 
-from jdas.box import Box
-from jdas.detector import Prediction
-from jdas.tiling import ios, merge, predict_tiles, tile_starts, tiles
+from joda.box import Box
+from joda.detector import Prediction
+from joda.tiling import ios, merge, predict_tiles, tile_starts, tiles
 
 
 def at(cx, cy, w, h, confidence=0.9, label="cat"):

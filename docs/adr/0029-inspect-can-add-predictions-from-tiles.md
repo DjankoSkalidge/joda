@@ -2,7 +2,7 @@
 
 A model sees an image letterboxed to its input size: a 4000×3000 photo inspected with a 640 model is shrunk about 6×, and a 30 px object becomes 5 px and is missed. Those small objects are often the Boxes still missing from a Pool.
 
-So inspect can also run the model on **tiles**: overlapping crops of the image the size of the model's input, at full resolution (`jdas/tiling.py`). `T` toggles it in the window, `jdas inspect --tiled` starts with it on, and `--tile-overlap` (0.05 to 0.75, default 0.2) sets how much of a tile the next one shares. A Prediction found on a tile is tagged ▪, and the status line counts them.
+So inspect can also run the model on **tiles**: overlapping crops of the image the size of the model's input, at full resolution (`joda/tiling.py`). `T` toggles it in the window, `joda inspect --tiled` starts with it on, and `--tile-overlap` (0.05 to 0.75, default 0.2) sets how much of a tile the next one shares. A Prediction found on a tile is tagged ▪, and the status line counts them.
 
 - **Added to the whole image's, never replacing them**: the model still runs on the whole image first, and a tile only adds what it finds that the whole image did not. The whole image's Predictions are the ones the run's threshold was measured on (ADR 0022).
 - **Cut objects are dropped**: a tile's Prediction touching one of the tile's inner edges (within 2 px) is of an object cut there. An object smaller than the overlap is always whole in a neighbouring tile; a larger one is left to the whole image.
@@ -17,7 +17,7 @@ So inspect can also run the model on **tiles**: overlapping crops of the image t
 
 ## Considered Options
 
-- **SAHI**: does all of this and more, but its base install adds OpenCV, matplotlib and shapely to a jdas whose core is numpy and Pillow, and it would still need a wrapper around our ONNX Runtime model. Its run-both-passes call would also not cache the whole image's pass apart.
+- **SAHI**: does all of this and more, but its base install adds OpenCV, matplotlib and shapely to a joda whose core is numpy and Pillow, and it would still need a wrapper around our ONNX Runtime model. Its run-both-passes call would also not cache the whole image's pass apart.
 - **Merging boxes into their union** (SAHI's greedy NMM): pieces of one object become one box, but the box can grow beyond the object. Dropping cut Predictions and keeping the whole image's is simpler to reason about; a prototype on real Pools could change this.
 - **A command of its own** (`rolling-window-inspect`): it would repeat every option of inspect; a toggle lets one image be compared with and without tiles.
 - **Tiles on the GPU in one batch**: faster, but needs a model exported with a dynamic batch size; left until tiles are found worth it.

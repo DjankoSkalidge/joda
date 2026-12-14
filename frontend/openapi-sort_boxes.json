@@ -328,8 +328,8 @@
     }
   },
   "info": {
-    "title": "jdas sort-boxes --remote",
-    "version": "see jdas"
+    "title": "joda sort-boxes --remote",
+    "version": "see joda"
   },
   "openapi": "3.1.0",
   "paths": {

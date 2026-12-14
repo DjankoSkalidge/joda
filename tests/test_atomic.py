@@ -3,7 +3,7 @@ import stat
 
 import pytest
 
-from jdas.atomic import atomic_replace
+from joda.atomic import atomic_replace
 
 
 @pytest.fixture

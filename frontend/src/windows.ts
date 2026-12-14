@@ -1,5 +1,5 @@
 // "Prefer Tk windows" (ADR 0047): annotate, inspect and Sort Boxes open in their Tkinter window on
-// this computer, as `jdas` commands, instead of over the Dashboard. A preference of whoever sits at
+// this computer, as `joda` commands, instead of over the Dashboard. A preference of whoever sits at
 // this browser, so it is kept here, not in the Project; it applies only while windows can open.
 import { createContext, useCallback, useContext } from "react";
 import {
@@ -10,7 +10,7 @@ import { useStored } from "./storage";
 
 /** The preference, kept in this browser and followed across its tabs. */
 export function usePreferWindows(): [boolean, (on: boolean) => void] {
-  return useStored("jdas-prefer-windows", (stored) => stored === "1", (on) => (on ? "1" : null));
+  return useStored("joda-prefer-windows", (stored) => stored === "1", (on) => (on ? "1" : null));
 }
 
 /** Whether the tools open in their window now, and what to call once one has started. */
@@ -26,7 +26,7 @@ type Answer<T> = Promise<{ data?: T; error?: unknown; response: Response }>;
 
 /**
  * Open a tool on this computer: over the Dashboard (`view`), or, with windows preferred, its window
- * as a `jdas` command (`window`). Both are refused at once as the command would be.
+ * as a `joda` command (`window`). Both are refused at once as the command would be.
  */
 export async function openHere<T>(
   inWindow: boolean,

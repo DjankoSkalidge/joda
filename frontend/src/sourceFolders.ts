@@ -35,7 +35,7 @@ export function withoutFolders(folders: SourceFolder[], off: string[]): string[]
 /** Switches changed on this page, kept in this browser until a newer run from the Pool appears. */
 export type Draft = { project: string; basedOn: string | null; off: string[] };
 
-const storageKey = (project: string) => `jdas.sourceFolders:${project}`;
+const storageKey = (project: string) => `joda.sourceFolders:${project}`;
 
 /** The draft saved for a Project in this browser, if any; storage may be missing or blocked. */
 export function loadDraft(project: string): Draft | null {

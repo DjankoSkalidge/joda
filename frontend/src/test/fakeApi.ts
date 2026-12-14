@@ -1,4 +1,4 @@
-// A stand-in for jdas serve: records every request the page sends and answers it.
+// A stand-in for joda serve: records every request the page sends and answers it.
 type Sent = { method: string; path: string; query: Record<string, string>; body: unknown };
 type Answer = { status?: number; body: unknown };
 type Handler = (request: Sent) => Answer | undefined;

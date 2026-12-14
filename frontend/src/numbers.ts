@@ -16,9 +16,9 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
-/** Why the Pool cannot be changed now: another jdas command holds it; null when none does. */
+/** Why the Pool cannot be changed now: another joda command holds it; null when none does. */
 export function poolBusy(pool: PoolSummary | undefined): string | null {
-  return pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another jdas command"}` : null;
+  return pool?.open_in ? `The Pool is open in ${pool.open_in.command ?? "another joda command"}` : null;
 }
 
 /** The runs with an ONNX export, newest first: those that can inspect, suggest and be quantized. */

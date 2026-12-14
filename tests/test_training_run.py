@@ -5,9 +5,9 @@ import json
 import pytest
 from helpers import a_run, run, training_set
 
-from jdas.cli import _build_parser
-from jdas.errors import JdasError
-from jdas.training_run import (
+from joda.cli import _build_parser
+from joda.errors import JodaError
+from joda.training_run import (
     FAMILIES,
     OPTIONS,
     base_model,
@@ -127,7 +127,7 @@ def test_model_names_get_pt_and_files_become_absolute(tmp_path):
     assert resolve_model("yolo26s") == "yolo26s.pt"
     assert resolve_model("yolo26s.pt") == "yolo26s.pt"
     assert resolve_model(str(weights)) == str(weights)
-    with pytest.raises(JdasError, match="no model file"):
+    with pytest.raises(JodaError, match="no model file"):
         resolve_model(str(tmp_path / "missing.pt"))
 
 
@@ -151,7 +151,7 @@ def test_rf_detr_weights_from_outside_a_run_are_refused(tmp_path):
     other_family = a_run(tmp_path, "001-yolo26m", "yolo26m.pt", family="yolo")
 
     for weights in (stray, other_family):
-        with pytest.raises(JdasError, match="size cannot be told"):
+        with pytest.raises(JodaError, match="size cannot be told"):
             resolve_model(str(weights), RF)
 
 
@@ -186,7 +186,7 @@ def a_tested_run(tmp_path, metrics, tests=()):
     onnx = run_dir / "weights" / "best.onnx"
     onnx.parent.mkdir(parents=True)
     onnx.write_bytes(b"onnx")
-    (run_dir / "jdas_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": metrics, "tests": list(tests)}))
+    (run_dir / "joda_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": metrics, "tests": list(tests)}))
     return onnx
 
 
@@ -223,21 +223,21 @@ def test_a_run_that_does_not_say_which_reserve_draw_it_trained_under_was_trained
 
 
 def test_run_state_reads_every_ending_from_the_folder(tmp_path):
-    from jdas.lock import hold
-    from jdas.training_run import RunState, run_state
+    from joda.lock import hold
+    from joda.training_run import RunState, run_state
 
     def folder(name, record=None, lock=None):
         run_dir = tmp_path / name
         run_dir.mkdir()
         if record is not None:
-            (run_dir / "jdas_train.json").write_text(json.dumps(record))
+            (run_dir / "joda_train.json").write_text(json.dumps(record))
         if lock is not None:
-            (run_dir / "jdas_train.lock").write_text(lock)
+            (run_dir / "joda_train.lock").write_text(lock)
         return run_dir
 
     tested = {"metrics": {"overall": {"label": "all"}}}
     running = folder("running")
-    with hold(running / "jdas_train.lock", None, "busy"):
+    with hold(running / "joda_train.lock", None, "busy"):
         assert run_state(running) is RunState.RUNNING
     assert run_state(folder("finished", tested)) is RunState.FINISHED
     assert run_state(folder("stopped", {"interrupted": True})) is RunState.STOPPED

@@ -1,4 +1,4 @@
-"""`jdas quantize`: a Quantized model of a run's ONNX export, scored as it is made (ADR 0048)."""
+"""`joda quantize`: a Quantized model of a run's ONNX export, scored as it is made (ADR 0048)."""
 
 import json
 
@@ -6,17 +6,17 @@ import numpy as np
 import pytest
 
 from conftest import make_image
-from jdas.cli import main
-from jdas.errors import JdasError
-from jdas.lock import hold
-from jdas.training_run import best_confidence, label_thresholds, run_of_model
+from joda.cli import main
+from joda.errors import JodaError
+from joda.lock import hold
+from joda.training_run import best_confidence, label_thresholds, run_of_model
 
 onnx = pytest.importorskip("onnx")
 pytest.importorskip("onnxruntime")
 
 from onnx import TensorProto, helper, numpy_helper  # noqa: E402
 
-from jdas.quantize import quantize_run  # noqa: E402
+from joda.quantize import quantize_run  # noqa: E402
 
 NAMES = {"names": "{0: 'cat', 1: 'dog'}", "task": "detect", "imgsz": "[64, 64]"}
 RUN = "001-yolo26n"
@@ -52,7 +52,7 @@ def a_project(tmp_path, exported=True):
     """A Project with one finished run: its own Training set (3 images per Split, one dog Box each) and its export."""
     project = tmp_path / "birds"
     project.mkdir()
-    (project / "jdas_project.json").write_text(json.dumps({"version": 1}))
+    (project / "joda_project.json").write_text(json.dumps({"version": 1}))
     run = project / "runs" / RUN
     training_set = run / "training_set"
     for split in ("train", "val", "test"):
@@ -64,7 +64,7 @@ def a_project(tmp_path, exported=True):
     (training_set / "data.yaml").write_text(
         'train: images/train\nval: images/val\ntest: images/test\nnames:\n  0: "cat"\n  1: "dog"\n')
     export = a_model(run / "weights" / "best.onnx") if exported else None
-    (run / "jdas_train.json").write_text(json.dumps({
+    (run / "joda_train.json").write_text(json.dumps({
         "family": "yolo", "trainer": "ultralytics", "labels": ["cat", "dog"], "settings": {"imgsz": 64},
         "training_set": str(training_set), "test_fingerprint": "abc123", "onnx": str(export) if export else None,
     }))
@@ -72,7 +72,7 @@ def a_project(tmp_path, exported=True):
 
 
 def quantized(project, said=None):
-    return quantize_run(project, RUN, "fp16", "jdas quantize birds 001-yolo26n",
+    return quantize_run(project, RUN, "fp16", "joda quantize birds 001-yolo26n",
                         say=(said.append if said is not None else lambda _: None))
 
 
@@ -82,8 +82,8 @@ def test_the_fp16_model_is_kept_in_the_runs_models_folder_with_its_record(tmp_pa
 
     folder = project / "runs" / RUN / "models" / "fp16"
     assert made.folder == folder
-    assert sorted(p.name for p in folder.iterdir()) == ["jdas_model.json", "model.onnx"]
-    record = json.loads((folder / "jdas_model.json").read_text())
+    assert sorted(p.name for p in folder.iterdir()) == ["joda_model.json", "model.onnx"]
+    record = json.loads((folder / "joda_model.json").read_text())
     assert record["version"] == 1
     assert record["precision"] == "fp16"
     assert record["from"] == "weights/best.onnx"
@@ -93,7 +93,7 @@ def test_the_fp16_model_is_kept_in_the_runs_models_folder_with_its_record(tmp_pa
     assert record["test"]["split"] == "test"
     assert record["test"]["test_fingerprint"] == "abc123"
     assert record["test"]["images"] == 3
-    assert record["test"]["scorer"] == "jdas"
+    assert record["test"]["scorer"] == "joda"
     assert record["test"]["overall"]["map50"] == pytest.approx(1.0)
     assert record["baseline"]["overall"]["map50"] == pytest.approx(1.0)
     # Nothing half made is left behind.
@@ -114,7 +114,7 @@ def test_inspect_and_suggestions_find_the_quantized_models_own_thresholds_and_it
     project = a_project(tmp_path)
     made = quantized(project)
     model = made.folder / "model.onnx"
-    record = json.loads((made.folder / "jdas_model.json").read_text())
+    record = json.loads((made.folder / "joda_model.json").read_text())
 
     dog = next(row for row in record["test"]["labels"] if row["label"] == "dog")
     assert label_thresholds(model) == {"dog": dog["own"]["confidence"]}
@@ -125,10 +125,10 @@ def test_inspect_and_suggestions_find_the_quantized_models_own_thresholds_and_it
 
 def test_making_it_again_replaces_the_one_before(tmp_path):
     project = a_project(tmp_path)
-    first = json.loads((quantized(project).folder / "jdas_model.json").read_text())
+    first = json.loads((quantized(project).folder / "joda_model.json").read_text())
     (project / "runs" / RUN / "models" / "fp16" / "stale.txt").write_text("from before")
 
-    second = json.loads((quantized(project).folder / "jdas_model.json").read_text())
+    second = json.loads((quantized(project).folder / "joda_model.json").read_text())
 
     folder = project / "runs" / RUN / "models" / "fp16"
     assert not (folder / "stale.txt").exists()
@@ -138,7 +138,7 @@ def test_making_it_again_replaces_the_one_before(tmp_path):
 
 def test_a_run_without_an_onnx_export_is_refused(tmp_path):
     project = a_project(tmp_path, exported=False)
-    with pytest.raises(JdasError, match="no ONNX export"):
+    with pytest.raises(JodaError, match="no ONNX export"):
         quantized(project)
     assert not (project / "runs" / RUN / "models").exists()
 
@@ -148,7 +148,7 @@ def test_a_run_whose_training_set_is_gone_is_refused(tmp_path):
 
     project = a_project(tmp_path)
     shutil.rmtree(project / "runs" / RUN / "training_set")
-    with pytest.raises(JdasError, match="Training set is gone"):
+    with pytest.raises(JodaError, match="Training set is gone"):
         quantized(project)
 
 
@@ -156,21 +156,21 @@ def test_it_waits_while_a_run_trains(tmp_path):
     project = a_project(tmp_path)
     other = project / "runs" / "002-yolo26m"
     other.mkdir()
-    with hold(other / "jdas_train.lock", "jdas train yolo birds", "{holder}"):
-        with pytest.raises(JdasError, match="training, testing or quantizing"):
+    with hold(other / "joda_train.lock", "joda train yolo birds", "{holder}"):
+        with pytest.raises(JodaError, match="training, testing or quantizing"):
             quantized(project)
 
 
 def test_it_waits_while_a_run_is_tested_or_quantized(tmp_path):
     project = a_project(tmp_path)
-    with hold(project / "runs" / RUN / "jdas_test.lock", "jdas test birds 001-yolo26n", "{holder}"):
-        with pytest.raises(JdasError, match="jdas test birds 001-yolo26n.*training, testing or quantizing"):
+    with hold(project / "runs" / RUN / "joda_test.lock", "joda test birds 001-yolo26n", "{holder}"):
+        with pytest.raises(JodaError, match="joda test birds 001-yolo26n.*training, testing or quantizing"):
             quantized(project)
 
 
 def test_an_unknown_run_is_refused(tmp_path):
-    with pytest.raises(JdasError, match="no Training run '009-yolo26x'"):
-        quantize_run(a_project(tmp_path), "009-yolo26x", "fp16", "jdas quantize")
+    with pytest.raises(JodaError, match="no Training run '009-yolo26x'"):
+        quantize_run(a_project(tmp_path), "009-yolo26x", "fp16", "joda quantize")
 
 
 def test_the_command_says_what_quantizing_cost(tmp_path, capsys):

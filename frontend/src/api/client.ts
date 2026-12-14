@@ -1,14 +1,14 @@
-// The typed client for jdas serve's API. Its types come from openapi.json (`npm run types`),
-// which jdas generates from its models, so a renamed field breaks this build (ADR 0012).
+// The typed client for joda serve's API. Its types come from openapi.json (`npm run types`),
+// which joda generates from its models, so a renamed field breaks this build (ADR 0012).
 import createClient from "openapi-fetch";
 import { detailOf } from "./errors";
-import { JDAS_HEADERS } from "./headers";
+import { JODA_HEADERS } from "./headers";
 
 export { detailOf };
 import type { components, paths } from "./schema";
 
 
-export const api = createClient<paths>({ baseUrl: window.location.origin, headers: JDAS_HEADERS });
+export const api = createClient<paths>({ baseUrl: window.location.origin, headers: JODA_HEADERS });
 
 type Schemas = components["schemas"];
 export type ProjectSummary = Schemas["ProjectSummary"];
@@ -60,8 +60,8 @@ export type ReshuffleRequest = Schemas["ReshuffleRequest"];
 /** Why a request got no data: not signed in (an old or missing link), or another error. */
 export type Problem = { kind: "signed-out" } | { kind: "error"; detail: string };
 
-/** What to do when jdas serve answers 401: its link signs the page in, and each start prints a new one. */
-export const SIGNED_OUT = "Not signed in: open the link that 'jdas serve' printed (each start of jdas serve prints a new one).";
+/** What to do when joda serve answers 401: its link signs the page in, and each start prints a new one. */
+export const SIGNED_OUT = "Not signed in: open the link that 'joda serve' printed (each start of joda serve prints a new one).";
 
 /** A Problem in words, for a note on the page. */
 export function problemText(problem: Problem): string {
@@ -85,6 +85,6 @@ export async function started<T>(
     if (response.status === 401) return { ok: false, detail: SIGNED_OUT };
     return { ok: false, detail: detailOf(response, error) };
   } catch {
-    return { ok: false, detail: "jdas serve is not answering" };
+    return { ok: false, detail: "joda serve is not answering" };
   }
 }

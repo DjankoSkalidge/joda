@@ -1,5 +1,5 @@
 // Where the image sits on the stage, and the maths between screen points and Boxes.
-// A Box is YOLO-style: centre, width and height, normalised to the image (0-1), as jdas stores it.
+// A Box is YOLO-style: centre, width and height, normalised to the image (0-1), as joda stores it.
 
 export type Size = { w: number; h: number };
 export type Point = { x: number; y: number };

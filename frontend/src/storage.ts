@@ -2,8 +2,8 @@
 // browsing): then nothing is read, and a choice lasts until the page is loaded again.
 //
 // The keys predate this module and keep their names, so values saved before stay found:
-// jdas-prefer-windows, jdas-annotate-on, jdas-sort-on, jdas-annotate-help-seen,
-// jdas.addToPool.<project path>, jdas.sourceFolders:<project path>. New keys: "jdas-" and kebab-case.
+// joda-prefer-windows, joda-annotate-on, joda-sort-on, joda-annotate-help-seen,
+// joda.addToPool.<project path>, joda.sourceFolders:<project path>. New keys: "joda-" and kebab-case.
 import { useEffect, useState } from "react";
 
 /** The stored text, or null when there is none or storage cannot be read. */

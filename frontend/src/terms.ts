@@ -178,7 +178,7 @@ export const TERM_GROUPS: TermGroup[] = [
       {
         term: "FP32, FP16, INT8",
         also: "precision of the numbers",
-        text: "How many bits each number of a model takes. FP32 is the export as trained; FP16 halves the file with about the same scores; INT8 quarters it and is fastest on a CPU, but can lose more. jdas makes FP16 so far.",
+        text: "How many bits each number of a model takes. FP32 is the export as trained; FP16 halves the file with about the same scores; INT8 quarters it and is fastest on a CPU, but can lose more. joda makes FP16 so far.",
       },
       {
         term: "GPU",

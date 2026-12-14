@@ -1,6 +1,6 @@
 """The Dashboard's buttons (ADR 0015): starting commands, stopping runs, the folder dialog and the defaults.
 
-The commands are started for real, as processes, but of a fake `jdas` that only
+The commands are started for real, as processes, but of a fake `joda` that only
 reports what it was asked to do.
 """
 
@@ -19,30 +19,30 @@ pytest.importorskip("fastapi")
 from conftest import make_image  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jdas.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD  # noqa: E402
-from jdas.box import Box  # noqa: E402
-from jdas.add_to_pool.tool import DEFAULT_MIN_SIZE  # noqa: E402
-from jdas.dashboard.app import create_app  # noqa: E402
-from jdas.dashboard.commands import Commands, is_jdas_train  # noqa: E402
-from jdas.inspection import DEFAULT_THRESHOLD, STATUSES  # noqa: E402
-from jdas.lock import hold, hold_pool  # noqa: E402
-from jdas.pool import DEFAULT_RESERVE_FRACTION, Pool  # noqa: E402
-from jdas.project import init_project  # noqa: E402
-from jdas.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL  # noqa: E402
-from jdas.training_run import FAMILIES, SETTINGS, family_options  # noqa: E402
+from joda.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD  # noqa: E402
+from joda.box import Box  # noqa: E402
+from joda.add_to_pool.tool import DEFAULT_MIN_SIZE  # noqa: E402
+from joda.dashboard.app import create_app  # noqa: E402
+from joda.dashboard.commands import Commands, is_joda_train  # noqa: E402
+from joda.inspection import DEFAULT_THRESHOLD, STATUSES  # noqa: E402
+from joda.lock import hold, hold_pool  # noqa: E402
+from joda.pool import DEFAULT_RESERVE_FRACTION, Pool  # noqa: E402
+from joda.project import init_project  # noqa: E402
+from joda.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL  # noqa: E402
+from joda.training_run import FAMILIES, SETTINGS, family_options  # noqa: E402
 
 TOKEN = "s3cret"
 PORT = 8359
 ORIGIN = f"http://127.0.0.1:{PORT}"
-CHANGE = {"Origin": ORIGIN, "X-Jdas": "1"}
+CHANGE = {"Origin": ORIGIN, "X-Joda": "1"}
 
 # Reports its arguments on stderr; as inspect, prints Marked images on stdout; "fail" makes it fail.
-FAKE_JDAS = """
+FAKE_JODA = """
 import json, sys
 args = sys.argv[1:]
 print(json.dumps(args), file=sys.stderr)
 if any("fail" in a for a in args):
-    print("jdas: error: it failed", file=sys.stderr)
+    print("joda: error: it failed", file=sys.stderr)
     sys.exit(1)
 if args[0] == "inspect":
     print("007.jpg")
@@ -61,17 +61,17 @@ if "--title=cancel" not in args:
     print("/home/someone/photos")
 """
 
-# A `jdas train` that holds its run's lock until a signal comes, and writes which one it was.
+# A `joda train` that holds its run's lock until a signal comes, and writes which one it was.
 FAKE_TRAIN = """
 import pathlib, signal, sys, time
-from jdas.lock import hold
+from joda.lock import hold
 run = pathlib.Path(sys.argv[2])
 def stop(signum, frame):
     (run / "signal").write_text(signal.Signals(signum).name)
     sys.exit(0)
 signal.signal(signal.SIGTERM, stop)
 signal.signal(signal.SIGINT, stop)
-with hold(run / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+with hold(run / "joda_train.lock", "joda train yolo cats -y", "busy"):
     (run / "ready").touch()
     time.sleep(30)
 """
@@ -90,9 +90,9 @@ def project(tmp_path):
 def commands(tmp_path):
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    (fakes / "jdas.py").write_text(FAKE_JDAS)
+    (fakes / "joda.py").write_text(FAKE_JODA)
     (fakes / "picker.py").write_text(FAKE_PICKER)
-    made = Commands(program=[sys.executable, str(fakes / "jdas.py")],
+    made = Commands(program=[sys.executable, str(fakes / "joda.py")],
                     picker=[sys.executable, str(fakes / "picker.py")], windows=None)
     yield made
     made.close()
@@ -101,7 +101,7 @@ def commands(tmp_path):
 def client(project, commands, **options):
     c = TestClient(create_app(project, TOKEN, PORT, page=project / "no-page", commands=commands, **options),
                    base_url=ORIGIN)
-    c.cookies.set(f"jdas_token_{PORT}", TOKEN)
+    c.cookies.set(f"joda_token_{PORT}", TOKEN)
     return c
 
 
@@ -156,7 +156,7 @@ def test_the_config_holds_the_defaults_the_commands_use(project, commands):
 def test_the_status_names_the_api_takes_are_inspects():
     from typing import get_args
 
-    from jdas.dashboard.models import StatusName
+    from joda.dashboard.models import StatusName
 
     assert list(get_args(StatusName)) == list(STATUSES)
 
@@ -165,11 +165,11 @@ def test_the_status_names_the_api_takes_are_inspects():
 
 
 @pytest.mark.parametrize("headers, content", [
-    ({"X-Jdas": "1"}, "json"),  # no Origin: not a browser's own fetch
-    ({"Origin": "http://127.0.0.1:3000", "X-Jdas": "1"}, "json"),  # another local page: it gets the cookie too
-    ({"Origin": "https://evil.example", "X-Jdas": "1"}, "json"),
-    ({"Origin": ORIGIN}, "json"),  # no X-Jdas
-    ({"Origin": ORIGIN, "X-Jdas": "1"}, "form"),  # what a plain HTML form can send
+    ({"X-Joda": "1"}, "json"),  # no Origin: not a browser's own fetch
+    ({"Origin": "http://127.0.0.1:3000", "X-Joda": "1"}, "json"),  # another local page: it gets the cookie too
+    ({"Origin": "https://evil.example", "X-Joda": "1"}, "json"),
+    ({"Origin": ORIGIN}, "json"),  # no X-Joda
+    ({"Origin": ORIGIN, "X-Joda": "1"}, "form"),  # what a plain HTML form can send
 ])
 def test_only_the_dashboards_own_page_can_start_a_command(project, commands, headers, content):
     c = client(project, commands)
@@ -245,7 +245,7 @@ def test_a_failed_command_keeps_its_exit_code_and_error(project, commands, tmp_p
         "source": str(tmp_path), "count": 5, "ignore": ["fail"]}))
 
     assert detail["exit_code"] == 1
-    assert "jdas: error: it failed" in detail["stderr"]
+    assert "joda: error: it failed" in detail["stderr"]
     assert [cmd["id"] for cmd in c.get("/api/commands").json()] == [detail["id"]]
 
 
@@ -259,14 +259,14 @@ def test_an_unknown_command_is_not_found(project, commands):
 def test_a_pool_open_in_another_command_refuses_at_once_and_says_who(project, commands, tmp_path):
     c = client(project, commands)
 
-    with hold_pool(project / "pool", "jdas annotate cats"):
+    with hold_pool(project / "pool", "joda annotate cats"):
         annotate = post(c, "/api/commands/annotate")
         adding = post(c, "/api/commands/add-to-pool", {"source": str(tmp_path), "count": 5})
         summary = c.get("/api/project").json()["pool"]
 
     assert annotate.status_code == adding.status_code == 409
-    assert "jdas annotate cats" in annotate.json()["detail"]
-    assert summary["open_in"]["command"] == "jdas annotate cats"
+    assert "joda annotate cats" in annotate.json()["detail"]
+    assert summary["open_in"]["command"] == "joda annotate cats"
     assert summary["open_in"]["pid"] == os.getpid()
     assert c.get("/api/project").json()["pool"]["open_in"] is None  # not kept from the cache
     assert commands.list() == []
@@ -318,7 +318,7 @@ def test_an_empty_upload_is_refused_and_leaves_nothing(project, commands):
 @pytest.mark.parametrize("headers", [
     {"Content-Type": "application/json"},
     {"Content-Type": "text/plain"},
-    {"X-Jdas": "0"},
+    {"X-Joda": "0"},
     {"Origin": "http://127.0.0.1:9999"},
 ])
 def test_an_upload_needs_the_pages_own_headers(project, commands, headers):
@@ -337,10 +337,10 @@ def test_the_upload_rules_do_not_open_other_endpoints_to_files(project, commands
 def test_an_upload_to_a_pool_open_elsewhere_is_refused_at_once(project, commands):
     c = client(project, commands)
 
-    with hold_pool(project / "pool", "jdas annotate cats"):
+    with hold_pool(project / "pool", "joda annotate cats"):
         response = upload(c, "a.jpg")
 
-    assert response.status_code == 409 and "jdas annotate cats" in response.json()["detail"]
+    assert response.status_code == 409 and "joda annotate cats" in response.json()["detail"]
     assert commands.list() == [] and uploads_left(commands) == []
 
 
@@ -405,7 +405,7 @@ def test_annotate_can_suggest_boxes_with_a_runs_model(project, commands):
 
 def test_annotate_refuses_to_suggest_with_a_run_without_an_onnx_model(project, commands):
     (project / "runs" / "001-yolo26m").mkdir(parents=True)
-    (project / "runs" / "001-yolo26m" / "jdas_train.json").write_text("{}")
+    (project / "runs" / "001-yolo26m" / "joda_train.json").write_text("{}")
 
     response = post(client(project, commands), "/api/commands/annotate", {"suggest_from": "001-yolo26m",
                                                                          "remote": True})
@@ -441,7 +441,7 @@ def test_without_a_display_no_window_opens_and_the_config_says_why(project, tmp_
 
 # --- annotate on another device (ADR 0036) ------------------------------------------------------
 
-# A `jdas annotate --remote` that prints its link and serves until Ctrl+C (SIGINT), which it writes down.
+# A `joda annotate --remote` that prints its link and serves until Ctrl+C (SIGINT), which it writes down.
 FAKE_REMOTE = """
 import json, pathlib, signal, sys, time
 args = sys.argv[1:]
@@ -492,7 +492,7 @@ def test_stop_ends_annotate_on_another_device_as_ctrl_c_does(project, remote):
     id = post(c, "/api/commands/annotate", {"remote": True}).json()["id"]
     wait_for(project / "pool" / "ready")
 
-    stopped = c.post(f"/api/commands/{id}/stop", headers=CHANGE)  # sends nothing: X-Jdas is enough
+    stopped = c.post(f"/api/commands/{id}/stop", headers=CHANGE)  # sends nothing: X-Joda is enough
     remote.wait(id, timeout=30)
 
     assert stopped.status_code == 202, stopped.text
@@ -676,11 +676,11 @@ def test_train_refuses_while_another_run_is_running(project, commands):
     running = project / "runs" / "001-yolo26m"
     running.mkdir()
 
-    with hold(running / "jdas_train.lock", "jdas train yolo cats -y", "busy"):
+    with hold(running / "joda_train.lock", "joda train yolo cats -y", "busy"):
         response = post(client(project, commands), "/api/commands/train", {"family": "yolo"})
 
     assert response.status_code == 409
-    assert "jdas train yolo cats -y" in response.json()["detail"]
+    assert "joda train yolo cats -y" in response.json()["detail"]
 
 
 # --- inspect ----------------------------------------------------------------------------------
@@ -700,7 +700,7 @@ def exported_run(project, name="001-yolo26m", test_split=True, pool=None):
     onnx = run / "weights" / "best.onnx"
     onnx.write_bytes(b"onnx")
     record = {"training_set": str(training_set), "onnx": str(onnx), "pool": str(pool.resolve()) if pool else None}
-    (run / "jdas_train.json").write_text(json.dumps(record))
+    (run / "joda_train.json").write_text(json.dumps(record))
     return run
 
 
@@ -801,13 +801,13 @@ def test_inspect_needs_an_onnx_model(project, commands):
 
 
 def quantized(run, precision="fp16", fingerprint="abc123"):
-    """A Quantized model in `run`, as jdas quantize leaves it."""
+    """A Quantized model in `run`, as joda quantize leaves it."""
     folder = run / "models" / precision
     folder.mkdir(parents=True)
     (folder / "model.onnx").write_bytes(b"half")
     overall = {"label": "all", "images": 3, "instances": 3, "precision": 0.9, "recall": 0.8, "map50": 0.6,
                "map50_95": 0.269, "f1": 0.85}
-    (folder / "jdas_model.json").write_text(json.dumps({
+    (folder / "joda_model.json").write_text(json.dumps({
         "version": 1, "made": "2026-12-02T10:15:00", "precision": precision, "size_bytes": 4,
         "test": {"split": "test", "test_fingerprint": fingerprint, "overall": overall, "labels": [],
                  "confidence": 0.35},
@@ -816,7 +816,7 @@ def quantized(run, precision="fp16", fingerprint="abc123"):
     return folder / "model.onnx"
 
 
-def test_quantize_starts_jdas_quantize_on_the_run(project, commands):
+def test_quantize_starts_joda_quantize_on_the_run(project, commands):
     run = exported_run(project)
     c = client(project, commands)
 
@@ -831,12 +831,12 @@ def test_quantize_is_refused_while_a_run_trains_or_is_tested_and_for_a_run_witho
     other = exported_run(project, "002-yolo26m")
     c = client(project, commands)
 
-    with hold(other / "jdas_test.lock", "jdas test cats 002-yolo26m", "{holder}"):
+    with hold(other / "joda_test.lock", "joda test cats 002-yolo26m", "{holder}"):
         busy = post(c, "/api/commands/quantize", {"run": run.name})
     (other / "weights" / "best.onnx").unlink()
     no_export = post(c, "/api/commands/quantize", {"run": other.name})
 
-    assert busy.status_code == 409 and "jdas test cats 002-yolo26m" in busy.json()["detail"]
+    assert busy.status_code == 409 and "joda test cats 002-yolo26m" in busy.json()["detail"]
     assert no_export.status_code == 409 and "no ONNX model to quantize" in no_export.json()["detail"]
     assert post(c, "/api/commands/quantize", {"run": "nothing"}).status_code == 404
     assert post(c, "/api/commands/quantize", {"run": run.name, "precision": "int4"}).status_code == 422
@@ -846,8 +846,8 @@ def test_quantize_is_refused_while_a_run_trains_or_is_tested_and_for_a_run_witho
 def test_the_precisions_the_api_takes_are_the_ones_quantize_makes():
     from typing import get_args
 
-    from jdas.dashboard.models import Precision
-    from jdas.quantize import PRECISIONS
+    from joda.dashboard.models import Precision
+    from joda.quantize import PRECISIONS
 
     assert get_args(Precision) == PRECISIONS
 
@@ -894,7 +894,7 @@ def test_a_run_shows_its_quantized_models_with_their_scores_against_the_export(p
 def test_a_quantized_model_with_an_unreadable_record_shows_without_scores(project, commands):
     run = exported_run(project)
     model = quantized(run)
-    (model.parent / "jdas_model.json").write_text("{not json")
+    (model.parent / "joda_model.json").write_text("{not json")
 
     [shown] = client(project, commands).get(f"/api/runs/{run.name}").json()["quantized_models"]
 
@@ -905,9 +905,9 @@ def test_a_run_being_quantized_says_so_apart_from_being_tested(project, commands
     run = exported_run(project)
     c = client(project, commands)
 
-    with hold(run / "jdas_test.lock", f"jdas quantize --precision fp16 -- {project} {run.name}", "{holder}"):
+    with hold(run / "joda_test.lock", f"joda quantize --precision fp16 -- {project} {run.name}", "{holder}"):
         [quantizing] = c.get("/api/runs").json()
-    with hold(run / "jdas_test.lock", f"jdas test -- {project} {run.name}", "{holder}"):
+    with hold(run / "joda_test.lock", f"joda test -- {project} {run.name}", "{holder}"):
         [testing] = c.get("/api/runs").json()
 
     assert (quantizing["testing"], quantizing["quantizing"]) == (True, True)
@@ -919,8 +919,8 @@ def test_a_run_being_quantized_says_so_apart_from_being_tested(project, commands
 
 @pytest.fixture
 def start_train(project, tmp_path):
-    """Start a fake `jdas train` that holds a run's lock: in a session of its own, or in ours."""
-    script = tmp_path / "bin" / "jdas"
+    """Start a fake `joda train` that holds a run's lock: in a session of its own, or in ours."""
+    script = tmp_path / "bin" / "joda"
     script.parent.mkdir()
     script.write_text(FAKE_TRAIN)
     processes = []
@@ -973,11 +973,11 @@ def test_stop_refuses_a_run_that_is_not_running_or_a_lock_held_by_something_else
     other.mkdir()
 
     not_running = post(c, "/api/runs/001-yolo26m/stop", {"mode": "skip-test"})
-    with hold(other / "jdas_train.lock", "jdas train yolo cats -y", "busy"):  # held by pytest, not jdas train
+    with hold(other / "joda_train.lock", "joda train yolo cats -y", "busy"):  # held by pytest, not joda train
         not_train = post(c, "/api/runs/002-yolo26m/stop", {"mode": "skip-test"})
 
     assert not_running.status_code == 409 and "not running" in not_running.json()["detail"]
-    assert not_train.status_code == 409 and "no longer a jdas train" in not_train.json()["detail"]
+    assert not_train.status_code == 409 and "no longer a joda train" in not_train.json()["detail"]
     assert post(c, "/api/runs/nothing/stop", {"mode": "test"}).status_code == 404
 
 
@@ -994,7 +994,7 @@ def test_delete_removes_a_finished_runs_folder_and_nothing_else(project, command
     run = project / "runs" / "001-yolo26m"
     (run / "weights").mkdir(parents=True)
     (run / "weights" / "best.pt").write_bytes(b"weights")
-    (run / "jdas_train.json").write_text(json.dumps({"training_set": str(outside)}))
+    (run / "joda_train.json").write_text(json.dumps({"training_set": str(outside)}))
     keep = project / "runs" / "002-yolo26m"
     keep.mkdir()
     c = client(project, commands)
@@ -1008,11 +1008,11 @@ def test_delete_removes_a_finished_runs_folder_and_nothing_else(project, command
 
 
 def test_delete_leaves_a_line_in_the_project_log_saying_what_the_run_was(project, commands):
-    from jdas.project_log import read_events
+    from joda.project_log import read_events
 
     run = project / "runs" / "001-yolo26m"
     run.mkdir(parents=True)
-    (run / "jdas_train.json").write_text(json.dumps({
+    (run / "joda_train.json").write_text(json.dumps({
         "family": "yolo", "model": "yolo26m.pt", "note": "first try", "date": "2026-11-03T10:00:00",
         "metrics": {"split": "test", "overall": {"label": "all", "images": 10, "instances": 12, "precision": 0.9,
                                                 "recall": 0.8, "map50": 0.85, "map50_95": 0.61, "f1": 0.84}},
@@ -1030,7 +1030,7 @@ def test_delete_leaves_a_line_in_the_project_log_saying_what_the_run_was(project
 def test_delete_takes_a_crashed_run_whose_lock_was_left_behind(project, commands):
     run = project / "runs" / "001-yolo26m"
     run.mkdir(parents=True)
-    (run / "jdas_train.lock").write_text('{"pid": 1, "started": null, "command": "jdas train"}\n')
+    (run / "joda_train.lock").write_text('{"pid": 1, "started": null, "command": "joda train"}\n')
 
     assert delete(client(project, commands), "001-yolo26m").status_code == 204
     assert not run.exists()
@@ -1049,7 +1049,7 @@ def test_delete_of_an_unknown_run_is_404(project, commands):
     assert delete(client(project, commands), "nothing").status_code == 404
 
 
-@pytest.mark.parametrize("headers", [{"X-Jdas": ""}, {"Origin": "http://127.0.0.1:9999"}])
+@pytest.mark.parametrize("headers", [{"X-Joda": ""}, {"Origin": "http://127.0.0.1:9999"}])
 def test_only_the_dashboards_own_page_can_delete_a_run(project, commands, headers):
     run = project / "runs" / "001-yolo26m"
     run.mkdir(parents=True)
@@ -1067,7 +1067,7 @@ def test_a_run_names_the_runs_that_started_from_its_weights(project, commands):
         ("004-fresh", {"pretrained": "/cache/yolo26m.pt", "model": "yolo26m.pt"}),
     ]:
         (project / "runs" / name).mkdir()
-        (project / "runs" / name / "jdas_train.json").write_text(json.dumps(record))
+        (project / "runs" / name / "joda_train.json").write_text(json.dumps(record))
 
     detail = client(project, commands).get("/api/runs/001-yolo26m").json()
 
@@ -1075,15 +1075,15 @@ def test_a_run_names_the_runs_that_started_from_its_weights(project, commands):
 
 
 @pytest.mark.parametrize("args, expected", [
-    (["/usr/bin/python3", "/home/x/.venv/bin/jdas", "train", "yolo", "cats"], True),
-    (["/usr/bin/python3", "-m", "jdas", "train", "yolo", "cats"], True),
-    (["/usr/bin/python3", "-m", "jdas", "annotate", "cats"], False),
+    (["/usr/bin/python3", "/home/x/.venv/bin/joda", "train", "yolo", "cats"], True),
+    (["/usr/bin/python3", "-m", "joda", "train", "yolo", "cats"], True),
+    (["/usr/bin/python3", "-m", "joda", "annotate", "cats"], False),
     (["/usr/bin/python3", "-m", "pytest", "tests"], False),
     (["vim", "train"], False),
     ([], False),
 ])
-def test_is_jdas_train(args, expected):
-    assert is_jdas_train(args) is expected
+def test_is_joda_train(args, expected):
+    assert is_joda_train(args) is expected
 
 
 def test_the_signals_reach_a_train_started_as_the_dashboard_starts_it():
@@ -1118,11 +1118,11 @@ def a_run_with_weights(project, name="001-yolo26m"):
     run = project / "runs" / name
     (run / "weights").mkdir(parents=True)
     (run / "weights" / "best.pt").write_bytes(b"weights")
-    (run / "jdas_train.json").write_text(json.dumps({"family": "yolo", "labels": ["cat", "dog"]}))
+    (run / "joda_train.json").write_text(json.dumps({"family": "yolo", "labels": ["cat", "dog"]}))
     return run
 
 
-def test_test_starts_jdas_test_on_the_runs_named(project, commands):
+def test_test_starts_joda_test_on_the_runs_named(project, commands):
     a_run_with_weights(project, "001-yolo26m")
     a_run_with_weights(project, "002-yolo26m")
     c = client(project, commands)
@@ -1137,19 +1137,19 @@ def test_test_is_refused_while_a_run_trains_or_is_tested_and_for_a_run_without_w
     (project / "runs" / "002-yolo26m").mkdir()
     c = client(project, commands)
 
-    with hold(project / "runs" / "002-yolo26m" / "jdas_test.lock", "jdas test cats 002-yolo26m", "{holder}"):
+    with hold(project / "runs" / "002-yolo26m" / "joda_test.lock", "joda test cats 002-yolo26m", "{holder}"):
         busy = post(c, "/api/commands/test", {"runs": [run.name]})
     no_weights = post(c, "/api/commands/test", {"runs": ["002-yolo26m"]})
 
-    assert busy.status_code == 409 and "jdas test cats 002-yolo26m" in busy.json()["detail"]
+    assert busy.status_code == 409 and "joda test cats 002-yolo26m" in busy.json()["detail"]
     assert no_weights.status_code == 400 and "no weights/best.pt" in no_weights.json()["detail"]
     assert post(c, "/api/commands/test", {"runs": ["nothing"]}).status_code == 404
     assert post(c, "/api/commands/test", {"runs": []}).status_code == 422
 
 
 def test_test_is_refused_for_a_run_from_an_earlier_reserve_draw(project, commands):
-    from jdas.box import Box
-    from jdas.pool import Pool, TestReserve
+    from joda.box import Box
+    from joda.pool import Pool, TestReserve
 
     a_run_with_weights(project)  # its record does not say: draw 1
     pool = Pool.create(project / "pool", ["cat", "dog"], {"a.jpg": [Box("cat", 0.5, 0.5, 0.2, 0.2)]},
@@ -1168,7 +1168,7 @@ def test_delete_refuses_a_run_being_tested(project, commands):
     run = a_run_with_weights(project)
     c = client(project, commands)
 
-    with hold(run / "jdas_test.lock", "jdas test cats 001-yolo26m", "{holder}"):
+    with hold(run / "joda_test.lock", "joda test cats 001-yolo26m", "{holder}"):
         assert c.get("/api/runs").json()[0]["testing"] is True
         refused = delete(c, run.name)
 
@@ -1181,7 +1181,7 @@ def test_a_run_shows_its_newest_test_and_lists_every_test(project, commands):
     run = a_run_with_weights(project)
     scores = {"precision": 0.8, "recall": 0.7, "map50": 0.85, "map50_95": 0.5}
     newer = {**scores, "map50_95": 0.6, "f1": 0.7}
-    (run / "jdas_train.json").write_text(json.dumps({
+    (run / "joda_train.json").write_text(json.dumps({
         "family": "yolo", "labels": ["cat"], "ended": "2026-11-20T10:00:00", "test_fingerprint": "old",
         "metrics": {"split": "test", "overall": {"label": "all", "images": 9, "instances": 9, **scores},
                     "labels": [{"label": "cat", "images": 9, "instances": 9, **scores}]},
@@ -1208,8 +1208,8 @@ def test_a_run_shows_its_newest_test_and_lists_every_test(project, commands):
 
 def a_pool_to_reshuffle(project):
     """Ten images with Boxes not reserved, and one reserved: a draw at 10 % takes one of the ten."""
-    from jdas.box import Box
-    from jdas.pool import Pool, TestReserve
+    from joda.box import Box
+    from joda.pool import Pool, TestReserve
 
     names = [f"{n:03d}.jpg" for n in range(3, 13)]
     boxes = {name: [Box("cat", 0.5, 0.5, 0.2, 0.2)] for name in [*names, "r.jpg"]}
@@ -1231,7 +1231,7 @@ def test_the_reshuffle_preview_says_what_would_move_and_which_runs_stop_being_sc
     assert commands.list() == []  # nothing was drawn or started
 
 
-def test_reshuffle_starts_jdas_reshuffle_without_asking(project, commands):
+def test_reshuffle_starts_joda_reshuffle_without_asking(project, commands):
     a_pool_to_reshuffle(project)
     c = client(project, commands)
 
@@ -1245,15 +1245,15 @@ def test_reshuffle_is_refused_while_the_pool_is_open_or_a_run_trains_or_is_teste
     run = a_run_with_weights(project)
     c = client(project, commands)
 
-    with hold_pool(project / "pool", "jdas annotate cats"):
+    with hold_pool(project / "pool", "joda annotate cats"):
         pool_open = [c.get("/api/reshuffle"), post(c, "/api/commands/reshuffle")]
-    with hold(run / "jdas_test.lock", "jdas test cats 001-yolo26m", "{holder}"):
+    with hold(run / "joda_test.lock", "joda test cats 001-yolo26m", "{holder}"):
         testing = [c.get("/api/reshuffle"), post(c, "/api/commands/reshuffle")]
 
     for answer in pool_open:
-        assert answer.status_code == 409 and "jdas annotate cats" in answer.json()["detail"]
+        assert answer.status_code == 409 and "joda annotate cats" in answer.json()["detail"]
     for answer in testing:
-        assert answer.status_code == 409 and "jdas test cats 001-yolo26m" in answer.json()["detail"]
+        assert answer.status_code == 409 and "joda test cats 001-yolo26m" in answer.json()["detail"]
     assert commands.list() == []
 
 
@@ -1314,8 +1314,8 @@ def test_reshuffle_settings_outside_0_to_below_1_are_refused(project, commands, 
 
 
 def with_dog_boxes(project):
-    from jdas.box import Box
-    from jdas.pool import Pool
+    from joda.box import Box
+    from joda.pool import Pool
 
     pool = Pool.open(project / "pool")
     pool.save_annotation("001.jpg", [Box("dog", 0.5, 0.5, 0.2, 0.2)])
@@ -1349,7 +1349,7 @@ def test_sort_boxes_is_refused_at_once_as_the_command_would(project, commands, b
 
 
 def test_sort_boxes_with_nothing_unset_is_refused(project, commands):
-    from jdas.box import Box
+    from joda.box import Box
 
     pool = with_dog_boxes(project)
     dog = Box("dog", 0.5, 0.5, 0.2, 0.2)
@@ -1363,13 +1363,13 @@ def test_the_config_gives_the_choices_an_attribute_has(project, commands):
 
 
 def test_the_log_shows_attribute_changes_and_sort_sessions(project, commands):
-    from jdas.project_log import append_event
+    from joda.project_log import append_event
 
     append_event(project / "pool", {"event": "attribute", "action": "add", "started": "2026-11-29T09:00:00",
-                                    "ended": "2026-11-29T09:00:00", "command": "jdas attribute add", "label": "dog",
+                                    "ended": "2026-11-29T09:00:00", "command": "joda attribute add", "label": "dog",
                                     "attribute": "size", "choices": ["big", "small"], "boxes": 0})
     append_event(project / "pool", {"event": "sort-boxes", "started": "2026-11-29T10:00:00",
-                                    "ended": "2026-11-29T10:05:00", "command": "jdas sort-boxes", "label": "dog",
+                                    "ended": "2026-11-29T10:05:00", "command": "joda sort-boxes", "label": "dog",
                                     "attribute": "size", "sorted": 3, "deleted": 1, "skipped": 0, "left": 2})
     added, sorted_ = client(project, commands).get("/api/log").json()[-2:]
 

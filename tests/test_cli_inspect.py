@@ -4,11 +4,11 @@ from pathlib import Path
 import pytest
 from conftest import make_image
 
-from jdas.box import Box
-from jdas.cli import main
-from jdas.detector import ModelUnavailable, Prediction
-from jdas.inspection import GroundTruthStatus
-from jdas.pool import Pool, TestReserve
+from joda.box import Box
+from joda.cli import main
+from joda.detector import ModelUnavailable, Prediction
+from joda.inspection import GroundTruthStatus
+from joda.pool import Pool, TestReserve
 
 
 class FakeDetector:
@@ -54,7 +54,7 @@ def a_run_with_confidence(tmp_path, confidence):
     onnx = run_dir / "weights" / "best.onnx"
     onnx.parent.mkdir(parents=True)
     onnx.write_bytes(b"onnx")
-    (run_dir / "jdas_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": {"confidence": confidence}}))
+    (run_dir / "joda_train.json").write_text(json.dumps({"onnx": str(onnx), "metrics": {"confidence": confidence}}))
     return onnx
 
 
@@ -132,7 +132,7 @@ def test_a_pool_offers_its_ground_truth(tmp_path, capsys):
     assert ui.session.has_ground_truth
     assert ui.session.ground_truth_status == GroundTruthStatus.ANNOTATED
     assert ui.labels == ["cat", "dog", "bird"]  # model's Labels first, then the Pool's others
-    assert "jdas_metadata.json" in capsys.readouterr().err
+    assert "joda_metadata.json" in capsys.readouterr().err
 
 
 def test_a_training_set_split_offers_its_yolo_labels(tmp_path, capsys):
@@ -174,7 +174,7 @@ def test_an_unusable_model_is_an_error(tmp_path, capsys):
 
     assert code == 1
     assert ui.session is None
-    assert "jdas: error: no model file at best.onnx" in capsys.readouterr().err
+    assert "joda: error: no model file at best.onnx" in capsys.readouterr().err
 
 
 def test_a_threshold_out_of_range_is_refused(tmp_path, capsys):
@@ -286,7 +286,7 @@ def test_closing_prints_where_it_stopped_with_a_command_to_continue(tmp_path, ca
     err = capsys.readouterr().err
     assert (
         f"Stopped at 2.jpg (3 of 5); to continue: "
-        f"jdas inspect best.onnx {tmp_path} --min-confidence 0.4 --start-from 2.jpg"
+        f"joda inspect best.onnx {tmp_path} --min-confidence 0.4 --start-from 2.jpg"
     ) in err
 
 
@@ -297,7 +297,7 @@ def test_the_command_to_continue_replaces_an_earlier_start_from(tmp_path, capsys
     run_stepping(["inspect", "best.onnx", str(tmp_path), "--start-from=1.jpg"], steps=2)
 
     err = capsys.readouterr().err
-    assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from 3.jpg" in err
+    assert f"to continue: joda inspect best.onnx {tmp_path} --start-from 3.jpg" in err
 
 
 def test_start_from_an_image_not_in_the_folder_is_an_error(tmp_path, capsys):
@@ -406,20 +406,20 @@ def test_the_command_to_continue_follows_whether_only_mistakes_was_on_at_the_end
         return FakeDetector()
 
     main(["inspect", "best.onnx", str(tmp_path)], inspect_ui=TogglingUI(), load_model=load)
-    assert f"to continue: jdas inspect best.onnx {tmp_path} --mistakes --start-from a.jpg" in capsys.readouterr().err
+    assert f"to continue: joda inspect best.onnx {tmp_path} --mistakes --start-from a.jpg" in capsys.readouterr().err
 
     main(["inspect", "best.onnx", str(tmp_path), "--mistakes"], inspect_ui=TogglingUI(), load_model=load)
-    assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from a.jpg" in capsys.readouterr().err
+    assert f"to continue: joda inspect best.onnx {tmp_path} --start-from a.jpg" in capsys.readouterr().err
 
 
 def test_the_command_to_continue_puts_its_options_before_a_double_dash(tmp_path, capsys):
-    # The Dashboard starts inspect as: jdas inspect [options] -- MODEL FOLDER
+    # The Dashboard starts inspect as: joda inspect [options] -- MODEL FOLDER
     _pool_with_every_type(tmp_path)
 
     main(["inspect", "--", "best.onnx", str(tmp_path)], inspect_ui=TogglingUI(),
          load_model=lambda model, min_score: FakeDetector())
 
-    assert f"to continue: jdas inspect --mistakes --start-from a.jpg -- best.onnx {tmp_path}" in capsys.readouterr().err
+    assert f"to continue: joda inspect --mistakes --start-from a.jpg -- best.onnx {tmp_path}" in capsys.readouterr().err
 
 
 # --- --test-reserve (ADR 0027) ---------------------------------------------------------------
@@ -536,7 +536,7 @@ def test_the_command_to_continue_follows_whether_tiles_were_on_at_the_end(tmp_pa
         return FakeDetector()
 
     main(["inspect", "best.onnx", str(tmp_path)], inspect_ui=TileTogglingUI(), load_model=load)
-    assert f"to continue: jdas inspect best.onnx {tmp_path} --tiled --start-from a.jpg" in capsys.readouterr().err
+    assert f"to continue: joda inspect best.onnx {tmp_path} --tiled --start-from a.jpg" in capsys.readouterr().err
 
     main(["inspect", "best.onnx", str(tmp_path), "--tiled"], inspect_ui=TileTogglingUI(), load_model=load)
-    assert f"to continue: jdas inspect best.onnx {tmp_path} --start-from a.jpg" in capsys.readouterr().err
+    assert f"to continue: joda inspect best.onnx {tmp_path} --start-from a.jpg" in capsys.readouterr().err

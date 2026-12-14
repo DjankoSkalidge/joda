@@ -23,7 +23,7 @@ export function usePoll<T>(load: () => Promise<Polled<T>>, seconds: number): Pol
         const next = await load();
         if (live) setState((previous) => ({ data: next.data ?? previous.data, problem: next.problem }));
       } catch {
-        if (live) setState((previous) => ({ ...previous, problem: { kind: "error", detail: "jdas serve is not answering" } }));
+        if (live) setState((previous) => ({ ...previous, problem: { kind: "error", detail: "joda serve is not answering" } }));
       }
     };
     tickRef.current = () => void tick();

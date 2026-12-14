@@ -4,12 +4,12 @@ import json
 
 from conftest import make_image
 
-from jdas.box import Box
-from jdas.cli import main
-from jdas.detector import Prediction
-from jdas.pool import Pool, TestReserve
-from jdas.scoring import label_boxes
-from jdas.trainers.base import Predicted, StopWithoutTesting
+from joda.box import Box
+from joda.cli import main
+from joda.detector import Prediction
+from joda.pool import Pool, TestReserve
+from joda.scoring import label_boxes
+from joda.trainers.base import Predicted, StopWithoutTesting
 
 DATA_YAML = 'train: images/train\nval: images/val\ntest: images/test\nnames:\n  0: "cat"\n  1: "dog"\n'
 
@@ -45,7 +45,7 @@ def a_run(runs, name, model, family="rf-detr", imgsz=576):
     weights = runs / name / "weights"
     weights.mkdir(parents=True)
     (weights / "checkpoint_best_total.pth").write_bytes(b"total")
-    (runs / name / "jdas_train.json").write_text(json.dumps(
+    (runs / name / "joda_train.json").write_text(json.dumps(
         {"family": family, "model": model, "settings": {"imgsz": imgsz}}))
     return weights / "checkpoint_best_total.pth"
 
@@ -54,7 +54,7 @@ class FakeTrainer:
     """Stands in for Ultralytics: writes best.pt and records what it was asked.
 
     It predicts every Box of the label files at 0.9, and one extra Box at just below
-    `confidence`, so jdas scores 1.0 everywhere at the Confidence threshold `confidence`.
+    `confidence`, so joda scores 1.0 everywhere at the Confidence threshold `confidence`.
     """
 
     def __init__(self, gpu=True, interrupt=None, exit_code=0, confidence=0.18):
@@ -131,7 +131,7 @@ class FakeRFDETR(FakeTrainer):
 
 
 def run(argv, trainer=None, answers=()):
-    """`jdas train ARGV` with `trainer`, answering its questions with `answers` in turn."""
+    """`joda train ARGV` with `trainer`, answering its questions with `answers` in turn."""
     trainer = trainer or FakeTrainer()
     questions = []
     answers = list(answers)

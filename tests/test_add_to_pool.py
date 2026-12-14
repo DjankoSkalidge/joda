@@ -13,14 +13,14 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from jdas import cli
-from jdas.add_to_pool import checks
-from jdas.add_to_pool.shares import ShareType, allocate
-from jdas.add_to_pool import tool
-from jdas.errors import JdasError
-from jdas.manifest import MANIFEST_FILENAME, Pick, earlier_picks
-from jdas.media import MediaTypes
-from jdas.pool import METADATA_FILENAME, Pool
+from joda import cli
+from joda.add_to_pool import checks
+from joda.add_to_pool.shares import ShareType, allocate
+from joda.add_to_pool import tool
+from joda.errors import JodaError
+from joda.manifest import MANIFEST_FILENAME, Pick, earlier_picks
+from joda.media import MediaTypes
+from joda.pool import METADATA_FILENAME, Pool
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -47,7 +47,7 @@ def video(path, seconds=10, size="400x400"):
 
 
 def make_pool(folder):
-    """What `jdas init` leaves: a folder holding a Metadata file."""
+    """What `joda init` leaves: a folder holding a Metadata file."""
     folder.mkdir(parents=True, exist_ok=True)
     Pool.create(folder, ["cat"], {})
     return folder
@@ -124,7 +124,7 @@ def test_a_pick_reads_back_from_its_manifest_text(tmp_path):
 
 def test_writes_numbered_jpegs_and_a_manifest(tmp_path):
     images(tmp_path / "src" / "a", 5)
-    result = add_to_pool(tmp_path / "src", tmp_path / "out", count=3, seed=7, command="jdas x")
+    result = add_to_pool(tmp_path / "src", tmp_path / "out", count=3, seed=7, command="joda x")
     assert result.written == 3
     names = sorted(p.name for p in (tmp_path / "out").iterdir())
     assert names == ["0001.jpg", "0002.jpg", "0003.jpg", METADATA_FILENAME, MANIFEST_FILENAME]
@@ -132,8 +132,8 @@ def test_writes_numbered_jpegs_and_a_manifest(tmp_path):
         assert picture.format == "JPEG"
         assert picture.size == (400, 400)  # never resized
     text = (tmp_path / "out" / MANIFEST_FILENAME).read_text()
-    assert text.startswith("# jdas-pool-manifest run ")
-    assert "# seed: 7\n" in text and "# command: jdas x\n" in text
+    assert text.startswith("# joda-pool-manifest run ")
+    assert "# seed: 7\n" in text and "# command: joda x\n" in text
     assert "--count 3 --types both --share-type equal --min-size 320 --filter-blur off" in text
     assert text.endswith("# written: 3 of 3\n")
     assert all(path.is_absolute() for path in sources(tmp_path / "out"))
@@ -258,7 +258,7 @@ def test_earlier_pools_and_the_pool_itself_are_never_picked_from(tmp_path):
 
 def test_an_empty_pool_is_an_error_and_writes_nothing(tmp_path):
     images(tmp_path / "src", 3)
-    with pytest.raises(JdasError, match="no videos"):
+    with pytest.raises(JodaError, match="no videos"):
         add_to_pool(tmp_path / "src", tmp_path / "out", count=1, types=MediaTypes.VIDEOS)
     assert [p.name for p in (tmp_path / "out").iterdir()] == [METADATA_FILENAME]
 
@@ -389,7 +389,7 @@ def test_adding_again_continues_the_numbering_and_never_repeats_a_source(tmp_pat
     names = sorted(p.name for p in (tmp_path / "pool").glob("*.jpg"))
     assert names == [f"{n:04d}.jpg" for n in range(1, 6)]
     text = (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
-    assert text.count("# jdas-pool-manifest run ") == 2
+    assert text.count("# joda-pool-manifest run ") == 2
     assert "# written: 2 of 3\n" in text
 
 
@@ -412,7 +412,7 @@ def test_a_folder_that_is_not_a_pool_is_refused_and_left_alone(tmp_path):
     images(tmp_path / "src", 2)
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / "notes.txt").write_text("mine")
-    with pytest.raises(JdasError, match="not a Pool.*jdas init"):
+    with pytest.raises(JodaError, match="not a Pool.*joda init"):
         tool.add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
     assert [p.name for p in (tmp_path / "out").iterdir()] == ["notes.txt"]
 
@@ -423,9 +423,9 @@ def test_add_to_pool_never_starts_a_pool_and_points_to_init(tmp_path, made):
     if made != "missing":
         (tmp_path / "pool").mkdir()
     if made == "manifest only":  # a Pool from before init that was never annotated
-        (tmp_path / "pool" / MANIFEST_FILENAME).write_text("# jdas-pool-manifest run 2026-01-01\n")
+        (tmp_path / "pool" / MANIFEST_FILENAME).write_text("# joda-pool-manifest run 2026-01-01\n")
 
-    with pytest.raises(JdasError, match="jdas init"):
+    with pytest.raises(JodaError, match="joda init"):
         tool.add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
     assert not list(tmp_path.glob("pool/*.jpg"))
 
@@ -434,7 +434,7 @@ def test_a_foreign_manifest_txt_is_refused(tmp_path):
     images(tmp_path / "src", 2)
     make_pool(tmp_path / "pool")
     (tmp_path / "pool" / MANIFEST_FILENAME).write_text("shopping list\n")
-    with pytest.raises(JdasError, match="not a Manifest"):
+    with pytest.raises(JodaError, match="not a Manifest"):
         tool.add_to_pool(tmp_path / "src", tmp_path / "pool", count=1)
 
 
@@ -450,7 +450,7 @@ def test_cli_filter_blur_alone_means_50_and_the_command_is_recorded(tmp_path):
     text = (tmp_path / "pool" / MANIFEST_FILENAME).read_text()
     assert "--share-type square" in text and "--filter-blur 50" in text
     assert "--frame-gap 60 --max-frames-per-video 10" in text
-    assert "# command: jdas add-to-pool " in text
+    assert "# command: joda add-to-pool " in text
 
 
 @pytest.mark.parametrize("option", [["--frame-gap", "0"], ["--frame-gap", "-5"], ["--max-frames-per-video", "0"]])
@@ -494,13 +494,13 @@ def test_cli_adds_to_the_pool_of_a_project(tmp_path):
 
 
 def test_refuses_a_pool_another_command_has_open_and_writes_nothing(tmp_path):
-    from jdas.lock import hold_pool
+    from joda.lock import hold_pool
 
     images(tmp_path / "src" / "a", 5)
     pool = make_pool(tmp_path / "out")
 
-    with hold_pool(pool, "jdas annotate out"):
-        with pytest.raises(JdasError, match="is open in jdas annotate out"):
+    with hold_pool(pool, "joda annotate out"):
+        with pytest.raises(JodaError, match="is open in joda annotate out"):
             tool.add_to_pool(tmp_path / "src", pool, count=3)
 
     assert sorted(p.name for p in pool.iterdir()) == [METADATA_FILENAME]
@@ -535,7 +535,7 @@ def test_a_single_video_gives_one_frame(tmp_path):
 
 def test_a_single_file_of_another_kind_is_refused_and_writes_nothing(tmp_path):
     (tmp_path / "notes.txt").write_text("hi")
-    with pytest.raises(JdasError, match="not a photo or video"):
+    with pytest.raises(JodaError, match="not a photo or video"):
         add_to_pool(tmp_path / "notes.txt", tmp_path / "out", count=1)
     assert [p.name for p in (tmp_path / "out").iterdir()] == [METADATA_FILENAME]
 
@@ -543,13 +543,13 @@ def test_a_single_file_of_another_kind_is_refused_and_writes_nothing(tmp_path):
 def test_a_single_file_in_a_pool_is_refused(tmp_path):
     images(tmp_path / "src", 1)
     add_to_pool(tmp_path / "src", tmp_path / "out", count=1)
-    with pytest.raises(JdasError, match="in a Pool already"):
+    with pytest.raises(JodaError, match="in a Pool already"):
         add_to_pool(tmp_path / "out" / "0001.jpg", tmp_path / "out", count=1)
 
 
 def test_a_single_image_with_types_videos_finds_nothing(tmp_path):
     noise(tmp_path / "one.png", seed=1)
-    with pytest.raises(JdasError, match="no videos"):
+    with pytest.raises(JodaError, match="no videos"):
         add_to_pool(tmp_path / "one.png", tmp_path / "out", count=1, types=MediaTypes.VIDEOS)
 
 
@@ -576,13 +576,13 @@ def test_a_recorded_video_source_keeps_the_frames_moment(tmp_path):
 @pytest.mark.parametrize("recorded", ["", "  ", "upload:a\tb.jpg", "upload:a\nb.jpg"])
 def test_a_recorded_source_must_fit_on_one_manifest_line(tmp_path, recorded):
     noise(tmp_path / "one.png", seed=1)
-    with pytest.raises(JdasError, match="not a recorded source"):
+    with pytest.raises(JodaError, match="not a recorded source"):
         add_to_pool(tmp_path / "one.png", tmp_path / "out", count=1, recorded_source=recorded)
 
 
 def test_a_recorded_source_is_refused_for_a_folder(tmp_path):
     images(tmp_path / "src", 1)
-    with pytest.raises(JdasError, match="only for a single file"):
+    with pytest.raises(JodaError, match="only for a single file"):
         add_to_pool(tmp_path / "src", tmp_path / "out", count=1, recorded_source="upload:x")
 
 

@@ -6,9 +6,9 @@ import stat
 import pytest
 from conftest import make_image
 
-from jdas.box import Box
-from jdas.errors import JdasError
-from jdas.pool import PROPORTIONAL, Pool, TestReserve
+from joda.box import Box
+from joda.errors import JodaError
+from joda.pool import PROPORTIONAL, Pool, TestReserve
 
 
 def test_queue_lists_top_level_images_sorted_by_filename(tmp_path):
@@ -92,7 +92,7 @@ def test_annotating_a_discarded_image_recovers_it(tmp_path):
 
 def test_first_run_requires_labels(tmp_path):
     make_image(tmp_path, "a.jpg")
-    with pytest.raises(JdasError, match="--labels"):
+    with pytest.raises(JodaError, match="--labels"):
         Pool.open(tmp_path)
 
 
@@ -119,14 +119,14 @@ def test_leaving_out_a_stored_label_is_an_error(tmp_path):
     make_image(tmp_path, "a.jpg")
     Pool.open(tmp_path, labels=["cat", "dog"]).save_annotation("a.jpg", [])
 
-    with pytest.raises(JdasError, match="dog"):
+    with pytest.raises(JodaError, match="dog"):
         Pool.open(tmp_path, labels=["cat"])
 
 
 def test_duplicate_or_blank_labels_are_rejected(tmp_path):
-    with pytest.raises(JdasError):
+    with pytest.raises(JodaError):
         Pool.open(tmp_path, labels=["cat", "cat"])
-    with pytest.raises(JdasError):
+    with pytest.raises(JodaError):
         Pool.open(tmp_path, labels=["cat", " "])
 
 
@@ -173,10 +173,10 @@ CAT_CHECKED = {"checked": ["cat"], "boxes": []}
          "background-ratio-not-a-share", "no-background-ratio", "negative-ratio", "no-test-reserve"],
 )
 def test_damaged_metadata_is_refused_and_left_untouched(tmp_path, content):
-    path = tmp_path / "jdas_metadata.json"
+    path = tmp_path / "joda_metadata.json"
     path.write_text(content)
 
-    with pytest.raises(JdasError, match="jdas_metadata.json"):
+    with pytest.raises(JodaError, match="joda_metadata.json"):
         Pool.open(tmp_path, labels=["cat"])
 
     assert path.read_text() == content
@@ -196,7 +196,7 @@ def test_redo_of_an_image_not_in_the_folder_is_an_error(tmp_path):
     make_image(tmp_path, "a.jpg")
     pool = Pool.open(tmp_path, labels=["cat"])
 
-    with pytest.raises(JdasError, match="nope.jpg"):
+    with pytest.raises(JodaError, match="nope.jpg"):
         pool.queue(redo=["a.jpg", "nope.jpg"])
 
 
@@ -224,10 +224,10 @@ def test_metadata_file_layout(tmp_path):
     pool.save_annotation("b.jpg", [Box("dog", 0.5, 0.25, 0.2, 0.1)])
     pool.save_annotation("a.jpg", [])
     pool.discard("c.jpg")
-    reserve = json.loads((tmp_path / "jdas_metadata.json").read_text())["test_reserve"]
+    reserve = json.loads((tmp_path / "joda_metadata.json").read_text())["test_reserve"]
     assert sorted(reserve["reserved"] + reserve["not_reserved"]) == ["a.jpg", "b.jpg"]
 
-    assert json.loads((tmp_path / "jdas_metadata.json").read_text()) == {
+    assert json.loads((tmp_path / "joda_metadata.json").read_text()) == {
         "version": 1,
         "labels": ["cat", "dog"],
         "annotations": {
@@ -280,7 +280,7 @@ def test_saving_an_incomplete_image_completes_it(tmp_path):
 
 def test_an_annotated_image_in_neither_reserve_list_is_undecided_until_decided(tmp_path):
     make_image(tmp_path, "a.jpg")
-    (tmp_path / "jdas_metadata.json").write_text(metadata(annotations={"a.jpg": CAT_CHECKED}))
+    (tmp_path / "joda_metadata.json").write_text(metadata(annotations={"a.jpg": CAT_CHECKED}))
 
     pool = Pool.open(tmp_path)
     assert pool.undecided() == ["a.jpg"]
@@ -535,7 +535,7 @@ def test_a_reshuffle_it_cannot_draw_is_refused_with_the_highest_setting_it_could
     pool = decided_pool(tmp_path)
     before = pool.metadata_path.read_text()
 
-    with pytest.raises(JdasError, match=message):
+    with pytest.raises(JodaError, match=message):
         pool.plan_reshuffle(**settings)
 
     assert pool.metadata_path.read_text() == before
@@ -544,11 +544,11 @@ def test_a_reshuffle_it_cannot_draw_is_refused_with_the_highest_setting_it_could
 def test_the_highest_background_ratio_named_is_one_it_can_draw(tmp_path):
     pool = decided_pool(tmp_path, backgrounds=4)  # 3 not reserved
 
-    with pytest.raises(JdasError, match=r"at most 0\.25\b"):
+    with pytest.raises(JodaError, match=r"at most 0\.25\b"):
         pool.plan_reshuffle(background_ratio=0.5)
 
     assert len([n for n in pool.plan_reshuffle(background_ratio=0.25).reserved if n.startswith("n")]) == 3
-    with pytest.raises(JdasError):
+    with pytest.raises(JodaError):
         pool.plan_reshuffle(background_ratio=0.26)
 
 
@@ -565,7 +565,7 @@ def test_too_few_background_images_for_the_pools_own_ratio_are_all_taken_with_a_
 def test_a_pool_without_images_with_boxes_has_nothing_to_reshuffle(tmp_path):
     pool = decided_pool(tmp_path, positives=0, backgrounds=5, reserved=["n000.jpg"])
 
-    with pytest.raises(JdasError, match="no annotated images with Boxes"):
+    with pytest.raises(JodaError, match="no annotated images with Boxes"):
         pool.plan_reshuffle()
 
 
@@ -626,9 +626,9 @@ def test_a_plan_from_before_the_pool_changed_draw_is_refused(tmp_path):
     {"draw": 2, "earlier_draws": [{"draw": 1, "drawn": None, "fraction": 0.1, "negative_ratio": 0.1, "reserved": []}]},
 ], ids=["no-draw", "draw-0", "drawn-not-a-date", "earlier-draw-incomplete", "earlier-draw-negative-ratio"])
 def test_a_damaged_reserve_draw_is_refused(tmp_path, reserve):
-    (tmp_path / "jdas_metadata.json").write_text(metadata(reserve))
+    (tmp_path / "joda_metadata.json").write_text(metadata(reserve))
 
-    with pytest.raises(JdasError, match="jdas_metadata.json"):
+    with pytest.raises(JodaError, match="joda_metadata.json"):
         Pool.open(tmp_path)
 
 
@@ -700,5 +700,5 @@ def test_a_pool_started_proportional_writes_its_reserve_draw(tmp_path):
 
 
 def test_a_reshuffle_refuses_a_background_ratio_that_is_neither_a_share_nor_proportional(tmp_path):
-    with pytest.raises(JdasError, match="--reserve-backgrounds must be at least 0 and below 1, or proportional"):
+    with pytest.raises(JodaError, match="--reserve-backgrounds must be at least 0 and below 1, or proportional"):
         decided_pool(tmp_path).plan_reshuffle(background_ratio="half")

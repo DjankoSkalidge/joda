@@ -15,7 +15,7 @@ function run(name: string, over: Partial<RunSummary> = {}): RunSummary {
 const runs = [run("001-yolo26m"), run("002-yolo26x", { quantized: ["fp16"] }), run("003-yolo26n", { onnx: false })];
 
 describe("the Export dialog", () => {
-  test("offers the runs with an ONNX export, newest first, and starts jdas quantize on the one chosen", async () => {
+  test("offers the runs with an ONNX export, newest first, and starts joda quantize on the one chosen", async () => {
     const user = userEvent.setup();
     answer((r) => (r.method === "POST" && r.path === START ? { status: 202, body: { id: "c7" } } : undefined));
     const onStarted = vi.fn();

@@ -3,7 +3,7 @@ import { api, started } from "../api/client";
 import { LabelTip, tipId } from "./LabelTip";
 
 /**
- * A folder path: typed or pasted, or chosen in the system's folder dialog, which jdas serve
+ * A folder path: typed or pasted, or chosen in the system's folder dialog, which joda serve
  * opens on this machine (ADR 0015). Without a display the dialog is unavailable; typing still works.
  */
 export function FolderField(props: {

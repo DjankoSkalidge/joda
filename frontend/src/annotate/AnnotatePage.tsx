@@ -12,10 +12,10 @@ const BACKEND = deviceBackend<AnnotateState, AnnotateAct>({
   },
   claim: () => api.POST("/api/claim"),
   finish: () => api.POST("/api/finish"),
-  signedOut: "Scan the QR code, or open the link, that jdas annotate --remote printed for this session.",
+  signedOut: "Scan the QR code, or open the link, that joda annotate --remote printed for this session.",
 });
 
-/** The annotate page of `jdas annotate --remote` (ADR 0036): its session, on a phone, a tablet or another computer. */
+/** The annotate page of `joda annotate --remote` (ADR 0036): its session, on a phone, a tablet or another computer. */
 export function AnnotatePage() {
   return <AnnotateView backend={BACKEND} />;
 }

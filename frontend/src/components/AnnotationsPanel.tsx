@@ -142,7 +142,7 @@ function useBoxSizes(pool: PoolSummary): LabelSizes[] | null {
   const version = pool.label_counts.map((c) => `${c.label}:${c.boxes}:${c.images}`).join(",");
   useEffect(() => {
     let live = true;
-    // Without them (jdas serve gone, a refusal) the size columns stay empty; the counts still show.
+    // Without them (joda serve gone, a refusal) the size columns stay empty; the counts still show.
     api.GET("/api/pool/box-sizes").then(
       ({ data }) => {
         if (live && data) setSizes(data);

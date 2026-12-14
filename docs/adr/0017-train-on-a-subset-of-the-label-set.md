@@ -1,11 +1,11 @@
 # A Training run can train on a subset of the Label set: `train --only-labels`
 
-`jdas train --only-labels pigeon,sparrow` trains a model on those Labels only, from the same Pool. It is a Pool option, like `--val`, and refused for a Training set made elsewhere.
+`joda train --only-labels pigeon,sparrow` trains a model on those Labels only, from the same Pool. It is a Pool option, like `--val`, and refused for a Training set made elsewhere.
 
 - **Class IDs** follow the Pool's Label order, not the order typed: the run's Labels are numbered 0, 1, … in the order they have in the Label set, so a Label's place is predictable and two runs on the same Labels number them alike.
 - **Boxes of other Labels are dropped**, and an image whose only Boxes are of other Labels becomes a Background image: for a pigeon-and-sparrow detector, a crow is background. This also holds in the test Split, which is still the whole Test reserve, so its share of Background images goes up; that is accepted.
 - **An image is usable when it was checked for the chosen Labels**, not for the whole Label set. An image that is Incomplete for a Label left out is used: after adding `gull`, a run on `pigeon,sparrow` still trains on every image annotated before.
-- **The run records its Labels** in `jdas_structure.json` and `jdas_train.json`, and the Dashboard shows them. The test fingerprint (ADR 0008) hashes the Labels and the label files, so it differs from a run on the whole Label set: scores only compare between runs on the same Labels, as they should.
+- **The run records its Labels** in `joda_structure.json` and `joda_train.json`, and the Dashboard shows them. The test fingerprint (ADR 0008) hashes the Labels and the label files, so it differs from a run on the whole Label set: scores only compare between runs on the same Labels, as they should.
 
 ## Considered Options
 
