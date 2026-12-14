@@ -25,3 +25,5 @@ demos/
 stress_test/
 # Marketing drafts, kept next to the code but never committed.
 marketing/
+# Packages for the docs screenshot tool (tools/docs-screenshots/).
+tools/docs-screenshots/node_modules/
