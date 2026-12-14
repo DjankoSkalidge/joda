@@ -3,3 +3,6 @@
 
 # Add ruff and mypy, and fix what they report (wrapped lines, type annotations)
 68d3dae95e1ebb2b767b9195fce747f37b7a10f0
+
+# Rename jdas to JODA (ADR 0053)
+50073396ed1e5ccfe997f8badb220a5f83692d09
