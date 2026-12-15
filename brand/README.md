@@ -19,5 +19,5 @@ own it is the icon.
 Colours: pink `#ff7ab8`, rose `#ff4d8f`, red `#ff2e3c`, the Dashboard's own three, with white and black.
 
 Don't edit the drawings by hand. Change `make_brand.py` and run `python3 brand/make_brand.py`; it
-also writes the Dashboard's copy, `frontend/src/favicon.svg`. Afterwards copy `png/icon-512.png` to
-`logo.png`, and run `npm run build` in `frontend/`.
+also writes the pages' copies, `favicon.svg` and `apple-touch-icon.png` in `frontend/src/`. Afterwards
+copy `png/icon-512.png` to `logo.png`, and run `npm run build` in `frontend/`.

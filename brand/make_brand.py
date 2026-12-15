@@ -238,7 +238,7 @@ def main() -> None:
     }
     for name, text in drawings.items():
         (BRAND / f"{name}.svg").write_text(text)
-    # The Dashboard's page is built from frontend/ alone, so it has its own copy
+    # The pages are built from frontend/ alone, so it has its own copies: this, and the home screen's icon below
     (REPO / "frontend" / "src" / "favicon.svg").write_text(drawings["favicon"])
 
     if not (shutil.which("google-chrome") and shutil.which("convert")):
@@ -258,6 +258,7 @@ def main() -> None:
         for size in (192, 512, 1024):
             png(BRAND / "icon.svg", pngs / f"icon-{size}.png", size, size, work)
         png(BRAND / "icon-square.svg", pngs / "apple-touch-icon.png", 180, 180, work)
+        shutil.copyfile(pngs / "apple-touch-icon.png", REPO / "frontend" / "src" / "apple-touch-icon.png")
         png(BRAND / "social-preview.svg", pngs / "social-preview.png", 1280, 640, work)
         sizes = []
         for size in (16, 32, 48):
