@@ -53,6 +53,11 @@ export const TERM_GROUPS: TermGroup[] = [
         text: "The size images are scaled to before the model sees them, a multiple of 32. Larger finds smaller objects, but needs more GPU memory and time.",
       },
       {
+        term: "Class",
+        also: "Class map",
+        text: "What a model learns to tell apart, and what each Prediction is named as. Usually a class is a Label; trained by an Attribute, it is a Label with some of its Choices, such as hand_left. The Class map lists a run's classes in order, and a Box that would fit two of them is refused.",
+      },
+      {
         term: "Pretrained model",
         also: "weights",
         text: "A model already trained on a large public dataset, that a run starts from and adapts to your Labels. Sizes n → s → m → l → x find more but are slower.",
@@ -179,6 +184,11 @@ export const TERM_GROUPS: TermGroup[] = [
         term: "FP32, FP16, INT8",
         also: "precision of the numbers",
         text: "How many bits each number of a model takes. FP32 is the export as trained; FP16 halves the file with about the same scores; INT8 quarters it and is fastest on a CPU, but can lose more; joda makes it for YOLO runs only.",
+      },
+      {
+        term: "Calibration",
+        also: "Calibrating",
+        text: "The first step of quantizing to INT8: the model is run on 200 val images to measure the range of its numbers, so they can be stored in 8 bits with as little loss as possible. FP16 needs none.",
       },
       {
         term: "GPU",

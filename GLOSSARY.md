@@ -188,7 +188,7 @@ _Avoid_: Error, failure, wrong image
 An image flagged during an Inspection for later attention, such as fixing its Boxes or adding similar pictures. The marked images are listed when the Inspection ends.
 _Avoid_: Flagged, starred, selected
 
-### Overseeing (proposed, not built yet)
+### Overseeing
 
 **Dashboard**:
 A page in the browser, served by `joda serve` on the local machine, that shows the state of a Project (Pool counts, Training runs and their scores, training progress) and has buttons that start the joda commands. It only reads the Project's files and starts commands; annotating happens in the annotate window or on another device. Inspections it holds itself and shows in its own page, since they change nothing. See ADR 0012, 0015, 0036 and 0041.
