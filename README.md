@@ -1,4 +1,9 @@
-<p align="center"><img src="logo.png" alt="JODA" width="160"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/wordmark-on-dark.svg">
+    <img src="brand/wordmark-on-light.svg" alt="JODA" width="420">
+  </picture>
+</p>
 
 # JODA
 
@@ -7,9 +12,7 @@ you trained yourself, on your own machine.
 
 ![The joda Dashboard](docs/images/dashboard.webp)
 
-joda picks a fair selection of pictures from your folders, lets you draw Boxes on them, trains YOLO,
-RT-DETR or RF-DETR models, and shows you where each model goes wrong, so you know what to annotate
-next. All of it from one Dashboard in your browser.
+joda picks a fair selection of pictures from your folders, lets you draw Boxes on them, trains YOLO, RT-DETR or RF-DETR models, and shows you where each model goes wrong, so you know what to annotate next. All of it from one Dashboard in your browser.
 
 - **Annotate** over the Dashboard or on a phone or tablet, starting from a model's Suggestions if
   you like. Add Labels later, or sort Boxes by Attributes such as white or orange.
