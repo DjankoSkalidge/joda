@@ -18,7 +18,8 @@ test -f src/joda/dashboard/static/index.html
 rm -rf dist
 uv build --wheel "$@"
 wheel=$(ls dist/joda-*.whl)
-if ! unzip -l "$wheel" | grep -q "joda/dashboard/static/index.html"; then
+# Not `unzip -l | grep -q`: grep stops at the first match, and pipefail then reports unzip's broken pipe.
+if ! unzip -l "$wheel" joda/dashboard/static/index.html >/dev/null; then
     echo "error: $wheel has no Dashboard page" >&2
     exit 1
 fi
