@@ -3,6 +3,8 @@ name = "joda"
 version = "0.1.0"
 description = "Data annotation and structuring: from your own photos and videos to a trained object-detection model"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "DjankoSkalidge", email = "7383266+DjankoSkalidge@users.noreply.github.com" }
 ]

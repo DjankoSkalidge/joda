@@ -44,3 +44,8 @@ Then follow the [guide](docs/README.md), starting with
 - [Architecture overview](docs/architecture/overview.md) and [the Project folder](docs/architecture/project-format.md)
 - [Decisions](docs/adr/README.md): why joda works the way it does
 - [Develop](docs/development.md): tests and linting
+
+## License
+
+joda is under the [MIT License](LICENSE). The training tools it runs, such as Ultralytics (AGPL-3.0),
+are separate programs with their own licenses.
