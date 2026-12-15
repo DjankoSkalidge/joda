@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { Command, LogEvent } from "../api/client";
-import { BRICK_HEIGHT, STACKS, brickPoints, columnsThatFit, hiveLayout, type Stack } from "../hive";
+import { BRICK_HEIGHT, STACKS, brickPoints, hiveLayout, type Stack } from "../hive";
 import { count, formatScore, formatTook, formatWhen } from "../numbers";
 import { lastLines, useCommand } from "./CommandStatus";
 import { CIRCLE_NAMES } from "./Stage";
@@ -123,8 +123,8 @@ export function ProjectLog(props: { commands: Command[]; events: LogEvent[] }) {
 const SCALE = 1.6;
 
 /**
- * A stack of bricks per step, oldest at the bottom, the newest on top glowing. The stacks are as
- * wide as the panel lets them be, so the hive fills it and stays low. Hovering over a brick, or
+ * A stack of bricks per step, oldest at the bottom, the newest on top glowing. The stacks share
+ * the panel's width by how many bricks each has, so they stand about as high and the hive stays low. Hovering over a brick, or
  * focusing it, shows its line; clicking it keeps the line under the hive, where a command's
  * output can be opened.
  */
@@ -143,7 +143,7 @@ function Hive({ entries }: { entries: Entry[] }) {
   const byStack = Object.fromEntries(
     STACKS.map((stack) => [stack, entries.filter((e) => e.stack === stack).reverse()]), // oldest first
   ) as Record<Stack, Entry[]>;
-  const layout = hiveLayout(byStack, undefined, columnsThatFit(room / SCALE));
+  const layout = hiveLayout(byStack, room / SCALE);
   const newest = entries[0]?.key;
 
   const shown = STACKS.flatMap((stack) => layout.bricks[stack]).find((brick) => brick.item.key === over);
