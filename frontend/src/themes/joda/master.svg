@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 44" fill="#000" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- a small master with long pointed ears, in white line art, drawn for the joda theme's Nudges -->
+  <path d="M10 44 Q12 30 32 30 Q52 30 54 44"/>
+  <path d="M26 30 L32 40 L38 30" stroke="#888"/>
+  <path d="M2 12 Q14 10 21 15 L20 21 Q9 19 2 12 Z"/>
+  <path d="M62 12 Q50 10 43 15 L44 21 Q55 19 62 12 Z"/>
+  <ellipse cx="32" cy="19" rx="13" ry="12"/>
+  <path d="M24 10.5 Q32 7 40 10.5" stroke="#888" fill="none"/>
+  <circle cx="26.5" cy="18" r="2.2" fill="#fff" stroke="none"/>
+  <circle cx="37.5" cy="18" r="2.2" fill="#fff" stroke="none"/>
+  <path d="M28 25.5 Q32 27.5 36 25.5" fill="none" stroke="#888"/>
+</svg>

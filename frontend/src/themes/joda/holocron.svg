@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 87" fill="none" stroke-linecap="square">
+  <!-- a holocron face-on, which is also a Box with its handles: the joda theme's Annotations -->
+  <rect x="14" y="7.5" width="72" height="72" fill="#000" stroke="#fff" stroke-width="0.45"/>
+  <rect x="20" y="13.5" width="60" height="60" stroke="#6a6a6a" stroke-width="0.3"/>
+  <path d="M14 7.5 L20 13.5 M86 7.5 L80 13.5 M14 79.5 L20 73.5 M86 79.5 L80 73.5" stroke="#6a6a6a" stroke-width="0.3"/>
+  <g fill="#fff">
+    <rect x="12.6" y="6.1" width="2.8" height="2.8"/>
+    <rect x="84.6" y="6.1" width="2.8" height="2.8"/>
+    <rect x="12.6" y="78.1" width="2.8" height="2.8"/>
+    <rect x="84.6" y="78.1" width="2.8" height="2.8"/>
+  </g>
+</svg>

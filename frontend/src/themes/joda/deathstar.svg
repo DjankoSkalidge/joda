@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 87" fill="none" stroke-linecap="round">
+  <!-- a battle station the size of a small moon, in white line art: the joda theme's Pool -->
+  <circle cx="50" cy="43.5" r="42" fill="#000" stroke="#fff" stroke-width="0.45"/>
+  <!-- the dish, and the trench under it -->
+  <circle cx="33" cy="18" r="7" stroke="#fff" stroke-width="0.35"/>
+  <circle cx="33" cy="18" r="3.6" stroke="#6a6a6a" stroke-width="0.3"/>
+  <circle cx="33" cy="18" r="0.9" fill="#fff"/>
+  <path d="M9.3 33 Q50 40 90.7 33" stroke="#fff" stroke-width="0.35"/>
+  <path d="M8.6 36.5 Q50 43.5 91.4 36.5" stroke="#6a6a6a" stroke-width="0.3"/>
+</svg>

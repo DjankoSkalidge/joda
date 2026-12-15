@@ -5,7 +5,7 @@ Takes every screenshot in [`docs/images/`](../../docs/images/) again, with headl
 
 ```bash
 tools/docs-screenshots/run.sh            # the Dashboard's own look
-tools/docs-screenshots/run.sh starwars   # a theme from frontend/src/themes
+tools/docs-screenshots/run.sh joda       # a theme from frontend/src/themes
 ```
 
 It makes the Project in a temporary folder and trains three short runs on it (a few minutes on a
