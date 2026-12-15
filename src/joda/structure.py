@@ -385,3 +385,28 @@ def _write_data_yaml(plan: Plan, output: Path) -> None:
     lines.append("names:")
     lines += [f"  {i}: {json.dumps(label)}" for i, label in enumerate(plan.labels)]
     (output / DATA_YAML).write_text("\n".join(lines) + "\n")
+
+
+def summary_table(plan: Plan) -> str:
+    """The images, Background images and Boxes per class in each Split, for a terminal."""
+    labels = plan.labels
+    rows = [["Split", "Images", "Backgrounds", "", *labels]]
+    for split in SPLITS:
+        names = plan.splits[split]
+        if not names:
+            continue
+        backgrounds = sum(1 for n in names if not plan.boxes(n))
+        per_label = {label: 0 for label in labels}
+        for name in names:
+            for box in plan.boxes(name):
+                per_label[box.label] += 1
+        rows.append([
+            split, str(len(names)), str(backgrounds), f"({backgrounds / len(names):.0%})",
+            *(str(per_label[label]) for label in labels),
+        ])
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    return "\n".join(
+        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w)
+                  for i, (cell, w) in enumerate(zip(row, widths, strict=True)))
+        for row in rows
+    )

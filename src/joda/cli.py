@@ -27,12 +27,12 @@ from joda.project_log import now as log_now
 from joda.annotate_setup import AnnotateOptions, open_annotation
 from joda.annotation import AnnotationSession, Summary, log_annotate
 from joda.attribute_changes import ACTIONS
-from joda.classes import parse_by, parse_class_map, read_class_map
+from joda.classes import parse_by, read_class_map
+from joda.run_request import RunRequest, absolute_folders
 from joda.sorting import SortSession, log_sort
-from joda.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
+from joda.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL
 from joda.source_folders import BY_HAND
 from joda.tiling import DEFAULT_OVERLAP, MAX_OVERLAP, MIN_OVERLAP
-from joda.yolo_folder import DATA_YAML
 
 if TYPE_CHECKING:
     from joda.detector import Detector
@@ -54,10 +54,9 @@ def _parse_labels(value: str) -> list[str]:
 
 def _parse_folders(value: str) -> list[str]:
     """Source folders as typed: `by-hand` as it is, any other folder made absolute like add-to-pool's."""
-    folders = [folder.strip() for folder in value.split(",") if folder.strip()]
-    if not folders:
+    if not (folders := absolute_folders(value.split(","))):
         raise argparse.ArgumentTypeError("needs one or more folders")
-    return [f if f == BY_HAND else str(Path(f).expanduser().resolve()) for f in folders]
+    return folders
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -338,9 +337,18 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
         help="train a model on a Pool or a Training set, test it and export it to ONNX",
         description="Train a model family on a Pool (or a YOLO Training set) with its training tool, "
         "Ultralytics or rfdetr (run through uvx, so PyTorch is not a joda dependency), then test the "
-        "best model and offer to export it to ONNX.",
+        "best model and offer to export it to ONNX. Or start a Training run that waits, with --run.",
     )
-    families = train.add_subparsers(dest="family", required=True, metavar="FAMILY")
+    # Their own names: a family's parser sets `yes` too, and would silently undo a -y given before it.
+    train.add_argument(
+        "--run", dest="waiting_run", type=Path, metavar="RUN_FOLDER",
+        help="start the Training run that waits in this folder, such as one queued on the Dashboard, as its "
+        "joda_train.json asks; instead of a FAMILY (ADR 0055)",
+    )
+    train.add_argument("-y", "--yes", dest="start_yes", action="store_true",
+                       help="with --run: answer yes to every question")
+    train.set_defaults(train_parser=train)
+    families = train.add_subparsers(dest="family", metavar="FAMILY")
     for family in FAMILIES.values():
         settings = " ".join(f"{key}={value}" for key, value in family.settings.items())
         if family.sizes:
@@ -389,18 +397,13 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "class of its own (hand_left, hand_right), and every Box of the Label must have it set "
             "(default: each Label is one class; ADR 0050)",
         )
-        class_map = pool.add_mutually_exclusive_group()
-        class_map.add_argument(
+        pool.add_argument(
             "--classes-file", type=Path, metavar="MAP.json",
             help="train on the classes this Class map names, in its order: each a Label's Boxes with some values, "
             'such as {"hand_left_adult": {"label": "hand", "values": {"orientation": "left", "maturity": '
             '"adult"}}}; a value may list several Choices, such as "maturity": ["baby", "kid"]. Only those '
             "Labels are trained on, and every Box of them must be in one class. Not with --classes or "
             "--only-labels (ADR 0051)",
-        )
-        class_map.add_argument(
-            "--class-map", metavar="JSON",
-            help="the Class map itself instead of a file that holds it; what the Dashboard starts a run with",
         )
         pool.add_argument(
             "--without-folders", type=_parse_folders, metavar="FOLDERS",
@@ -942,26 +945,34 @@ def _train(
     ask: Callable[[str], bool | None] | None,
 ) -> int:
     from joda.project import resolve_pool
-    from joda.train import ask_in_terminal, run_training
+    from joda.run_request import EXIT_BUSY, is_pool, plan_of
+    from joda.train import Busy, ask_in_terminal, run_training, show_plan, start_run
     from joda.trainers import trainer_for
-    from joda.training_run import FAMILIES, family_options
 
-    family = FAMILIES[args.family]
+    waiting: Path | None = args.waiting_run
+    if (waiting is None) == (args.family is None) or (args.family and args.start_yes):
+        args.train_parser.error("give a FAMILY and what to train on, or --run with a Training run that waits "
+                                "(and -y after it)")
+    trainers = (lambda family: trainer) if trainer else trainer_for
+    log = not sys.stdout.isatty()  # e.g. started by the Dashboard (ADR 0013)
+    if waiting is not None:
+        try:
+            outcome = start_run(waiting, args.start_yes, ask or ask_in_terminal, trainers, command_line, log=log)
+        except Busy as e:  # told apart by its exit code: the Train queue lets the run wait again (ADR 0055)
+            print(f"joda: error: {e}", file=sys.stderr)
+            return EXIT_BUSY
+        return 130 if outcome.interrupted else 0
+
     args.folder = resolve_pool(args.folder)
+    pool = Pool.open(args.folder) if is_pool(args.folder) else None
+    request = _training_request(args, pool)
+    plan = None
+    if pool is not None:
+        plan = plan_of(request, pool)
+        show_plan(plan, lambda message: print(message, file=sys.stderr))
     outcome = run_training(
-        family,
-        args.folder,
-        args.runs,
-        model=args.model,
-        name=args.name,
-        yes=args.yes,
-        ask=ask or ask_in_terminal,
-        trainer=trainer or trainer_for(family),
-        command_line=command_line,
-        plan=_plan_for_training(args),
-        note=args.note,
-        log=not sys.stdout.isatty(),  # e.g. started by the Dashboard (ADR 0013)
-        options={option.key: getattr(args, option.key) for option in family_options(family)},
+        request, args.folder, args.runs, args.name, args.yes, ask or ask_in_terminal, trainers, command_line,
+        plan=plan, note=args.note, log=log,
     )
     return 130 if outcome.interrupted else 0
 
@@ -1021,71 +1032,29 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def _plan_for_training(args: argparse.Namespace) -> Plan | None:
-    """The division of FOLDER into Splits when it is a Pool; None for a Training set."""
-    folder = args.folder
-    is_pool, is_set = (folder / METADATA_FILENAME).is_file(), (folder / DATA_YAML).is_file()
-    if is_pool and is_set:
-        raise JodaError(f"{folder} holds both {METADATA_FILENAME} and {DATA_YAML}; "
-                        "is it a Pool or a Training set? Keep one of them")
-    if folder.is_dir() and not is_pool and not is_set:
-        raise JodaError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'joda annotate' "
-                        f"on it first) nor a Training set (it has no {DATA_YAML})")
+def _training_request(args: argparse.Namespace, pool: Pool | None) -> RunRequest:
+    """What the flags ask for; `pool` is FOLDER opened, None when it is a Training set (ADR 0055)."""
+    from joda.training_run import FAMILIES, family_options
+
     pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "backgrounds", "count", "seed", "only_labels",
-                                                                     "classes", "classes_file", "class_map",
-                                                                     "without_folders")
+                                                               "classes", "classes_file", "without_folders")
                     if getattr(args, name) is not None]
-    if not is_pool:
-        if pool_options:
-            raise JodaError(f"{', '.join(pool_options)} only apply when FOLDER is a Pool; "
-                            f"{folder} has no {METADATA_FILENAME}")
-        return None
-    pool = Pool.open(folder)
-    classes = None
-    if args.classes_file is not None:
-        classes = read_class_map(args.classes_file, pool)
-    elif args.class_map is not None:
-        classes = parse_class_map(args.class_map, pool, "the --class-map")
-    plan = plan_training_set(
-        pool,
-        val=DEFAULT_VAL if args.val is None else args.val,
+    if pool is None and pool_options:
+        raise JodaError(f"{', '.join(pool_options)} only apply when FOLDER is a Pool; "
+                        f"{args.folder} has no {METADATA_FILENAME}")
+    return RunRequest(
+        family=args.family,
+        model=args.model,
+        val=args.val,
         backgrounds=args.backgrounds,
-        seed=args.seed,
         count=args.count,
+        seed=args.seed,
         only_labels=args.only_labels,
         without_folders=args.without_folders,
-        by=parse_by(args.classes) if args.classes else None,
-        classes=classes,
-    )
-    for warning in plan.warnings:
-        print(f"joda: warning: {warning}", file=sys.stderr)
-    print(_summary_table(plan), file=sys.stderr)
-    for gap in plan.label_gaps():
-        print(f"joda: warning: {gap}", file=sys.stderr)
-    return plan
-
-
-def _summary_table(plan: Plan) -> str:
-    labels = plan.labels
-    rows = [["Split", "Images", "Backgrounds", "", *labels]]
-    for split in SPLITS:
-        names = plan.splits[split]
-        if not names:
-            continue
-        backgrounds = sum(1 for n in names if not plan.boxes(n))
-        per_label = {label: 0 for label in labels}
-        for name in names:
-            for box in plan.boxes(name):
-                per_label[box.label] += 1
-        rows.append([
-            split, str(len(names)), str(backgrounds), f"({backgrounds / len(names):.0%})",
-            *(str(per_label[label]) for label in labels),
-        ])
-    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-    return "\n".join(
-        "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w)
-                  for i, (cell, w) in enumerate(zip(row, widths, strict=True)))
-        for row in rows
+        by_attribute=parse_by(args.classes) if args.classes else {},
+        class_map=read_class_map(args.classes_file, pool).as_map() if pool and args.classes_file else None,
+        options={option.key: value for option in family_options(FAMILIES[args.family])
+                 if (value := getattr(args, option.key)) is not None},
     )
 
 

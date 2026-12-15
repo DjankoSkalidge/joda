@@ -3347,6 +3347,7 @@
         "description": "A Training run waiting in the Train queue, under the name it will have (ADR 0052).",
         "properties": {
           "id": {
+            "description": "the run's name: its folder is there already (ADR 0055)",
             "title": "Id",
             "type": "string"
           },
@@ -5159,7 +5160,7 @@
         "description": "The Train queue: runs started one after the other by joda serve, while it runs (ADR 0052).",
         "properties": {
           "entries": {
-            "description": "first to start first; kept only while joda serve runs",
+            "description": "the runs that wait, first to start first",
             "items": {
               "$ref": "#/components/schemas/QueuedRun"
             },
@@ -5194,7 +5195,7 @@
       },
       "TrainRequest": {
         "additionalProperties": false,
-        "description": "`joda train FAMILY PROJECT -y`; a null field is left to the command's default (GET /api/config).",
+        "description": "What a Training run is to do (ADR 0055); a null field is left to train's default (GET /api/config).",
         "properties": {
           "backgrounds": {
             "anyOf": [
@@ -5230,7 +5231,7 @@
                 "type": "null"
               }
             ],
-            "description": "the classes to train on, by name in class-ID order, each a Label's Boxes with some values (train --class-map, ADR 0051); not with only_labels or by_attribute. Null: none",
+            "description": "the classes to train on, by name in class-ID order, each a Label's Boxes with some values (train --classes-file, ADR 0051); not with only_labels or by_attribute. Null: none",
             "title": "Class Map"
           },
           "count": {
@@ -7048,7 +7049,7 @@
     },
     "/api/commands/train": {
       "post": {
-        "description": "Start a Training run on the Project's Pool, with -y; its name is in the answer.",
+        "description": "Create a Training run on the Project's Pool and start it, with -y; its name is in the answer.",
         "operationId": "startTrain",
         "requestBody": {
           "content": {

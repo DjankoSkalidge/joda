@@ -10,7 +10,6 @@ memory only: everything that lasts is in the Project's files.
 from __future__ import annotations
 
 import itertools
-import json
 import os
 import shutil
 import shlex
@@ -19,8 +18,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import uuid
-from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -56,26 +53,21 @@ from joda.pool import Pool
 from joda.project_layout import POOL_DIR, RUNS_DIR
 from joda.project_log import append_run_event, now
 from joda.quantize import int8_refusal
+from joda.run_request import InvalidRequest, RunRequest, check_request, create_run, hide_run
 from joda.sorting import sort_boxes_args as sort_command_args
 from joda.attribute_changes import ASKS, AttributeChange, log_attribute
-from joda.classes import choose_classes, class_map
+from joda.classes import class_map
 from joda.device.serve import LINK_PREFIX
 from joda.reshuffle import scored_runs
 from joda.training_run import (
-    FAMILIES,
     LOCK_FILENAME,
     MODEL_FILENAME,
     MODELS_DIR,
-    OPTIONS,
     TEST_LOCK_FILENAME,
     best_weights,
-    check_option,
-    next_run_name,
     read_record,
     family_of,
     reserve_draw_of,
-    resolve_model,
-    run_settings,
     run_state,
     running_in,
 )
@@ -444,94 +436,38 @@ def qr_data_uri(text: str) -> str | None:
     return segno.make(text, error="m").svg_data_uri(scale=6, border=2, dark="#000", light="#fff")
 
 
-def train_args(project: Path, request: TrainRequest, taken: Collection[str] = (),
-               wait: bool = False) -> tuple[list[str], str]:
-    """The arguments and the run's name: chosen here when not given, so the run is known before it starts.
-
-    `taken` are the queued runs' names, which no other run may have; `wait` is for a run that is queued,
-    so another run training now does not refuse it (ADR 0052).
-    """
-    family = FAMILIES.get(request.family)
-    if family is None:
-        raise BadRequest(f"no Model family {request.family!r}; one of: {', '.join(FAMILIES)}")
-    runs = project / RUNS_DIR
-    if not wait and (holder := running_in(runs)):
-        raise Refused(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
-                      "wait for it to finish, or stop it")
+def run_request(project: Path, request: TrainRequest) -> RunRequest:
+    """What the Train dialog asks for as a run's request, checked as far as it can be before the run starts."""
+    asked = RunRequest(
+        family=request.family, model=request.model, val=request.val, backgrounds=request.backgrounds,
+        count=request.count, seed=request.seed, only_labels=request.only_labels,
+        without_folders=request.without_folders, by_attribute=request.by_attribute,
+        class_map=class_map_json(request.class_map) if request.class_map is not None else None,
+        options=dict(request.options),
+    )
     try:
-        model = resolve_model(request.model or family.default_model, family)
-    except JodaError as e:
+        return check_request(asked, project / POOL_DIR)
+    except InvalidRequest as e:
         raise BadRequest(str(e)) from None
-    name = request.name or next_run_name(runs, model, taken)
-    if "/" in name or name in ("", ".", ".."):
-        raise BadRequest(f"the run's name {name!r} must be a plain folder name")
-    if (runs / name).exists():
-        raise BadRequest(f"there is a Training run {name!r} already; choose another name")
-    if name in taken:
-        raise BadRequest(f"a queued Training run is named {name!r} already; choose another name")
-    only = request.only_labels
-    if only is not None and (not only or any(not label or "," in label for label in only)):
-        raise BadRequest("--only-labels needs one or more Label names, without commas")
-    without = request.without_folders
-    if without is not None and (not without or any(not f.strip() or "," in f for f in without)):
-        raise BadRequest("--without-folders needs one or more Source folders, without commas")
-    if request.by_attribute:  # as train --classes checks them, before anything starts (ADR 0050)
-        pool = Pool.open(project / POOL_DIR)
-        trained = [label for label in pool.labels if only is None or label in only]
-        try:
-            classes = choose_classes(pool, trained, request.by_attribute)
-        except JodaError as e:
-            raise BadRequest(str(e)) from None
-        try:
-            classes.check_sorted(pool, pool.images(), "train by it")
-        except JodaError as e:
-            raise Refused(str(e)) from None
-    if request.class_map is not None:
-        if only is not None or request.by_attribute:
-            raise BadRequest("a Class map names the classes and their Labels; send it without only_labels or "
-                             "by_attribute")
-        _check_class_map(project, request.class_map)
-    try:  # checked as train will, so a bad value is refused before anything starts
-        run_settings(family, request.options, model)
-    except ValueError as e:
-        raise BadRequest(str(e)) from None
-    options = [  # in the table's order, with the flag train takes
-        arg for option in OPTIONS if option.key in request.options
-        for arg in _opt(option.key.replace("_", "-"), check_option(option.key, request.options[option.key]))
-    ]
-    args = [
-        family.name,
-        *_opt("model", request.model),
-        f"--name={name}",
-        *_opt("note", request.note),
-        *_opt("val", request.val),
-        *_opt("backgrounds", request.backgrounds),
-        *_opt("count", request.count),
-        *_opt("seed", request.seed),
-        *_opt("only-labels", ",".join(only) if only is not None else None),
-        *_opt("without-folders", ",".join(without) if without is not None else None),
-        *_opt("classes", ",".join(f"{label}:{attribute}" for label, attribute in request.by_attribute.items())
-              if request.by_attribute else None),
-        *_opt("class-map", json.dumps(class_map_json(request.class_map), ensure_ascii=False)
-              if request.class_map is not None else None),
-        *options,
-        "-y",  # nobody is at a terminal to answer (ADR 0013)
-        "--", str(project),
-    ]
-    return args, name
-
-
-def _check_class_map(project: Path, classes: ClassMap) -> None:
-    """Refuse a Class map as train would, before anything starts: 400 for the map, 409 for the Pool's Boxes."""
-    pool = Pool.open(project / POOL_DIR)
-    try:
-        chosen = class_map(class_map_json(classes), pool)
-    except JodaError as e:
-        raise BadRequest(str(e)) from None
-    try:
-        chosen.check_sorted(pool, pool.images(), "train by it")
-    except JodaError as e:
+    except JodaError as e:  # the Pool's Boxes do not allow it now
         raise Refused(str(e)) from None
+
+
+def new_run(project: Path, request: TrainRequest, asked: RunRequest | None = None) -> Path:
+    """Create the run the Train dialog asks for: its folder, which waits to be started (ADR 0055).
+
+    `asked` is the request already checked by `run_request`.
+    """
+    asked = asked or run_request(project, request)
+    try:
+        return create_run(project / RUNS_DIR, request.name, asked, request.note)
+    except InvalidRequest as e:  # the name is taken, or no folder name
+        raise BadRequest(str(e)) from None
+
+
+def start_args(run_dir: Path) -> list[str]:
+    """The arguments that start a run that waits; nobody is at a terminal to answer, so with -y (ADR 0013)."""
+    return [f"--run={run_dir}", "-y"]
 
 
 def class_map_preview(project: Path, classes: ClassMap) -> ClassMapPreview:
@@ -715,7 +651,6 @@ def delete_run(run_dir: Path) -> None:
     the hidden folder is then deleted. A Training set outside the folder is left alone.
     The Project log keeps a line saying what the run was (ADR 0038).
     """
-    hidden = run_dir.with_name(f".deleting-{run_dir.name}-{uuid.uuid4().hex[:8]}")
     started = now()
     record = read_record(run_dir)
     event = _deleted_event(record, run_state(run_dir, record).value)  # before the lock below is ours
@@ -724,7 +659,7 @@ def delete_run(run_dir: Path) -> None:
                   f"Training run {run_dir.name} is running ({{holder}}); stop it first"), \
                 hold(run_dir / TEST_LOCK_FILENAME, "joda serve: delete",
                      f"Training run {run_dir.name} is being tested ({{holder}}); wait for it to finish"):
-            run_dir.rename(hidden)
+            hidden = hide_run(run_dir)
     except LockHeld as held:
         raise Refused(str(held)) from None
     append_run_event(run_dir, {**event, "started": started, "ended": now()})  # it is gone from the list now

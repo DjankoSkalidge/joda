@@ -117,10 +117,15 @@ A damaged line costs only that line: the others are still read.
 
 ## `runs/<run>/joda_train.json`, the run record
 
-Written by `train` before training starts and after every step, and added to by `test`. It
-holds:
+Written when the run is created, by `train` or the Dashboard, then by `train` as it starts and
+after every step, and added to by `test`. It holds:
 
-- what was asked: `command`, `note`, `family`, `model`, `pretrained` (the weights file and its
+- `request`: what was asked, with null for a default: `family`, `folder` (null: the Pool beside
+  `runs/`), `model`, `val`, `backgrounds`, `count`, `seed`, `only_labels`, `without_folders`,
+  `by_attribute`, `class_map` and `options`. `queued` is when that was, and `refused` why the run
+  could not start. While there is a `request` and no `date`, the run waits (ADR 0055). A run from
+  before this has neither;
+- what it became: `command`, `note`, `family`, `model`, `pretrained` (the weights file and its
   sha256), `settings`, `classes`, `without_folders`;
 - what it trained on: `pool`, `training_set`, the Training set's seed, its `test_fingerprint`
   and `reserve_draw`;
@@ -129,7 +134,7 @@ holds:
   Confidence threshold and at each Label's own (ADR 0022, 0033);
 - `tests`: each later `joda test` on the Test reserve as it was then (ADR 0023).
 
-The Dashboard tells a run's state (running, finished, stopped, failed, crashed) from this record
+The Dashboard tells a run's state (waiting, running, finished, stopped, failed, crashed) from this record
 and its lock.
 
 ## `training_set/`

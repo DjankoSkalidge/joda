@@ -514,6 +514,16 @@ def test_stop_refuses_what_is_not_annotate_on_another_device(project, commands):
 # --- train ------------------------------------------------------------------------------------
 
 
+def asked(project, c, commands, body):
+    """Start a run and return the request its record holds."""
+    detail = finished(c, commands, post(c, "/api/commands/train", body))
+    return record_of(project, detail["run"])["request"]
+
+
+def record_of(project, run):
+    return json.loads((project / "runs" / run / "joda_train.json").read_text())
+
+
 def test_train_names_the_run_itself_and_never_asks(project, commands):
     c = client(project, commands)
     (project / "runs" / "001-yolo26m").mkdir()
@@ -522,37 +532,29 @@ def test_train_names_the_run_itself_and_never_asks(project, commands):
     detail = finished(c, commands, response)
 
     assert response.json()["run"] == detail["run"] == "002-yolo26m"
-    assert args_of(detail) == [
-        "train", "yolo", "--name=002-yolo26m", "--note=--fixed boxes", "--val=0.25", "-y", "--", str(project)]
+    assert args_of(detail) == ["train", f"--run={project / 'runs' / '002-yolo26m'}", "-y"]
+    record = record_of(project, "002-yolo26m")
+    assert (record["note"], record["model"], record["date"]) == ("--fixed boxes", "yolo26m.pt", None)
+    assert record["request"]["val"] == 0.25
+    assert record["request"]["model"] is None  # the default, whichever that is when it starts
 
 
 def test_train_takes_a_model_and_a_name(project, commands):
-    c = client(project, commands)
+    request = asked(project, client(project, commands), commands, {
+        "family": "rt-detr", "model": "rtdetr-x", "name": "big", "count": 300, "seed": 1, "backgrounds": 0})
 
-    detail = finished(c, commands, post(c, "/api/commands/train", {
-        "family": "rt-detr", "model": "rtdetr-x", "name": "big", "count": 300, "seed": 1, "backgrounds": 0}))
-
-    assert args_of(detail) == ["train", "rt-detr", "--model=rtdetr-x", "--name=big", "--backgrounds=0.0",
-                               "--count=300", "--seed=1", "-y", "--", str(project)]
+    assert (project / "runs" / "big").is_dir()
+    assert request == {"family": "rt-detr", "folder": None, "model": "rtdetr-x.pt", "val": None, "backgrounds": 0,
+                       "count": 300, "seed": 1, "only_labels": None, "without_folders": None, "by_attribute": {},
+                       "class_map": None, "options": {}}
 
 
 def test_train_passes_the_training_settings_a_run_may_change(project, commands):
-    c = client(project, commands)
+    options = {"lr0": 0.0002, "batch": 16, "epochs": 200, "patience": 50, "imgsz": 960, "weight_decay": 0.001}
 
-    detail = finished(c, commands, post(c, "/api/commands/train", {
-        "family": "rt-detr", "options": {"lr0": 0.0002, "batch": 16, "epochs": 200, "patience": 50, "imgsz": 960,
-                                         "weight_decay": 0.001}}))
+    request = asked(project, client(project, commands), commands, {"family": "rt-detr", "options": options})
 
-    assert args_of(detail)[-9:-3] == ["--epochs=200", "--patience=50", "--imgsz=960", "--batch=16", "--lr0=0.0002",
-                                      "--weight-decay=0.001"]
-
-
-def test_train_passes_a_batch_below_one_as_a_share_of_gpu_memory(project, commands):
-    c = client(project, commands)
-
-    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "options": {"batch": 0.7}}))
-
-    assert "--batch=0.7" in args_of(detail)
+    assert request["options"] == options
 
 
 @pytest.mark.parametrize(("body", "status"), [
@@ -569,11 +571,9 @@ def test_train_refuses_a_training_setting_it_cannot_train_with(project, commands
 
 
 def test_train_passes_only_labels(project, commands):
-    c = client(project, commands)
+    request = asked(project, client(project, commands), commands, {"family": "yolo", "only_labels": ["dog", " cat"]})
 
-    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "only_labels": ["dog", "cat"]}))
-
-    assert "--only-labels=dog,cat" in args_of(detail)
+    assert request["only_labels"] == ["dog", "cat"]
 
 
 def a_sized_cat(project, size="big"):
@@ -585,11 +585,10 @@ def a_sized_cat(project, size="big"):
 
 def test_train_passes_the_labels_trained_by_an_attribute(project, commands):
     a_sized_cat(project)
-    c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "by_attribute": {"cat": "size"}}))
+    request = asked(project, client(project, commands), commands, {"family": "yolo", "by_attribute": {"cat": "size"}})
 
-    assert "--classes=cat:size" in args_of(detail)
+    assert request["by_attribute"] == {"cat": "size"}
 
 
 @pytest.mark.parametrize(("by", "size", "status"), [
@@ -608,16 +607,13 @@ SIZES = {"big_cat": {"label": "cat", "values": {"size": "big"}},
          "small_cat": {"label": "cat", "values": {"size": "small"}}}
 
 
-def test_train_passes_a_class_map_on_the_command_line(project, commands):
+def test_train_passes_a_class_map(project, commands):
     a_sized_cat(project)
-    c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "class_map": SIZES}))
+    request = asked(project, client(project, commands), commands, {"family": "yolo", "class_map": SIZES})
 
-    [given] = [arg for arg in detail["args"] if arg.startswith("--class-map=")]
-    passed = json.loads(given.removeprefix("--class-map="))
-    assert passed == SIZES
-    assert list(passed) == ["big_cat", "small_cat"]  # in class-ID order
+    assert request["class_map"] == SIZES
+    assert list(request["class_map"]) == ["big_cat", "small_cat"]  # in class-ID order
 
 
 @pytest.mark.parametrize(("body", "size", "status"), [
@@ -649,13 +645,12 @@ def test_a_class_map_preview_counts_each_class_and_the_boxes_in_none(project, co
     assert "not in the Label set" in refused["problem"]
 
 
-def test_train_passes_without_folders(project, commands):
-    c = client(project, commands)
+def test_train_passes_without_folders_as_the_manifest_has_them(project, commands):
+    body = {"family": "yolo", "without_folders": [" /media/a/../b/ ", "by-hand"]}
 
-    body = {"family": "yolo", "without_folders": ["/media/a", "by-hand"]}
-    detail = finished(c, commands, post(c, "/api/commands/train", body))
+    request = asked(project, client(project, commands), commands, body)
 
-    assert "--without-folders=/media/a,by-hand" in args_of(detail)
+    assert request["without_folders"] == ["/media/b", "by-hand"]
 
 
 @pytest.mark.parametrize("body", [
@@ -668,6 +663,7 @@ def test_train_refuses_a_request_it_cannot_carry_out(project, commands, body):
     (project / "runs" / "taken").mkdir()
 
     assert post(client(project, commands), "/api/commands/train", body).status_code == 400
+    assert [run.name for run in (project / "runs").iterdir()] == ["taken"]  # it left nothing behind
 
 
 def test_train_refuses_while_another_run_is_running(project, commands):
@@ -679,6 +675,7 @@ def test_train_refuses_while_another_run_is_running(project, commands):
 
     assert response.status_code == 409
     assert "joda train yolo cats -y" in response.json()["detail"]
+    assert [run.name for run in (project / "runs").iterdir()] == ["001-yolo26m"]
 
 
 # --- inspect ----------------------------------------------------------------------------------

@@ -57,3 +57,5 @@ GET requests never change anything. The API's interactive docs (`/docs`) load Sw
 ## Amended
 
 ADR 0041 and ADR 0047 take the interactive sessions on this computer out of this ADR: an Inspection, annotate and Sort Boxes opened from the Dashboard are held by `joda serve` and shown over its page, not run as `joda` processes. They keep its point: the command's own session classes and refusals, the Pool's lock, and a Project log line with the equivalent command line. Commands that run to an end, and the `--remote` sessions, are still `joda` processes as above; the *Windows* section now covers the folder dialog and `POST /api/commands/inspect` only.
+
+ADR 0055 has the Dashboard make a Training run's folder itself, with the request in its record, and start it as `joda train --run FOLDER -y`. So it passes no training flags, and a refusal once the run is created is in the run's record.

@@ -21,3 +21,7 @@ Only one Training run trains or is tested at a time in a Project (ADR 0013, 0023
 - **Dragging runs into order**: arrows do the same for the few runs a queue holds, and work from the keyboard.
 - **Two `joda serve` on one Project** each have their own queue. Each run's own lock means only one trains at a time. Not guarded against: one Dashboard per Project is how it is used.
 - **Keeping the machine awake while runs wait** (`systemd-inhibit` on Linux): left out for now. A machine that sleeps starts nothing.
+
+## Amended
+
+ADR 0055 makes a queued run a Training run that waits: its folder is there, with its request in `joda_train.json`. So the runs that wait outlast `joda serve`, and are paused when it starts again; only the order and the pause are in its memory. A queued run's `id` is its name. A run folder made meanwhile can no longer take its name, and whether `joda train` lost to another run is told by its exit code.

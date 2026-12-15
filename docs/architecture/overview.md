@@ -55,6 +55,7 @@ flowchart LR
 | `add_to_pool/`, `media.py`, `manifest.py` | Picking photos and video frames into a Pool, and recording where each came from |
 | `dataset_import.py`, `examples/` | `init --from` a YOLO or COCO dataset; `init --example` |
 | `structure.py`, `classes.py`, `source_folders.py` | Turning a Pool into a Training set for one run: the Splits, the classes, what is left out |
+| `run_request.py` | What a Training run is asked to do, and its folder before it trains (ADR 0055) |
 | `train.py`, `training_run.py` | A Training run: train, test, export, and the record it keeps |
 | `evaluation.py`, `scoring.py`, `stored_predictions.py` | Scoring a model from its Predictions, the same way for every family |
 | `reserve_test.py`, `reshuffle.py`, `quantize.py` | `joda test`, `joda reshuffle`, `joda quantize` |
@@ -80,7 +81,8 @@ on ONNX Runtime, in joda's own process, without the training tool (ADR 0006).
 
 **The Dashboard** (`dashboard/`). `joda serve` runs a FastAPI app on `127.0.0.1` for one Project.
 Its JSON API reads the Project's files on every request (`reading.py`) and stores nothing of its
-own; the Train queue is in the server's memory (ADR 0012, 0052). A command started from the Dashboard runs as its
+own, except the Training runs it creates: the Train queue is the runs that wait to be started, and only
+their order is in the server's memory (ADR 0012, 0052, 0055). A command started from the Dashboard runs as its
 own `python -m joda …` process, exactly as from a terminal, so it behaves the same and outlives the
 server (ADR 0015). Annotating, inspecting and sorting on this computer are held by the server
 itself and shown over the page (ADR 0041, 0047). The page is a React app built from `frontend/` and

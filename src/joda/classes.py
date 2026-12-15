@@ -107,6 +107,10 @@ class Classes:
     def record(self) -> list[dict]:
         return [c.record() for c in self.classes]
 
+    def as_map(self) -> dict[str, dict]:
+        """The Class map that names these classes, in their order."""
+        return {c["name"]: {key: value for key, value in c.items() if key != "name"} for c in self.record()}
+
     def missing(self, pool: Pool) -> list[str]:
         """What the Pool no longer has of these classes: a Label, an Attribute or a Choice since renamed or removed."""
         gone = []

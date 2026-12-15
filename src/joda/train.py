@@ -9,6 +9,9 @@ dependency. Their output goes straight to the terminal, or into the run's log wh
 there is none. A Trainer trains, predicts and exports; joda scores what it predicts
 (`joda.scoring`), the same way for every family (ADR 0032).
 
+A run is created first, as a folder whose record holds its request, and started second (`start_run`, ADR
+0055). `run_training` does both at once, for a run from a terminal.
+
 While a run trains, tests and exports, it holds a lock on `joda_train.lock` in its
 folder, which tells anyone looking (the Dashboard) that it is running (ADR 0013).
 
@@ -23,33 +26,46 @@ What a run is, its folder's files, settings, Model families and state, is
 from __future__ import annotations
 
 import json
+import shutil
 import signal
 import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 from joda.errors import JodaError
 from joda.lock import Holder, LockHeld, hold
-from joda.project_layout import RUNS_DIR
+from joda.pool import Pool
+from joda.project_layout import POOL_DIR, RUNS_DIR
 from joda.project_log import append_run_event
+from joda.run_request import (
+    RunRequest,
+    claim_folder,
+    family_named,
+    is_pool,
+    model_of,
+    new_record,
+    plan_of,
+    run_folder,
+    settings_of,
+)
 from joda.scoring import SCORER
-from joda.structure import STRUCTURE_RECORD, Plan, write_yolo
+from joda.structure import STRUCTURE_RECORD, Plan, summary_table, write_yolo
 from joda.evaluation import Evaluation, evaluate, evaluation_record, format_evaluation
 from joda.trainers.base import Attach, StopWithoutTesting, Trainer, pretrained_weights
 from joda.training_run import (
     LOCK_FILENAME,
     LOG_FILENAME,
+    RECORD_FILENAME,
     TRAINING_SET_NAME,
     Family,
     best_weights,
     ended_state,
-    next_run_name,
-    resolve_model,
-    run_settings,
+    is_waiting,
+    read_record,
     running_in,
     sha256_of,
     write_record,
@@ -71,70 +87,127 @@ def default_runs(folder: Path) -> Path:
     return folder.resolve().parent / RUNS_DIR
 
 
+class Busy(JodaError):
+    """Another Training run trains or is tested in the runs folder, so this one was not started."""
+
+
 def run_training(
-    family: Family,
+    request: RunRequest,
     folder: Path,
     runs: Path | None,
-    model: str | None,
     name: str | None,
     yes: bool,
     ask: Callable[[str], bool | None],
-    trainer: Trainer,
+    trainers: Callable[[Family], Trainer],
     command_line: str,
     say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
     plan: Plan | None = None,
     note: str | None = None,
     log: bool = False,
-    options: dict[str, object] | None = None,
 ) -> Outcome:
-    """Train, test and (when wanted) export; returns what happened.
+    """Create a run and start it at once: train, test and (when wanted) export; returns what happened.
 
     `folder` is a Training set, or the Pool `plan` divides; then the run's own
     Training set is written into its folder first. `ask` puts a yes/no question
     to the user and returns None when nobody can answer. With `log`, everything
     the run prints, Ultralytics' output included, goes to its `joda_train.log` too.
-    `options` change some of the family's settings for this run (OPTIONS; ADR 0024, 0026).
 
     Only one run trains at a time in a runs folder; the run holds its lock for as
-    long as it trains, tests and exports (ADR 0013).
+    long as it trains, tests and exports (ADR 0013). The lock is taken before the record
+    is there, so the Dashboard's queue never sees a run that waits; a run that does not
+    start leaves no folder behind (ADR 0055).
     """
-    model = resolve_model(model or family.default_model, family)
-    try:
-        settings = run_settings(family, options, model)
-    except ValueError as e:
-        raise JodaError(str(e)) from None
-    training_set = None if plan else check_yolo_folder(folder)
+    request = request.tidied()
+    model = model_of(request)
+    settings_of(request, model)
+    source = plan or check_yolo_folder(folder)
     runs = (runs or default_runs(folder)).expanduser().resolve()
-    name = name or next_run_name(runs, model)
-    if "/" in name or name in ("", ".", ".."):
-        raise JodaError(f"--name {name!r} must be a plain folder name")
-    run_dir = runs / name
-    taken = f"{run_dir} already exists; choose another --name, or delete it"
-    if run_dir.exists():
-        raise JodaError(taken)
+    if folder.resolve() != runs.parent / POOL_DIR:
+        request = replace(request, folder=str(folder.resolve()))
+    run_dir = run_folder(runs, name, model)
     if other := running_in(runs):
         raise _busy(runs, other)
 
-    runs.mkdir(parents=True, exist_ok=True)
-    try:
-        run_dir.mkdir()
-    except FileExistsError:
-        raise JodaError(taken) from None
+    record = new_record(request, note)
+    claim_folder(run_dir)
+    with _starting(run_dir, command_line) as (lock, stop):
+        try:
+            write_record(run_dir, record)
+            # Looked at again now this run holds its lock: two runs started at once both stop here.
+            if other := running_in(runs, but=run_dir):
+                raise _busy(runs, other)
+            with _output(run_dir if log else None, command_line, say) as (say, output):
+                return _train_test_export(
+                    request, record, source, run_dir, yes, ask, trainers, command_line, say,
+                    Attach(output, (lock,)), stop,
+                )
+        except BaseException:
+            if record["date"] is None:  # it never started; deleted holding its lock, so nobody sees it wait
+                shutil.rmtree(run_dir, ignore_errors=True)
+            raise
+
+
+def start_run(
+    run_dir: Path,
+    yes: bool,
+    ask: Callable[[str], bool | None],
+    trainers: Callable[[Family], Trainer],
+    command_line: str,
+    say: Callable[[str], None] = lambda message: print(message, file=sys.stderr),
+    log: bool = False,
+) -> Outcome:
+    """Start a run that waits, on the Pool as it is now; returns what happened (ADR 0055).
+
+    Busy when another run trains, or this one is being started: then nothing has changed, and it still
+    waits. When it cannot start for another reason, that is recorded as `refused`.
+    """
+    run_dir = run_dir.expanduser().resolve()
+    if read_record(run_dir) is None:
+        raise JodaError(f"{run_dir} is not a Training run that waits: it has no readable {RECORD_FILENAME}")
+    with _starting(run_dir, command_line) as (lock, stop):
+        record = read_record(run_dir)  # again: it may have been started before the lock was ours
+        if record is None or not is_waiting(record):
+            raise JodaError(f"Training run {run_dir.name} has started already; only a run that waits can be started")
+        if other := running_in(run_dir.parent, but=run_dir):
+            raise _busy(run_dir.parent, other)
+        with _output(run_dir if log else None, command_line, say) as (say, output):
+            try:
+                request = RunRequest.from_json(record["request"])
+                settings_of(request, model_of(request))
+                folder = Path(request.folder) if request.folder else run_dir.parent.parent / POOL_DIR
+                source: Plan | YoloFolder
+                if is_pool(folder):
+                    source = plan_of(request, Pool.open(folder))
+                    show_plan(source, say)
+                else:
+                    source = check_yolo_folder(folder)
+            except (JodaError, OSError) as e:
+                record["refused"] = str(e)
+                write_record(run_dir, record)
+                raise
+            return _train_test_export(
+                request, record, source, run_dir, yes, ask, trainers, command_line, say,
+                Attach(output, (lock,)), stop,
+            )
+
+
+def show_plan(plan: Plan, say: Callable[[str], None]) -> None:
+    """The division into Splits, with what is wrong or missing in it."""
+    for warning in plan.warnings:
+        say(f"joda: warning: {warning}")
+    say(summary_table(plan))
+    for gap in plan.label_gaps():
+        say(f"joda: warning: {gap}")
+
+
+@contextmanager
+def _starting(run_dir: Path, command_line: str) -> Iterator[tuple[int, _StopRequest]]:
+    """Hold the run's lock, with SIGTERM asking it to stop; Busy when somebody else is starting the run."""
     try:
         with hold(run_dir / LOCK_FILENAME, command_line, "{holder}") as lock, _sigterm_requests_stop() as stop:
-            # Looked at again now this run holds its lock: two runs started at once both stop here.
-            other = running_in(runs, but=run_dir)
-            if other is None:
-                with _output(run_dir if log else None, command_line, say) as (say, output):
-                    return _train_test_export(
-                        family, plan, training_set, model, run_dir, yes, ask, trainer, command_line, say, note,
-                        Attach(output, (lock,)), stop, settings,
-                    )
-    except LockHeld as refused:  # cannot happen in a new folder, but leave nothing behind if it does
-        run_dir.rmdir()
-        raise _busy(runs, refused.holder) from None
-    run_dir.rmdir()
-    raise _busy(runs, other)
+            yield lock, stop
+    except LockHeld as refused:
+        raise _busy(run_dir.parent, refused.holder) from None
 
 
 class _StopRequest:
@@ -165,9 +238,9 @@ def _sigterm_requests_stop() -> Iterator[_StopRequest]:
         signal.signal(signal.SIGTERM, previous)
 
 
-def _busy(runs: Path, holder: Holder) -> JodaError:
-    return JodaError(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
-                     "wait for it to finish, or stop it")
+def _busy(runs: Path, holder: Holder) -> Busy:
+    return Busy(f"another Training run is training or being tested in {runs}: {holder.describe()}; "
+                "wait for it to finish, or stop it")
 
 
 @contextmanager
@@ -191,40 +264,51 @@ def _output(run_dir: Path | None, command_line: str, say: Callable[[str], None])
 
 
 def _train_test_export(
-    family: Family,
-    plan: Plan | None,
-    training_set: YoloFolder | None,
-    model: str,
+    request: RunRequest,
+    record: dict,
+    source: Plan | YoloFolder,
     run_dir: Path,
     yes: bool,
     ask: Callable[[str], bool | None],
-    trainer: Trainer,
+    trainers: Callable[[Family], Trainer],
     command_line: str,
     say: Callable[[str], None],
-    note: str | None,
     attach: Attach,
     stop: _StopRequest,
-    settings: dict,
 ) -> Outcome:
-    if plan:
-        write_yolo(plan, run_dir / TRAINING_SET_NAME)
-        training_set = check_yolo_folder(run_dir / TRAINING_SET_NAME)
-    assert training_set is not None, "run_training passes a Training set or a plan to make one"
-    for warning in training_set.warnings:
-        say(f"joda: warning: {warning}")
+    """Start the run, whose lock is held: from the `date` in its record on, it has started (ADR 0055).
 
+    `source` is the Training set, or the division of the Pool that is written into the run's folder.
+    """
+    family = family_named(request.family)
+    trainer = trainers(family)
+    model = model_of(request)
+    settings = settings_of(request, model)
     device = "0" if trainer.has_gpu() else "cpu"
     if device == "cpu":
         say("joda: warning: no NVIDIA GPU found; training on the CPU, which can take many hours")
         if settings.get("batch") == "auto":  # rfdetr finds the batch that fits on CUDA only
             settings = {**settings, "batch": 4}
             say("joda: batch auto needs a GPU; training with batch 4")
-    counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
+    started = {
+        "date": datetime.now().isoformat(timespec="seconds"), "command": command_line, "refused": None,
+        "model": model, "settings": {**settings, "device": device},
+    }
     # Written now, so a run in progress shows what it is; updated after every step (ADR 0013).
-    record = _record(family, model, training_set, device, command_line, note, settings)
-    write_record(run_dir, record)
+    write_record(run_dir, {**record, **started})
+    record.update(started)
     append_run_event(run_dir, {"event": "train-started", **_logged(record)})  # the Project log (ADR 0038)
     try:
+        if isinstance(source, Plan):
+            write_yolo(source, run_dir / TRAINING_SET_NAME)
+            training_set = check_yolo_folder(run_dir / TRAINING_SET_NAME)
+        else:
+            training_set = source
+        for warning in training_set.warnings:
+            say(f"joda: warning: {warning}")
+        counts = ", ".join(f"{s.name} {s.image_count}" for s in training_set.splits.values())
+        record.update(_trained_on(training_set))
+        write_record(run_dir, record)
         if stop.requested:
             raise JodaError("stopped before training started; there is no model")
         weights = pretrained_weights(model, trainer, say, attach)
@@ -297,7 +381,7 @@ def _train_test_export(
             say("Not exported: no terminal to ask (pass -y to export without asking).")
         say(f"Training run: {run_dir}")
         return Outcome(run_dir, evaluation, onnx, interrupted)
-    except JodaError as e:
+    except (JodaError, OSError) as e:
         record["error"] = str(e)
         raise
     finally:
@@ -334,46 +418,23 @@ def _stopped_during(step: str, run_dir: Path, record: dict, evaluation: Evaluati
     return Outcome(run_dir, evaluation, None, True)
 
 
-def _record(family, model, training_set: YoloFolder, device, command_line, note, settings: dict) -> dict:
-    """The run's record as it starts; the steps fill in the rest."""
-    pool = seed = fingerprint = without_folders = reserve_draw = classes = None
-    structure = training_set.root / STRUCTURE_RECORD
-    if structure.is_file():
-        try:
-            structured = json.loads(structure.read_text())
-            pool, seed = structured.get("source"), structured.get("seed")
-            fingerprint = structured.get("test_fingerprint")
-            reserve_draw = structured.get("reserve_draw")
-            without_folders = (structured.get("options") or {}).get("without_folders")
-            classes = (structured.get("options") or {}).get("classes")
-        except (OSError, ValueError, AttributeError):
-            pass
+def _trained_on(training_set: YoloFolder) -> dict:
+    """What the run's record says of the Training set it trains on."""
+    try:
+        structured = json.loads((training_set.root / STRUCTURE_RECORD).read_text())
+        options = structured.get("options") or {}
+        without_folders, classes = options.get("without_folders"), options.get("classes")
+    except (OSError, ValueError, AttributeError):  # a Training set made elsewhere has none
+        structured, without_folders, classes = {}, None, None
     return {
-        "date": datetime.now().isoformat(timespec="seconds"),  # when training started
-        "ended": None,  # when train ended, however it ended
-        "command": command_line,
-        "note": note,  # why the run was made; no other file knows
-        "family": family.name,
-        "trainer": family.trainer,
-        "model": model,  # as asked for: a name such as yolo26m.pt, or a file
-        "pretrained": None,  # the weights file it started from (for a name, in the Weights cache)
-        "pretrained_sha256": None,  # which weights those were: a name can be re-released (ADR 0018)
-        "pool": pool,
+        "pool": structured.get("source"),
         "training_set": str(training_set.root),
-        "labels": [training_set.names[i] for i in sorted(training_set.names)],  # what it trains on, by class ID
-        # What each class is, when some Label is trained by an Attribute (ADR 0050); None: each is a Label.
+        "labels": [training_set.names[i] for i in sorted(training_set.names)],
         "classes": classes,
-        "without_folders": without_folders,  # the Source folders left out of train and val (ADR 0028)
-        "structure_seed": seed,
-        "test_fingerprint": fingerprint,  # compare test scores only when this matches (ADR 0008)
-        "reserve_draw": reserve_draw,  # the Reserve draw it trains under; None: not recorded, so draw 1 (ADR 0035)
-        "settings": {**settings, "device": device},  # what it trained with; imgsz is also what it is tested at
-        "interrupted": False,  # stopped while training
-        "stopped_during": None,  # or "test", "export": stopped after training, before that step was done
-        "trainer_version": None,  # the training tool's
-        "metrics": None,
-        "onnx": None,
-        "error": None,  # why the run failed, when it did
+        "without_folders": without_folders,
+        "structure_seed": structured.get("seed"),
+        "test_fingerprint": structured.get("test_fingerprint"),
+        "reserve_draw": structured.get("reserve_draw"),
     }
 
 

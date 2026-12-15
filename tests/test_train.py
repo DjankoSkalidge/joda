@@ -531,12 +531,13 @@ def test_without_a_terminal_the_run_logs_its_output_and_its_error(tmp_path):
 
 
 def test_in_a_terminal_there_is_no_log(tmp_path):
+    from joda.run_request import RunRequest
     from joda.train import run_training
 
     folder = training_set(tmp_path / "set")
 
-    outcome = run_training(FAMILIES["yolo"], folder, None, None, None, True, lambda q: None,
-                           FakeTrainer(), "joda train yolo set -y", say=lambda m: None, log=False)
+    outcome = run_training(RunRequest("yolo"), folder, None, None, True, lambda q: None,
+                           lambda family: FakeTrainer(), "joda train yolo set -y", say=lambda m: None, log=False)
 
     assert not (outcome.run_dir / "joda_train.log").exists()
 

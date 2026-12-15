@@ -1,9 +1,10 @@
 """The Train queue (ADR 0052): runs that joda serve starts one after the other.
 
-The runs are started for real, as processes, of a fake `joda train` that makes its run's
-folder and holds its lock until the test lets it finish.
+The runs are started for real, as processes, of a fake `joda train --run` that holds its run's lock
+and writes its `date`, until the test lets it finish.
 """
 
+import json
 import sys
 import time
 
@@ -25,23 +26,30 @@ PORT = 8359
 ORIGIN = f"http://127.0.0.1:{PORT}"
 CHANGE = {"Origin": ORIGIN, "X-Joda": "1"}
 
-# `joda train FAMILY --name=NAME ... -- PROJECT`: holds the run's lock until PROJECT/release-NAME
-# appears. With --note=fail it refuses before it makes the run's folder, as train does when busy.
+# `joda train --run=FOLDER -y`: starts the run and holds its lock until PROJECT/release-NAME appears.
+# By the run's note: "fail" ends with an error before it starts; "refuse" records why it is refused;
+# "busy" loses to another run while PROJECT/busy is there.
 FAKE_JODA = """
-import pathlib, sys, time
+import json, pathlib, sys, time
 from joda.lock import hold
-args = sys.argv[1:]
-print(" ".join(args), file=sys.stderr)
-if "--note=fail" in args:
+from joda.run_request import EXIT_BUSY, set_refused
+run = pathlib.Path(sys.argv[2].removeprefix("--run="))
+project = run.parent.parent
+file = run / "joda_train.json"
+record = json.loads(file.read_text())
+with open(project / "starts", "a") as starts:
+    starts.write(run.name + "\\n")
+if record["note"] == "refuse":
+    set_refused(run, "no such Label")
+if record["note"] in ("fail", "refuse"):
     print("joda: error: it failed", file=sys.stderr)
     sys.exit(1)
-name = next(a for a in args if a.startswith("--name="))[len("--name="):]
-project = pathlib.Path(args[-1])
-run = project / "runs" / name
-run.mkdir(parents=True)
+if record["note"] == "busy" and (project / "busy").exists():
+    sys.exit(EXIT_BUSY)
 with hold(run / "joda_train.lock", "joda train", "busy"):
+    file.write_text(json.dumps({**record, "date": "2026-12-15T23:00:00"}))
     for _ in range(400):
-        if (project / f"release-{name}").exists():
+        if (project / f"release-{run.name}").exists():
             break
         time.sleep(0.05)
 """
@@ -104,6 +112,20 @@ def release(project, name):
     (project / f"release-{name}").touch()
 
 
+def starts(project):
+    """The runs the fake train was started for, in order."""
+    file = project / "starts"
+    return file.read_text().split() if file.exists() else []
+
+
+def record(project, name):
+    return json.loads((project / "runs" / name / "joda_train.json").read_text())
+
+
+def listed(c):
+    return [run["name"] for run in c.get("/api/runs").json()]
+
+
 def names(c):
     return [entry["name"] for entry in c.get("/api/queue").json()["entries"]]
 
@@ -120,14 +142,16 @@ def test_queued_runs_start_one_after_the_other(project, commands, queues):
     until(lambda: c.get("/api/queue").json()["running"] == "002-yolo26m")
     assert names(c) == ["003-yolo26m"]
     time.sleep(0.3)
-    assert not (project / "runs" / "003-yolo26m").exists()  # it waits for the first
+    assert starts(project) == ["002-yolo26m"]  # the other waits for the first
+    assert listed(c) == ["001-yolo26m", "002-yolo26m"]  # and is not among the runs
+    assert c.get("/api/runs/003-yolo26m").status_code == 404
 
     release(project, "002-yolo26m")
     until(lambda: c.get("/api/queue").json()["running"] == "003-yolo26m")
     assert names(c) == []
     started = [command for command in c.get("/api/commands").json() if command["command"] == "train"]
     assert [command["run"] for command in started] == ["002-yolo26m", "003-yolo26m"]
-    assert "--note=second" in started[1]["args"]
+    assert started[1]["args"] == [f"--run={project / 'runs' / '003-yolo26m'}", "-y"]
 
     release(project, "003-yolo26m")
     until(lambda: c.get("/api/queue").json()["running"] is None)
@@ -150,47 +174,56 @@ def test_a_paused_queue_waits_until_it_is_resumed(project, commands, queues):
     assert post(c, "/api/queue/pause").status_code == 204
     post(c, "/api/queue", {"family": "yolo", "name": "a"})
     time.sleep(0.3)
-    assert not (project / "runs" / "a").exists()
+    assert starts(project) == []
 
     assert post(c, "/api/queue/resume").status_code == 204
-    until(lambda: (project / "runs" / "a").exists())
+    until(lambda: starts(project) == ["a"])
 
 
-def test_the_queue_writes_nothing_in_the_project(project, commands, queues):
-    before = sorted(project.rglob("*"))
+def test_waiting_runs_are_back_paused_when_joda_serve_starts_again(project, commands, queues):
     first = queues()
     c = client(project, commands, first)
     post(c, "/api/queue/pause")
-    class_map = {"tabby": {"label": "cat"}}
-    assert post(c, "/api/queue", {"family": "yolo", "name": "a", "class_map": class_map}).status_code == 201
+    class_map = {"tabby": {"label": "cat"}, "hound": {"label": "dog"}}
+    body = {"family": "yolo", "name": "b", "note": "first", "class_map": class_map, "options": {"epochs": 3}}
+    queued = post(c, "/api/queue", body).json()
+    post(c, "/api/queue", {"family": "yolo", "name": "a"})
+    for name, when in (("b", "2026-12-15T22:00:00"), ("a", "2026-12-15T23:00:00")):
+        (project / "runs" / name / "joda_train.json").write_text(json.dumps({**record(project, name), "queued": when}))
     first.close()
 
-    assert sorted(project.rglob("*")) == before
-    again = client(project, commands, queues())  # as joda serve started again
-    assert again.get("/api/queue").json() == {"paused": False, "running": None, "entries": []}
+    again = client(project, commands, queues())
+
+    state = again.get("/api/queue").json()
+    assert (state["paused"], state["running"]) == (True, None)
+    assert [entry["name"] for entry in state["entries"]] == ["b", "a"]  # by when they were queued
+    assert state["entries"][0]["request"] == queued["request"]
+    assert list(state["entries"][0]["request"]["class_map"]) == ["tabby", "hound"]
+    time.sleep(0.3)
+    assert starts(project) == []
+    post(again, "/api/queue/resume")
+    until(lambda: starts(project) == ["b"])
 
 
 def test_a_run_refused_when_its_turn_comes_is_passed_over(project, commands, queues):
-    busy = project / "runs" / "busy"
-    busy.mkdir(parents=True)
     c = client(project, commands, queues())
-    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
-        post(c, "/api/queue", {"family": "yolo", "name": "a"})
-        post(c, "/api/queue", {"family": "yolo", "name": "b"})
-        (project / "runs" / "a").mkdir()  # made since it was queued
+    post(c, "/api/queue/pause")
+    post(c, "/api/queue", {"family": "yolo", "name": "a", "note": "refuse"})
+    post(c, "/api/queue", {"family": "yolo", "name": "b"})
+    post(c, "/api/queue/resume")
 
     until(lambda: c.get("/api/queue").json()["running"] == "b")
     [refused] = c.get("/api/queue").json()["entries"]
-    assert refused["name"] == "a"
-    assert "already" in refused["refused"]
+    assert (refused["name"], refused["refused"]) == ("a", "no such Label")
 
-    (project / "runs" / "a").rmdir()
+    (project / "runs" / "a" / "joda_train.json").write_text(json.dumps({**record(project, "a"), "note": None}))
     release(project, "b")
     assert post(c, f"/api/queue/{refused['id']}/retry").status_code == 204
     until(lambda: c.get("/api/queue").json()["running"] == "a")
+    assert record(project, "a")["refused"] is None
 
 
-def test_a_run_whose_train_fails_before_it_starts_is_refused_with_its_error(project, commands, queues):
+def test_a_run_whose_train_fails_before_it_starts_is_refused_once_with_its_error(project, commands, queues):
     c = client(project, commands, queues())
 
     post(c, "/api/queue", {"family": "yolo", "name": "a", "note": "fail"})
@@ -199,6 +232,85 @@ def test_a_run_whose_train_fails_before_it_starts_is_refused_with_its_error(proj
     state = c.get("/api/queue").json()
     assert state["running"] is None
     assert state["entries"][0]["refused"] == "joda: error: it failed"
+    assert record(project, "a")["refused"] == "joda: error: it failed"
+    time.sleep(0.3)
+    assert starts(project) == ["a"]  # not started again and again
+
+
+def test_a_refusal_that_cannot_be_written_still_passes_the_run_over(project, commands, queues, monkeypatch):
+    def full(run_dir, reason):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("joda.dashboard.train_queue.set_refused", full)
+    c = client(project, commands, queues())
+
+    post(c, "/api/queue", {"family": "yolo", "name": "a", "note": "fail"})
+
+    until(lambda: any(e["refused"] for e in c.get("/api/queue").json()["entries"]))
+    time.sleep(0.3)
+    assert starts(project) == ["a"]
+
+
+def test_a_run_that_loses_to_another_waits_again_first(project, commands, queues):
+    (project / "busy").touch()
+    c = client(project, commands, queues())
+    post(c, "/api/queue/pause")
+    post(c, "/api/queue", {"family": "yolo", "name": "a", "note": "busy"})
+    post(c, "/api/queue", {"family": "yolo", "name": "b"})
+    post(c, "/api/queue/resume")
+
+    until(lambda: len(starts(project)) >= 2)
+    assert set(starts(project)) == {"a"}
+    assert record(project, "a")["refused"] is None
+    (project / "busy").unlink()
+    until(lambda: record(project, "a")["date"])
+    assert names(c) == ["b"]
+
+
+def test_a_run_started_from_the_dialog_goes_before_those_that_wait(project, commands, queues):
+    c = client(project, commands, queues())
+    post(c, "/api/queue/pause")
+    post(c, "/api/queue", {"family": "yolo", "name": "a"})
+
+    response = post(c, "/api/commands/train", {"family": "yolo", "name": "now"})
+
+    assert response.status_code == 202
+    assert response.json()["run"] == "now"
+    post(c, "/api/queue/resume")
+    until(lambda: record(project, "now")["date"])
+    assert post(c, "/api/commands/train", {"family": "yolo", "name": "more"}).status_code == 409
+    assert not (project / "runs" / "more").exists()
+    time.sleep(0.3)
+    assert starts(project) == ["now"]  # once, and not the one that waits
+    release(project, "now")
+    until(lambda: starts(project) == ["now", "a"])
+
+
+def test_a_run_whose_request_cannot_be_read_is_shown_and_can_be_removed(project, commands, queues):
+    c = client(project, commands, queues())
+    post(c, "/api/queue/pause")
+    post(c, "/api/queue", {"family": "yolo", "name": "a"})
+    changed = {**record(project, "a"), "request": {"family": "yolo", "sparkle": 1}}
+    (project / "runs" / "a" / "joda_train.json").write_text(json.dumps(changed))
+
+    [entry] = c.get("/api/queue").json()["entries"]
+
+    assert "sparkle" in entry["refused"]
+    assert c.delete("/api/queue/a", headers=CHANGE).status_code == 204
+    assert not (project / "runs" / "a").exists()
+
+
+def test_a_run_being_started_is_neither_removed_nor_retried(project, commands, queues):
+    c = client(project, commands, queues())
+    post(c, "/api/queue/pause")
+    post(c, "/api/queue", {"family": "yolo", "name": "a"})
+    before = record(project, "a")
+
+    with hold(project / "runs" / "a" / "joda_train.lock", "joda train --run a", "busy"):
+        assert c.delete("/api/queue/a", headers=CHANGE).status_code == 409
+        assert post(c, "/api/queue/a/retry").status_code == 409
+
+    assert record(project, "a") == before
 
 
 def test_queuing_checks_the_run_as_starting_it_does(project, commands, queues):
@@ -241,6 +353,8 @@ def test_the_queue_is_ordered_and_runs_removed(project, commands, queues):
         assert c.put("/api/queue/order", json={"ids": ids[:2]}, headers=CHANGE).status_code == 400
         assert c.delete(f"/api/queue/{ids[1]}", headers=CHANGE).status_code == 204
         assert names(c) == ["c", "a"]
+        assert not (project / "runs" / "b").exists()  # it never trained, so nothing is kept
+        assert not (project / "joda_log.jsonl").exists() or "delete-run" not in (project / "joda_log.jsonl").read_text()
         assert c.delete(f"/api/queue/{ids[1]}", headers=CHANGE).status_code == 409
         post(c, "/api/queue/pause")
 

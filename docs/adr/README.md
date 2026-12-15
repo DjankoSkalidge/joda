@@ -62,3 +62,4 @@ and says so; the older one is kept as history. Domain terms are defined in
 | [0052](0052-the-dashboard-queues-training-runs.md) | The Dashboard queues Training runs |
 | [0053](0053-jdas-is-renamed-joda.md) | jdas is renamed joda |
 | [0054](0054-a-yolo-runs-export-can-be-quantized-to-int8.md) | A YOLO run's export can be quantized to INT8, and quantizing records its progress |
+| [0055](0055-a-training-runs-folder-is-made-before-it-trains.md) | A Training run's folder is made before it trains |

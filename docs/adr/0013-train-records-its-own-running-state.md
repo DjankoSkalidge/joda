@@ -47,3 +47,7 @@ When its output is not a terminal, `train` writes it, Ultralytics' output includ
 - A record no longer means there is a model: a run that failed before its first epoch has a record with `error` and no `weights/best.pt`.
 - Runs from before this change have no `ended` or `error`, and their `date` is when training ended, not when it started.
 - The `joda_` prefix tells joda's files in a run folder apart from Ultralytics' own (`results.csv`, `args.yaml`, `weights/`).
+
+## Amended
+
+ADR 0055 creates a run before it is started. A record with a `request` and no `date` is a run that is **waiting**; this is looked at after the lock and before the rest of the table. `date`, the command and the settings are written before the Training set, not after.

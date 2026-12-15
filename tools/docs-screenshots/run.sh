@@ -36,7 +36,7 @@ wait "$training"
 echo "Shooting …"
 (cd "$here" && node shoot.mjs "$project" "$shots" dashboard poolPanel annotationsPanel modelsPanel addToPool \
     annotateDialog annotateView trainDialog compare inspectDialog inspection exportDialog reshuffle terminology projectDetails)
-# On its own: the runs it queues are gone when its joda serve ends.
+# On its own: it pauses the queue, and removes the runs it queued when it is done.
 (cd "$here" && node shoot.mjs "$project" "$shots" queue)
 (cd "$here" && node shoot.mjs "$project" "$shots" addAttribute sortBoxes annotationsAttribute)
 

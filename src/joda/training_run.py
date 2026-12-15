@@ -11,7 +11,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -297,12 +297,12 @@ def best_weights(run_dir: Path, family: Family | str | None) -> Path:
     return next((weights / name for name in names if (weights / name).is_file()), weights / names[0])
 
 
-def next_run_name(runs: Path, model: str, taken: Iterable[str] = ()) -> str:
+def next_run_name(runs: Path, model: str) -> str:
     """`NNN-<model>`, numbered on from the highest numbered run in `runs`, e.g. `008-yolo26m`.
 
-    `taken` are names in use besides the folders, such as the queued runs' (ADR 0052).
+    A run that waits has its folder already, so its name counts (ADR 0055).
     """
-    names = [*(p.name for p in runs.iterdir()), *taken] if runs.is_dir() else list(taken)
+    names = [p.name for p in runs.iterdir()] if runs.is_dir() else []
     numbers = [int(m[1]) for name in names if (m := _NUMBERED.match(name))]
     return f"{max(numbers, default=0) + 1:03d}-{Path(model).stem}"
 
@@ -325,6 +325,7 @@ def running_in(runs: Path, but: Path | None = None) -> Holder | None:
 class RunState(enum.Enum):
     """What a Training run's folder says about it (ADR 0013)."""
 
+    WAITING = "waiting"  # created, not started yet; refused when its record says why (ADR 0055)
     RUNNING = "running"
     FINISHED = "finished"  # trained and tested
     STOPPED = "stopped"  # stopped during training; the weights so far are kept
@@ -345,7 +346,29 @@ def run_state(run_dir: Path, record: dict | None = _NO_RECORD) -> RunState:
         return RunState.RUNNING
     if lock.exists():
         return RunState.CRASHED  # nobody holds it, and nobody cleaned it up
-    return ended_state(read_record(run_dir) if record is _NO_RECORD else record)
+    if record is _NO_RECORD:
+        record = read_record(run_dir)
+    return RunState.WAITING if is_waiting(record) else ended_state(record)
+
+
+def is_waiting(record: dict | None) -> bool:
+    """Whether a run's record says it was asked for and has not started (ADR 0055).
+
+    A run from before requests were recorded has none, so it is never taken for a waiting one.
+    """
+    return record is not None and isinstance(record.get("request"), dict) and record.get("date") is None
+
+
+def waiting_runs(runs: Path) -> list[tuple[Path, dict]]:
+    """The runs in `runs` that wait to be started, with their records, in the order they were created."""
+    waiting = []
+    for run_dir in sorted(runs.iterdir()) if runs.is_dir() else []:
+        if run_dir.name.startswith(".") or not run_dir.is_dir():
+            continue
+        record = read_record(run_dir)
+        if record is not None and is_waiting(record) and run_state(run_dir, record) is RunState.WAITING:
+            waiting.append((run_dir, record))
+    return sorted(waiting, key=lambda run: str(run[1].get("queued")))
 
 
 def ended_state(record: dict | None) -> RunState:

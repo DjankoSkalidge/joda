@@ -74,6 +74,7 @@ from joda.training_run import (
     read_record,
     reserve_draw_of,
     run_state,
+    waiting_runs,
     testing,
     tests_of,
 )
@@ -235,11 +236,15 @@ def pool_holder(pool_dir: Path) -> LockHolder | None:
 
 
 def run_folders(project: Path) -> list[Path]:
-    """The Training runs' folders, by name; every folder in runs/ is one."""
+    """The Training runs' folders, by name: every folder in runs/ but those of runs that wait.
+
+    A run that waits has not trained, so it is shown in the Train queue only (ADR 0055).
+    """
     runs = project / RUNS_DIR
     if not runs.is_dir():
         return []
-    return sorted(p for p in runs.iterdir() if p.is_dir() and not p.name.startswith("."))
+    waiting = {run_dir for run_dir, _ in waiting_runs(runs)}
+    return sorted(p for p in runs.iterdir() if p.is_dir() and not p.name.startswith(".") and p not in waiting)
 
 
 def run_summary(run_dir: Path) -> RunSummary:

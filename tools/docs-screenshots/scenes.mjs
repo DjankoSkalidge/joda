@@ -81,6 +81,15 @@ export const scenes = {
     });
     await page.reload({ waitUntil: "networkidle0" });
     await openHex(page, settle, "models"); await shot("models-queue");
+    await page.evaluate(async () => { // their folders would stay, and show in the scenes after this one
+      const { entries } = await (await fetch("/api/queue", { headers: { "X-Joda": "1" } })).json();
+      for (const { id } of entries) {
+        const answer = await fetch(`/api/queue/${encodeURIComponent(id)}`, {
+          method: "DELETE", headers: { "Content-Type": "application/json", "X-Joda": "1" },
+        });
+        if (!answer.ok) throw new Error(`remove ${id}: ${await answer.text()}`);
+      }
+    });
   },
   addAttribute: async ({ page, shot, click, settle }) => {
     await openHex(page, settle, "annotations"); await click("Add Attribute");

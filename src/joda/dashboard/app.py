@@ -46,7 +46,6 @@ from joda.dashboard.commands import (
     sort_boxes_args,
     test_args,
     stop_run,
-    train_args,
     upload_args,
     upload_name,
 )
@@ -504,9 +503,8 @@ def create_app(
     @app.post("/api/commands/train", name="startTrain", status_code=202,
               dependencies=[Depends(signed_in)], responses=_REFUSALS)
     def start_train(request: TrainRequest) -> Command:
-        """Start a Training run on the Project's Pool, with -y; its name is in the answer."""
-        args, name = train_args(project, request, taken=queue.taken())
-        return commands.start("train", args, run=name)
+        """Create a Training run on the Project's Pool and start it, with -y; its name is in the answer."""
+        return queue.start(request)
 
     @app.get("/api/queue", name="getQueue", dependencies=[Depends(signed_in)])
     def get_queue() -> TrainQueue:
