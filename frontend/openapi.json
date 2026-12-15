@@ -1719,7 +1719,10 @@
           "precision": {
             "anyOf": [
               {
-                "const": "fp16",
+                "enum": [
+                  "fp16",
+                  "int8"
+                ],
                 "type": "string"
               },
               {
@@ -3165,11 +3168,14 @@
         "type": "object"
       },
       "QuantizeRequest": {
-        "description": "`joda quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048).",
+        "description": "`joda quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048, 0054).",
         "properties": {
           "precision": {
-            "const": "fp16",
             "default": "fp16",
+            "enum": [
+              "fp16",
+              "int8"
+            ],
             "title": "Precision",
             "type": "string"
           },
@@ -3252,7 +3258,7 @@
             "type": "string"
           },
           "precision": {
-            "description": "fp16; also the name of its folder in the run's models/",
+            "description": "fp16 or int8; also the name of its folder in the run's models/",
             "title": "Precision",
             "type": "string"
           },
@@ -3664,6 +3670,30 @@
             "description": "the train process, while running",
             "title": "Pid"
           },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "while it is quantized: how far it has got (joda_progress.json, ADR 0054)"
+          },
+          "quantizable": {
+            "default": [],
+            "description": "the precisions it can be quantized to once it has an ONNX export (`onnx`): fp16 for every family, int8 for YOLO (ADR 0054)",
+            "items": {
+              "enum": [
+                "fp16",
+                "int8"
+              ],
+              "type": "string"
+            },
+            "title": "Quantizable",
+            "type": "array"
+          },
           "quantized": {
             "default": [],
             "description": "the precisions it has a Quantized model of, such as fp16 (ADR 0048)",
@@ -3907,6 +3937,35 @@
         "title": "RunDetail",
         "type": "object"
       },
+      "RunProgress": {
+        "description": "How far the run's test lock's holder has got: one bar over all its image passes (ADR 0054).",
+        "properties": {
+          "done": {
+            "description": "images done, over every pass so far",
+            "minimum": 0.0,
+            "title": "Done",
+            "type": "integer"
+          },
+          "step": {
+            "description": "the pass that is running, such as calibrating or scoring the export",
+            "title": "Step",
+            "type": "string"
+          },
+          "total": {
+            "description": "images in every pass together, known before the first",
+            "minimum": 1.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "done",
+          "total"
+        ],
+        "title": "RunProgress",
+        "type": "object"
+      },
       "RunSummary": {
         "properties": {
           "confidence": {
@@ -4026,6 +4085,30 @@
             ],
             "description": "the train process, while running",
             "title": "Pid"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "while it is quantized: how far it has got (joda_progress.json, ADR 0054)"
+          },
+          "quantizable": {
+            "default": [],
+            "description": "the precisions it can be quantized to once it has an ONNX export (`onnx`): fp16 for every family, int8 for YOLO (ADR 0054)",
+            "items": {
+              "enum": [
+                "fp16",
+                "int8"
+              ],
+              "type": "string"
+            },
+            "title": "Quantizable",
+            "type": "array"
           },
           "quantized": {
             "default": [],

@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { api, started, type Precision, type QuantizedModel, type RunDetail, type RunSummary } from "../api/client";
+import { api, started, type Precision, type QuantizedModel, type RunDetail, type RunProgress, type RunSummary } from "../api/client";
 import { busyRun, formatScore, formatWhen } from "../numbers";
 import { CommandStatus } from "./CommandStatus";
 import { CopyButton } from "./CopyButton";
 import { ProblemLine } from "./Modal";
 import { useSubmit } from "../useSubmit";
 
-/** What joda quantize makes, in the order the table shows them (ADR 0048). */
-export const PRECISIONS: Precision[] = ["fp16"];
+/** What joda quantize makes, in the order the table shows them (ADR 0048, 0054). */
+export const PRECISIONS: Precision[] = ["fp16", "int8"];
 
 /** "111.6 MB" */
 function formatSize(bytes: number | null | undefined): string {
@@ -99,7 +99,7 @@ export function QuantizedModels(props: {
       )}
       {models.map((model) => <ModelPath key={model.precision} model={model} />)}
       <div className="button-row">
-        {PRECISIONS.map((precision) => {
+        {PRECISIONS.filter((p) => summary.quantizable.includes(p)).map((precision) => {
           const made = models.some((m) => m.precision === precision);
           return (
             <button
@@ -118,8 +118,28 @@ export function QuantizedModels(props: {
       </div>
       <ProblemLine problem={problem} />
       <CommandStatus id={commandId} running="Quantizing: converting, then scoring the export and the copy…" done="Quantized." onEnd={props.onEnd} />
+      {detail.progress && <QuantizeProgress progress={detail.progress} />}
     </div>
   );
+}
+
+/** How far quantizing has got: one bar over all its image passes (ADR 0054). */
+export function QuantizeProgress(props: { progress: RunProgress }) {
+  const { step, done, total } = props.progress;
+  return (
+    <div className="progress">
+      <span className="meter" role="meter" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
+        aria-label={`${step}: ${done} of ${total} images`}>
+        <span className="meter-fill" style={{ width: `${Math.min(1, done / total) * 100}%` }} />
+      </span>
+      <span className="meter-value">{step}: {done} of {total} images</span>
+    </div>
+  );
+}
+
+/** "45%": how far quantizing has got, for the run's bar; empty when it is not quantizing. */
+export function progressPercent(progress: RunProgress | null | undefined): string {
+  return progress ? `${Math.floor(Math.min(1, progress.done / progress.total) * 100)}%` : "";
 }
 
 /** Where a Quantized model is, to copy it to where it runs; a Copy button where the browser allows it. */

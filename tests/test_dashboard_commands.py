@@ -686,7 +686,7 @@ def test_train_refuses_while_another_run_is_running(project, commands):
 # --- inspect ----------------------------------------------------------------------------------
 
 
-def exported_run(project, name="001-yolo26m", test_split=True, pool=None):
+def exported_run(project, name="001-yolo26m", test_split=True, pool=None, family=None):
     run = project / "runs" / name
     training_set = run / "training_set"
     splits = ["train", "val", *(["test"] if test_split else [])]
@@ -699,7 +699,8 @@ def exported_run(project, name="001-yolo26m", test_split=True, pool=None):
     (run / "weights").mkdir()
     onnx = run / "weights" / "best.onnx"
     onnx.write_bytes(b"onnx")
-    record = {"training_set": str(training_set), "onnx": str(onnx), "pool": str(pool.resolve()) if pool else None}
+    record = {"training_set": str(training_set), "onnx": str(onnx), "pool": str(pool.resolve()) if pool else None,
+              **({"family": family} if family else {})}
     (run / "joda_train.json").write_text(json.dumps(record))
     return run
 
@@ -912,6 +913,37 @@ def test_a_run_being_quantized_says_so_apart_from_being_tested(project, commands
 
     assert (quantizing["testing"], quantizing["quantizing"]) == (True, True)
     assert (testing["testing"], testing["quantizing"]) == (True, False)
+
+
+# --- INT8 and progress (ADR 0054) ---------------------------------------------------------------
+
+
+def test_int8_is_offered_and_started_for_a_yolo_run_only(project, commands):
+    yolo = exported_run(project, "001-yolo26m", family="yolo")
+    detr = exported_run(project, "002-rf-detr-medium", family="rf-detr")
+    c = client(project, commands)
+
+    runs = {run["name"]: run for run in c.get("/api/runs").json()}
+    assert runs[yolo.name]["quantizable"] == ["fp16", "int8"]
+    assert runs[detr.name]["quantizable"] == ["fp16"]
+
+    detail = finished(c, commands, post(c, "/api/commands/quantize", {"run": yolo.name, "precision": "int8"}))
+    assert args_of(detail) == ["quantize", "--precision", "int8", "--", str(project), yolo.name]
+    refused = post(c, "/api/commands/quantize", {"run": detr.name, "precision": "int8"})
+    assert refused.status_code == 409 and "INT8 is made for YOLO runs only" in refused.json()["detail"]
+
+
+def test_a_run_being_quantized_shows_its_progress_only_while_its_test_lock_is_held(project, commands):
+    run = exported_run(project, family="yolo")
+    c = client(project, commands)
+    (run / "joda_progress.json").write_text(json.dumps({"step": "calibrating", "done": 40, "total": 1240}))
+
+    with hold(run / "joda_test.lock", f"joda quantize --precision int8 -- {project} {run.name}", "{holder}"):
+        [quantizing] = c.get("/api/runs").json()
+    [left_behind] = c.get("/api/runs").json()
+
+    assert quantizing["progress"] == {"step": "calibrating", "done": 40, "total": 1240}
+    assert left_behind["progress"] is None
 
 
 # --- stopping a Training run (ADR 0013) ----------------------------------------------------

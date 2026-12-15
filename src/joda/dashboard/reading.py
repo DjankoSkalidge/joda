@@ -38,6 +38,7 @@ from joda.dashboard.models import (
     PoolSummary,
     ProjectSummary,
     QuantizedModel,
+    RunProgress,
     RunDetail,
     RunSummary,
     RunTest,
@@ -58,14 +59,17 @@ from joda.pool import METADATA_FILENAME, Pool
 from joda.project import project_name
 from joda.project_layout import POOL_DIR, RUNS_DIR
 from joda.project_log import read_events
+from joda.quantize import precisions_for
 from joda.source_folders import folder_list
 from joda.structure import STRUCTURE_RECORD
 from joda.training_run import (
     LOCK_FILENAME,
     MODEL_FILENAME,
     MODELS_DIR,
+    PROGRESS_FILENAME,
     RunState,
     best_weights,
+    family_of,
     read_model_record,
     read_record,
     reserve_draw_of,
@@ -396,6 +400,8 @@ def _summary_fields(run_dir: Path, record: dict | None) -> dict:
         "testing": tester is not None,
         "quantizing": _is_quantize(tester.command if tester else None),
         "quantized": [model.parent.name for model in _quantized_files(run_dir)],
+        "quantizable": list(precisions_for(family_of(record))),
+        "progress": _progress(run_dir) if tester is not None else None,
         "reserve_draw": reserve_draw_of(record),
         "onnx": bool(_str(record.get("onnx"))),
         "labels": _labels(record.get("labels")),
@@ -437,6 +443,15 @@ def _quantized_files(run_dir: Path) -> list[Path]:
         return []
     return sorted(folder / MODEL_FILENAME for folder in models.iterdir()
                   if not folder.name.startswith(".") and (folder / MODEL_FILENAME).is_file())
+
+
+def _progress(run_dir: Path) -> RunProgress | None:
+    """The test lock's holder's joda_progress.json (ADR 0054); read only while the lock is held, so a file
+    left by a killed process shows nothing. None when there is none, or it cannot be read."""
+    try:
+        return RunProgress.model_validate_json((run_dir / PROGRESS_FILENAME).read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def _is_quantize(command: str | None) -> bool:

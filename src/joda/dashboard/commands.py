@@ -55,6 +55,7 @@ from joda.media import SOURCE_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from joda.pool import Pool
 from joda.project_layout import POOL_DIR, RUNS_DIR
 from joda.project_log import append_run_event, now
+from joda.quantize import int8_refusal
 from joda.sorting import sort_boxes_args as sort_command_args
 from joda.attribute_changes import ASKS, AttributeChange, log_attribute
 from joda.atomic import atomic_replace
@@ -72,6 +73,7 @@ from joda.training_run import (
     check_option,
     next_run_name,
     read_record,
+    family_of,
     reserve_draw_of,
     resolve_model,
     run_settings,
@@ -601,11 +603,15 @@ def _check_reshuffle_allowed(project: Path) -> None:
 
 
 def quantize_args(project: Path, run_dir: Path, request: QuantizeRequest) -> list[str]:
-    """`joda quantize PROJECT RUN`; refused at once while anything trains or tests, as the command would (ADR 0048)."""
+    """`joda quantize PROJECT RUN`; refused at once while anything trains or tests, and INT8 for a run that is not
+    YOLO, as the command would (ADR 0048, 0054)."""
     if holder := running_in(project / RUNS_DIR):
         raise Refused(f"{holder.describe()} is training, testing or quantizing, and uses the GPU; "
                       "try again when it has finished")
     run_onnx(run_dir, "quantize")
+    if request.precision == "int8":
+        if refusal := int8_refusal(run_dir.name, family_of(read_record(run_dir))):
+            raise Refused(refusal)
     return ["--precision", request.precision, "--", str(project), run_dir.name]
 
 

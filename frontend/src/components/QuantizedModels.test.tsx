@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import type { QuantizedModel, RunDetail, RunSummary, Scores } from "../api/client";
 import { answer, bodyOf } from "../test/fakeApi";
-import { QuantizedModels, quantizeReason, scoreChange, sizeChange } from "./QuantizedModels";
+import { progressPercent, QuantizedModels, quantizeReason, scoreChange, sizeChange } from "./QuantizedModels";
 
 const START = "/api/commands/quantize";
 
@@ -18,11 +18,12 @@ const fp16: QuantizedModel = {
 };
 
 function summary(over: Partial<RunSummary> = {}): RunSummary {
-  return { name: "021-yolo26x", state: "finished", onnx: true, testing: false, quantizing: false, quantized: [], ...over } as RunSummary;
+  return { name: "021-yolo26x", state: "finished", onnx: true, testing: false, quantizing: false, quantized: [],
+    quantizable: ["fp16", "int8"], progress: null, ...over } as RunSummary;
 }
 
-function detail(models: QuantizedModel[], newest = "abc"): RunDetail {
-  return { ...summary(), quantized_models: models, tests: [{ test_fingerprint: newest }] } as unknown as RunDetail;
+function detail(models: QuantizedModel[], newest = "abc", over: Partial<RunSummary> = {}): RunDetail {
+  return { ...summary(over), quantized_models: models, tests: [{ test_fingerprint: newest }] } as unknown as RunDetail;
 }
 
 describe("the numbers", () => {
@@ -85,5 +86,31 @@ describe("the section", () => {
 
     rerender(<QuantizedModels summary={summary({ onnx: false })} detail={detail([])} onEnd={() => {}} />);
     expect(screen.getByRole("button", { name: "Quantize to FP16" })).toBeDisabled();
+  });
+
+  test("offers INT8 only for a run that can be quantized to it (ADR 0054)", async () => {
+    const user = userEvent.setup();
+    answer((r) => (r.method === "POST" && r.path === START ? { status: 202, body: { id: "c2" } } : undefined));
+    answer((r) => (r.path === "/api/commands/c2" ? { body: { id: "c2", exit_code: null, stdout: "", stderr: "" } } : undefined));
+    const { rerender } = render(<QuantizedModels summary={summary()} detail={detail([])} runs={[summary()]} onEnd={() => {}} />);
+
+    await user.click(screen.getByRole("button", { name: "Quantize to INT8" }));
+    expect(bodyOf("POST", START)).toEqual({ run: "021-yolo26x", precision: "int8" });
+
+    const detr = summary({ quantizable: ["fp16"] });
+    rerender(<QuantizedModels summary={detr} detail={detail([])} runs={[detr]} onEnd={() => {}} />);
+    expect(screen.getByRole("button", { name: "Quantize to FP16" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Quantize to INT8" })).toBeNull();
+  });
+
+  test("shows how far quantizing has got", () => {
+    const progress = { step: "calibrating", done: 40, total: 160 };
+    render(<QuantizedModels summary={summary({ testing: true, quantizing: true })}
+      detail={detail([], "abc", { progress })} onEnd={() => {}} />);
+
+    const meter = screen.getByRole("meter", { name: "calibrating: 40 of 160 images" });
+    expect(meter).toHaveAttribute("aria-valuenow", "40");
+    expect(progressPercent(progress)).toBe("25%");
+    expect(progressPercent(null)).toBe("");
   });
 });

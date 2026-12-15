@@ -22,7 +22,8 @@ cats/
     └── 001-yolo26m/         a Training run
         ├── joda_train.json  its record
         ├── joda_train.log   its output, when it ran without a terminal
-        ├── joda_train.lock  held while it trains; joda_test.lock while it is tested
+        ├── joda_train.lock  held while it trains; joda_test.lock while it is tested or quantized
+        ├── joda_progress.json  how far quantizing has got, while joda_test.lock is held
         ├── training_set/    the Training set it trained on
         │   ├── data.yaml
         │   ├── images/{train,val,test}/   hard links to the Pool's images
@@ -31,7 +32,7 @@ cats/
         ├── weights/         the training tool's weights, and the ONNX export
         ├── predictions/val.json           the best weights' Predictions on val
         ├── tests/<date>-<fingerprint>/    the Training set of each later `joda test`
-        └── models/fp16/     a Quantized model: model.onnx, and joda_model.json with its scores
+        └── models/{fp16,int8}/  a Quantized model: model.onnx, and joda_model.json with its scores
 ```
 
 Files are JSON, written whole in one step (written beside their place and renamed over it), except
@@ -171,7 +172,8 @@ Dashboard writes one for each run it starts with a map; `joda train --classes-fi
 `joda_pool.lock` in the Pool, and `joda_train.lock` and `joda_test.lock` in a run's folder. Each is
 `flock`ed for as long as its command runs, and holds who holds it (pid, start time, command line)
 for messages and the Dashboard. The operating system drops a `flock` when its process ends, so a
-lock file left behind is harmless (ADR 0013, 0014).
+lock file left behind is harmless (ADR 0013, 0014). For the same reason `joda_progress.json`, which
+`joda quantize` keeps next to `joda_test.lock`, is read only while that lock is held (ADR 0054).
 
 ## Outside the Project
 

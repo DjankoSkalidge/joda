@@ -26,6 +26,7 @@ MODEL_FILENAME = "model.onnx"  # a Quantized model, in its folder
 MODEL_RECORD_FILENAME = "joda_model.json"  # beside it: how it was made, its test and its thresholds
 LOCK_FILENAME = "joda_train.lock"  # locked while the run is running (ADR 0013)
 TEST_LOCK_FILENAME = "joda_test.lock"  # locked while `joda test` tests the run (ADR 0023)
+PROGRESS_FILENAME = "joda_progress.json"  # how far the test lock's holder has got (ADR 0054)
 LOG_FILENAME = "joda_train.log"  # the run's output, when it has no terminal
 TRAINING_SET_NAME = "training_set"  # a run's own Training set, inside its folder
 _NUMBERED = re.compile(r"^(\d+)-")
@@ -454,6 +455,12 @@ def tests_of(record: dict) -> Iterator[dict]:
     for test in tests if isinstance(tests, list) else []:
         if isinstance(test, dict):
             yield test
+
+
+def family_of(record: dict | None) -> str | None:
+    """The Model family a run's record names, such as yolo; None when it names none."""
+    family = (record or {}).get("family")
+    return family if isinstance(family, str) else None
 
 
 def testing(run_dir: Path) -> Holder | None:

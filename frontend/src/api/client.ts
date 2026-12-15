@@ -22,6 +22,7 @@ export type RunDetail = Schemas["RunDetail"];
 export type RunTest = Schemas["RunTest"];
 export type QuantizedModel = Schemas["QuantizedModel"];
 export type Precision = Schemas["QuantizeRequest"]["precision"];
+export type RunProgress = Schemas["RunProgress"];
 export type Epoch = Schemas["Epoch"];
 export type Scores = Schemas["Scores"];
 export type Config = Schemas["Config"];

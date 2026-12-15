@@ -285,6 +285,17 @@ class RunTest(BaseModel):
     confidence: float | None = Field(description="the Confidence threshold where F1 was best (ADR 0022)")
 
 
+Precision = Literal["fp16", "int8"]  # what joda quantize makes (ADR 0048, 0054)
+
+
+class RunProgress(BaseModel):
+    """How far the run's test lock's holder has got: one bar over all its image passes (ADR 0054)."""
+
+    step: str = Field(description="the pass that is running, such as calibrating or scoring the export")
+    done: int = Field(ge=0, description="images done, over every pass so far")
+    total: int = Field(ge=1, description="images in every pass together, known before the first")
+
+
 class RunSummary(BaseModel):
     name: str
     state: RunStateName
@@ -311,6 +322,11 @@ class RunSummary(BaseModel):
                           "quantizing it (ADR 0048): both hold its test lock and use the GPU")
     quantizing: bool = Field(False, description="of `testing`: it is joda quantize (ADR 0048)")
     quantized: list[str] = Field([], description="the precisions it has a Quantized model of, such as fp16 (ADR 0048)")
+    quantizable: list[Precision] = Field(
+        [], description="the precisions it can be quantized to once it has an ONNX export (`onnx`): fp16 for every "
+        "family, int8 for YOLO (ADR 0054)")
+    progress: RunProgress | None = Field(
+        None, description="while it is quantized: how far it has got (joda_progress.json, ADR 0054)")
     reserve_draw: int = Field(1, description="the Reserve draw it trained under; 1 when its record does not say "
                               "(ADR 0035)")
     onnx: bool = Field(description="whether the model was exported to ONNX")
@@ -337,7 +353,7 @@ class Epoch(BaseModel):
 class QuantizedModel(BaseModel):
     """A Quantized model of the run's ONNX export, scored once when it was made (ADR 0048)."""
 
-    precision: str = Field(description="fp16; also the name of its folder in the run's models/")
+    precision: str = Field(description="fp16 or int8; also the name of its folder in the run's models/")
     path: str = Field(description="its model.onnx, to copy to where it runs")
     made: str | None = Field(description="when it was made (ISO 8601)")
     size_bytes: int | None = Field(description="its model.onnx's size")
@@ -634,9 +650,6 @@ class QueueOrderRequest(BaseModel):
     ids: list[str]
 
 
-Precision = Literal["fp16"]  # what joda quantize makes (ADR 0048)
-
-
 class InspectRequest(BaseModel):
     """`joda inspect` with a Training run's ONNX model."""
 
@@ -774,7 +787,7 @@ class TestRequest(BaseModel):
 
 
 class QuantizeRequest(BaseModel):
-    """`joda quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048)."""
+    """`joda quantize PROJECT RUN --precision P`: a Quantized model of the run's ONNX export (ADR 0048, 0054)."""
 
     run: str = Field(description="the Training run; it must be exported to ONNX")
     precision: Precision = "fp16"

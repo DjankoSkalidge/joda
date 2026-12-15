@@ -318,14 +318,16 @@ def _add_quantize(sub: argparse._SubParsersAction) -> None:
         "into the run's models/<precision>/ (model.onnx and joda_model.json), replacing one made before. "
         "It is scored once, next to the export, on the run's own test Split, each Label at a threshold "
         "of its own chosen on val; inspect and annotate --suggest-from use those thresholds for it. "
-        "joda test does not test it again (ADR 0048). Refuses while a run trains. "
+        "joda test does not test it again (ADR 0048). INT8 is for YOLO runs only, calibrated on 200 "
+        "val images with the Detect head's decoding kept in FP32 (ADR 0054). Refuses while a run trains. "
         "Needs ONNX Runtime and onnx: ./install.sh --extra quantize",
     )
     quantize.add_argument("project", type=Path, help="the Project, made with 'joda init'")
     quantize.add_argument("run", help="the Training run, by folder name (e.g. 003-yolo26m)")
     quantize.add_argument("--precision", choices=PRECISIONS, default=PRECISIONS[0],
                           help=f"the precision to store the model's numbers in (default {PRECISIONS[0]}: "
-                          "half the size, about the same scores)")
+                          "half the size, about the same scores; int8: a quarter, fastest on a CPU, "
+                          "a little less accurate, YOLO runs only)")
 
 
 def _add_train(sub: argparse._SubParsersAction) -> None:

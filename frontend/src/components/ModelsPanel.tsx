@@ -9,7 +9,7 @@ import { ProblemLine } from "./Modal";
 import { reserveOn } from "../inspection";
 import { CompareRuns } from "./CompareRuns";
 import { EpochChart } from "./EpochChart";
-import { QuantizedModels } from "./QuantizedModels";
+import { progressPercent, QuantizedModels } from "./QuantizedModels";
 import { gpuBusy, onCurrentReserve, TestAgain, testSetName } from "./TestRuns";
 import { TrainQueue } from "./TrainQueue";
 
@@ -66,7 +66,7 @@ export function ModelsPanel(props: {
                 <span className="run-name">{run.name}</span>
                 <span className={`state-tag state-${run.testing ? "running" : run.state}`}>
                   {(run.state === "running" || run.testing) && <span className="pulse" aria-hidden="true" />}
-                  {run.quantizing ? "quantizing" : run.testing ? "testing" : run.state}
+                  {run.quantizing ? `quantizing ${progressPercent(run.progress)}`.trimEnd() : run.testing ? "testing" : run.state}
                 </span>
                 <span className="run-note muted">
                   {props.poolLabels && run.labels && run.labels.length < props.poolLabels.length && (

@@ -9,6 +9,11 @@ import { gpuInUse, PRECISIONS } from "./QuantizedModels";
 /** What each precision is, in the dialog. */
 const PRECISION_WORDS: Record<Precision, { title: string; text: string }> = {
   fp16: { title: "FP16", text: "Half the size of the export; scores about the same. Fastest on a GPU." },
+  int8: {
+    title: "INT8",
+    text: "A quarter of the size; a little less accurate, with thresholds of its own. Fastest on a CPU. "
+      + "Calibrating takes minutes. YOLO runs only.",
+  },
 };
 
 /** Why nothing can be exported now; null when something can. */
@@ -29,10 +34,13 @@ export function ExportDialog(props: {
 }) {
   const exported = exportedRuns(props.runs);
   const [chosen, setChosen] = useState("");
-  const [precision, setPrecision] = useState<Precision>(PRECISIONS[0] as Precision);
+  const [chosenPrecision, setChosenPrecision] = useState<Precision>(PRECISIONS[0] as Precision);
   const { sending, problem, send } = useSubmit();
   // A run deleted since it was chosen, or none chosen yet: the newest with an export.
   const run = exported.find((r) => r.name === chosen) ?? exported[0];
+  // A precision the run cannot be quantized to (INT8 for a run that is not YOLO) falls back to the first it can.
+  const allowed = (p: Precision) => run?.quantizable.includes(p) ?? false;
+  const precision = allowed(chosenPrecision) ? chosenPrecision : (PRECISIONS.find(allowed) ?? chosenPrecision);
   const replaces = run?.quantized.includes(precision) ?? false;
 
   const submit = async () => {
@@ -74,9 +82,10 @@ export function ExportDialog(props: {
             <legend>Quantize to</legend>
             <div className="choice-cards">
               {PRECISIONS.map((p) => (
-                <label key={p} className={`choice-card ${precision === p ? "is-chosen" : ""}`}>
+                <label key={p} className={`choice-card ${precision === p ? "is-chosen" : ""}`}
+                  title={allowed(p) ? undefined : `${run?.name} is not a YOLO run: INT8 is for YOLO runs only`}>
                   <input type="radio" name="export-precision" value={p} checked={precision === p}
-                    onChange={() => setPrecision(p)} />
+                    disabled={!allowed(p)} onChange={() => setChosenPrecision(p)} />
                   <strong>{PRECISION_WORDS[p].title}</strong>
                   <span className="muted">{PRECISION_WORDS[p].text}</span>
                 </label>
