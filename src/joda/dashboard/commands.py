@@ -609,9 +609,8 @@ def quantize_args(project: Path, run_dir: Path, request: QuantizeRequest) -> lis
         raise Refused(f"{holder.describe()} is training, testing or quantizing, and uses the GPU; "
                       "try again when it has finished")
     run_onnx(run_dir, "quantize")
-    if request.precision == "int8":
-        if refusal := int8_refusal(run_dir.name, family_of(read_record(run_dir))):
-            raise Refused(refusal)
+    if request.precision == "int8" and (refusal := int8_refusal(run_dir.name, family_of(read_record(run_dir)))):
+        raise Refused(refusal)
     return ["--precision", request.precision, "--", str(project), run_dir.name]
 
 

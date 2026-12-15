@@ -30,7 +30,6 @@
   --stopped: #7a7a7a;
   --failed: #fff;
   --radius: 0;
-  /* joda/whitrabt.ttf is kept, unused, while we decide between this and White Rabbit (monospace) */
   font-family: "Helvetica Neue", "Inter", "Futura", ui-sans-serif, sans-serif;
   font-weight: 300;
   font-size: 14px;

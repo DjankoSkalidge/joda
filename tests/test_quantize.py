@@ -243,7 +243,7 @@ def test_int8_is_refused_for_an_export_with_a_dynamic_input_size(tmp_path):
     project = a_project(tmp_path)
     export = project / "runs" / RUN / "weights" / "best.onnx"
     model = onnx.load(str(export))
-    for dim, name in zip(model.graph.input[0].type.tensor_type.shape.dim[2:], ("height", "width")):
+    for dim, name in zip(model.graph.input[0].type.tensor_type.shape.dim[2:], ("height", "width"), strict=True):
         dim.dim_param = name
     onnx.save(model, str(export))
 

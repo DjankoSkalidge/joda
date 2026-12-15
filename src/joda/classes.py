@@ -265,8 +265,8 @@ def class_map(raw: object, pool: Pool) -> Classes:
             choices = pool.attribute(label, attribute).choices
             if twice := next((choice for i, choice in enumerate(asked) if choice in asked[:i]), None):
                 raise JodaError(f"the class {name} asks for {twice} twice of {label}'s {attribute}")
-            if unknown := next((choice for choice in asked if choice not in choices), None):
-                raise JodaError(f"the class {name}: {label}'s {attribute} has no Choice {unknown!r} "
+            if stray := next((choice for choice in asked if choice not in choices), None):
+                raise JodaError(f"the class {name}: {label}'s {attribute} has no Choice {stray!r} "
                                 f"(it has: {', '.join(choices)})")
         classes.append(chosen)
     for i, one in enumerate(classes):

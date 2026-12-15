@@ -270,8 +270,15 @@ def _to_fp16(onnx: Any, onnxruntime: Any, source: Path, out: Path) -> dict:
 
 def _to_int8(onnx: Any, onnxruntime: Any, source: Path, out: Path, calibration: list[Path], work: Path,
              tick: Callable[[], None], say: Callable[[str], None]) -> dict:
-    """Static INT8 (QDQ) by ONNX Runtime, calibrated on `calibration`; the Detect head's decoding stays FP32 (ADR 0054)."""
-    from onnxruntime.quantization import CalibrationDataReader, CalibrationMethod, QuantFormat, QuantType, quantize_static
+    """Static INT8 (QDQ) by ONNX Runtime, calibrated on `calibration`; the Detect head's decoding stays FP32
+    (ADR 0054)."""
+    from onnxruntime.quantization import (
+        CalibrationDataReader,
+        CalibrationMethod,
+        QuantFormat,
+        QuantType,
+        quantize_static,
+    )
     from onnxruntime.quantization.shape_inference import quant_pre_process
 
     session = onnxruntime.InferenceSession(str(source), providers=["CPUExecutionProvider"])
