@@ -1,8 +1,7 @@
 """The Train queue: Training runs started one after the other, while nobody is at the Dashboard (ADR 0052).
 
-The queue is `joda_train_queue.json` in the Project, so it outlasts joda serve, but only joda serve
-starts the runs in it, and only while it runs. A queue that waited when joda serve started is paused:
-a restart never sets the GPU going by itself.
+The queue is in joda serve's memory, as the commands it started are: when joda serve stops, the runs that
+wait are gone, and the one that trains runs on.
 
 A run's name is chosen when it is queued, so it is known, and taken, before it starts. Its turn comes
 when no run trains or is tested in the Project (their locks say so; ADR 0013, 0023). It is checked
@@ -12,24 +11,18 @@ refused then stays in the queue with the reason, passed over, and the next one s
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import uuid
 from pathlib import Path
 
-from pydantic import ValidationError
-
-from joda.atomic import atomic_replace
-from joda.dashboard.commands import CLASS_MAPS_DIR, BadRequest, Commands, Refused, train_args
+from joda.dashboard.commands import BadRequest, Commands, Refused, train_args
 from joda.dashboard.models import QueuedRun, TrainQueue, TrainRequest
 from joda.errors import JodaError
 from joda.project_layout import RUNS_DIR
 from joda.project_log import now
 from joda.training_run import running_in
 
-QUEUE_FILENAME = "joda_train_queue.json"
-FORMAT_VERSION = 1
 log = logging.getLogger(__name__)
 
 
@@ -48,12 +41,8 @@ class Queue:
         self._thread: threading.Thread | None = None
         self._closed = False
         self._current: tuple[str, QueuedRun] | None = None  # the command started for a run, and the run
-        self._entries = self._read()
-        self._paused = any(entry.refused is None for entry in self._entries)
-
-    @property
-    def path(self) -> Path:
-        return self._project / QUEUE_FILENAME
+        self._entries: list[QueuedRun] = []
+        self._paused = False
 
     # --- what the page asks for -----------------------------------------------------------------
 
@@ -73,18 +62,13 @@ class Queue:
             _, name = train_args(self._project, request, taken=self.taken(), wait=True)
             entry = QueuedRun(id=uuid.uuid4().hex[:8], name=name, request=request, queued=now(), refused=None)
             self._entries.append(entry)
-            self._save()
             self._go()
             return entry
 
     def remove(self, id: str) -> None:
-        """Take a run out of the queue, with the Class map kept for it."""
+        """Take a run out of the queue."""
         with self._lock:
-            entry = self._find(id)
-            self._entries.remove(entry)
-            self._save()
-            if entry.request.class_map is not None and not (self._project / RUNS_DIR / entry.name).exists():
-                (self._project / CLASS_MAPS_DIR / f"{entry.name}.json").unlink(missing_ok=True)
+            self._entries.remove(self._find(id))
 
     def order(self, ids: list[str]) -> None:
         """Put the runs in this order; `ids` must name each queued run once."""
@@ -93,14 +77,12 @@ class Queue:
                 raise BadRequest("name every queued run once, in the order they are to start")
             by_id = {entry.id: entry for entry in self._entries}
             self._entries = [by_id[id] for id in ids]
-            self._save()
 
     def retry(self, id: str) -> None:
         """Let a refused run wait for its turn again."""
         with self._lock:
             entry = self._find(id)
             self._replace(entry, entry.model_copy(update={"refused": None}))
-            self._save()
             self._go()
 
     def pause(self) -> None:
@@ -119,7 +101,7 @@ class Queue:
                 self._paused = True
 
     def close(self) -> None:
-        """Stop the thread; a run it started keeps running, and the queue stays in its file."""
+        """Stop the thread; a run it started keeps running."""
         with self._lock:
             self._closed = True
             thread = self._thread
@@ -180,7 +162,6 @@ class Queue:
                         place = next((i for i, e in enumerate(self._entries) if e.refused is None),
                                      len(self._entries))
                         self._entries.insert(place, entry.model_copy(update={"refused": reason}))
-                    self._save()
             if self._paused:
                 return
             turn = next((e for e in self._entries if e.refused is None), None)
@@ -200,36 +181,8 @@ class Queue:
                 self._refuse(turn, str(e))
                 return
             self._entries.remove(turn)
-            self._save()
             self._current = (record.id, turn)
 
     def _refuse(self, entry: QueuedRun, reason: str) -> None:
         self._replace(entry, entry.model_copy(update={"refused": reason}))
-        self._save()
         self._wake.set()  # the next run need not wait
-
-    # --- the file ---------------------------------------------------------------------------------
-
-    def _read(self) -> list[QueuedRun]:
-        try:
-            text = self.path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return []
-        except OSError as e:
-            raise JodaError(f"cannot read the Train queue {self.path}: {e}") from e
-        try:
-            data = json.loads(text)
-            if not isinstance(data, dict) or data.get("version") != FORMAT_VERSION:
-                raise ValueError(f"not a version {FORMAT_VERSION} Train queue")
-            return [QueuedRun.model_validate(entry) for entry in data["entries"]]
-        except (ValueError, KeyError, TypeError, ValidationError) as e:
-            raise JodaError(f"cannot read the Train queue {self.path}: {e}; fix it, or delete it to empty "
-                            "the queue") from None
-
-    def _save(self) -> None:
-        if not self._entries:
-            self.path.unlink(missing_ok=True)
-            return
-        data = {"version": FORMAT_VERSION, "entries": [entry.model_dump(mode="json") for entry in self._entries]}
-        with atomic_replace(self.path) as tmp:
-            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -80,7 +80,7 @@ on ONNX Runtime, in joda's own process, without the training tool (ADR 0006).
 
 **The Dashboard** (`dashboard/`). `joda serve` runs a FastAPI app on `127.0.0.1` for one Project.
 Its JSON API reads the Project's files on every request (`reading.py`) and stores nothing of its
-own, apart from the Train queue (ADR 0012, 0052). A command started from the Dashboard runs as its
+own; the Train queue is in the server's memory (ADR 0012, 0052). A command started from the Dashboard runs as its
 own `python -m joda …` process, exactly as from a terminal, so it behaves the same and outlives the
 server (ADR 0015). Annotating, inspecting and sorting on this computer are held by the server
 itself and shown over the page (ADR 0041, 0047). The page is a React app built from `frontend/` and
@@ -107,7 +107,7 @@ link or QR code (ADR 0036).
 - **A Training run keeps what it trained on.** Its Training set is hard links to the Pool's images
   with their label files, and its record holds the settings, the seed and a fingerprint of the
   test Split. A run can always be tested again, inspected, or compared.
-- **The main files carry a format version** (ADR 0043): `joda_project.json`, the Metadata file
-  and the Train queue. A version joda does not know is refused, not guessed at.
+- **The main files carry a format version** (ADR 0043): `joda_project.json` and the Metadata
+  file. A version joda does not know is refused, not guessed at.
 
 How the files themselves look: [The Project folder](project-format.md).

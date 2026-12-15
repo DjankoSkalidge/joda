@@ -85,7 +85,7 @@ for the night.
 
 The queue is shown at the top of the Models panel. **↑** and **↓** change the order, **✕** removes a
 run, and **Pause** and **Resume** stop and restart it. Queued runs only start while `joda serve` is
-running. After `joda serve` is restarted, the queue waits until you press **Resume**.
+running, and the queue is lost when it stops; a run that is already training goes on.
 
 ## Export a model
 

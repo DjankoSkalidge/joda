@@ -4,7 +4,6 @@ The runs are started for real, as processes, of a fake `joda train` that makes i
 folder and holds its lock until the test lets it finish.
 """
 
-import json
 import sys
 import time
 
@@ -17,7 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from joda.dashboard.app import create_app  # noqa: E402
 from joda.dashboard.commands import Commands  # noqa: E402
-from joda.dashboard.train_queue import QUEUE_FILENAME, Queue  # noqa: E402
+from joda.dashboard.train_queue import Queue  # noqa: E402
 from joda.lock import hold  # noqa: E402
 from joda.project import init_project  # noqa: E402
 
@@ -126,7 +125,6 @@ def test_queued_runs_start_one_after_the_other(project, commands, queues):
     release(project, "002-yolo26m")
     until(lambda: c.get("/api/queue").json()["running"] == "003-yolo26m")
     assert names(c) == []
-    assert not (project / QUEUE_FILENAME).exists()
     started = [command for command in c.get("/api/commands").json() if command["command"] == "train"]
     assert [command["run"] for command in started] == ["002-yolo26m", "003-yolo26m"]
     assert "--note=second" in started[1]["args"]
@@ -147,27 +145,29 @@ def test_a_run_waits_for_one_started_elsewhere(project, commands, queues):
     until(lambda: c.get("/api/queue").json()["running"] == "002-yolo26m")
 
 
-def test_the_queue_is_kept_and_comes_back_paused(project, commands, queues):
-    busy = project / "runs" / "busy"
-    busy.mkdir(parents=True)
-    with hold(busy / "joda_train.lock", "joda train yolo cats -y", "busy"):
-        first = queues()
-        c = client(project, commands, first)
-        post(c, "/api/queue", {"family": "yolo", "name": "a"})
-        post(c, "/api/queue", {"family": "yolo", "name": "b"})
-        saved = json.loads((project / QUEUE_FILENAME).read_text())
-        assert [entry["name"] for entry in saved["entries"]] == ["a", "b"]
-        first.close()  # as joda serve does when it ends
-
-        again = client(project, commands, queues())  # as joda serve started again
-        state = again.get("/api/queue").json()
-    assert state["paused"] is True
-    assert [entry["name"] for entry in state["entries"]] == ["a", "b"]
+def test_a_paused_queue_waits_until_it_is_resumed(project, commands, queues):
+    c = client(project, commands, queues())
+    assert post(c, "/api/queue/pause").status_code == 204
+    post(c, "/api/queue", {"family": "yolo", "name": "a"})
     time.sleep(0.3)
-    assert not (project / "runs" / "a").exists()  # paused: the lock was let go, yet nothing starts
+    assert not (project / "runs" / "a").exists()
 
-    assert post(again, "/api/queue/resume").status_code == 204
+    assert post(c, "/api/queue/resume").status_code == 204
     until(lambda: (project / "runs" / "a").exists())
+
+
+def test_the_queue_writes_nothing_in_the_project(project, commands, queues):
+    before = sorted(project.rglob("*"))
+    first = queues()
+    c = client(project, commands, first)
+    post(c, "/api/queue/pause")
+    class_map = {"tabby": {"label": "cat"}}
+    assert post(c, "/api/queue", {"family": "yolo", "name": "a", "class_map": class_map}).status_code == 201
+    first.close()
+
+    assert sorted(project.rglob("*")) == before
+    again = client(project, commands, queues())  # as joda serve started again
+    assert again.get("/api/queue").json() == {"paused": False, "running": None, "entries": []}
 
 
 def test_a_run_refused_when_its_turn_comes_is_passed_over(project, commands, queues):

@@ -409,6 +409,22 @@ def test_a_class_map_cannot_go_with_only_labels_or_classes(tmp_path):
         plan_training_set(pool, seed=1, only_labels=["cat"], classes=class_map(BY_SIZE_AND_AGE, pool))
 
 
+def test_train_takes_a_class_map_on_the_command_line(tmp_path, capsys):
+    folder = project(tmp_path)
+    aged(folder / "pool", pool=Pool.open(folder / "pool"))
+    given = json.dumps(BY_SIZE_AND_AGE)
+
+    code, _, _ = train(["yolo", str(folder / "pool"), "-y", "--class-map", given])
+
+    assert code == 0
+    assert record(folder)["labels"] == ["kitten", "big_cat", "small_cat"]
+    assert given in record(folder)["command"]  # so the run can be trained again from its record
+
+    code, _, _ = train(["yolo", str(folder / "pool"), "-y", "--class-map", "{"])
+    assert code != 0
+    assert "the --class-map is not valid JSON" in capsys.readouterr().err
+
+
 def test_train_and_test_with_a_class_map(tmp_path):
     folder = project(tmp_path)
     aged(folder / "pool", pool=Pool.open(folder / "pool"))

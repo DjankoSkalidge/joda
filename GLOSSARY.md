@@ -35,7 +35,7 @@ One of an Attribute's 2 to 6 answers, such as `left` and `right`. Trained by its
 _Avoid_: Option, value (a Box's value is the Choice it has)
 
 **Class map**:
-A JSON file naming each class a run trains on, in class-ID order: one Label, and the values its Boxes must have (`train --classes-file`, ADR 0051). Every Box of a Label it names must be in exactly one class.
+JSON naming each class a run trains on, in class-ID order: one Label, and the values its Boxes must have (`train --classes-file` or `--class-map`, ADR 0051). Every Box of a Label it names must be in exactly one class.
 _Avoid_: Label map, class mapping
 
 **Sort Boxes** (`joda sort-boxes`):
@@ -195,7 +195,7 @@ A page in the browser, served by `joda serve` on the local machine, that shows t
 _Avoid_: GUI (for the Dashboard alone), web app, control panel, portal
 
 **Train queue**:
-Training runs set up on the Dashboard to start one after the other, each when no other run trains or is tested, while `joda serve` runs. A queued run has its name already and trains on the Pool as it is when it starts; one refused then stays queued with the reason and is passed over. Kept in `joda_train_queue.json` in the Project; paused when `joda serve` starts or a run is stopped (ADR 0052).
+Training runs set up on the Dashboard to start one after the other, each when no other run trains or is tested, while `joda serve` runs. A queued run has its name already and trains on the Pool as it is when it starts; one refused then stays queued with the reason and is passed over. Kept in `joda serve`'s memory, so lost when it stops; paused when a run is stopped (ADR 0052).
 _Avoid_: Batch, schedule, job queue
 
 **Nudge**:

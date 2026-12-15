@@ -608,17 +608,16 @@ SIZES = {"big_cat": {"label": "cat", "values": {"size": "big"}},
          "small_cat": {"label": "cat", "values": {"size": "small"}}}
 
 
-def test_train_passes_a_class_map_it_keeps_in_the_project(project, commands):
+def test_train_passes_a_class_map_on_the_command_line(project, commands):
     a_sized_cat(project)
     c = client(project, commands)
 
-    detail = finished(c, commands, post(c, "/api/commands/train",
-                                        {"family": "yolo", "name": "007-sizes", "class_map": SIZES}))
+    detail = finished(c, commands, post(c, "/api/commands/train", {"family": "yolo", "class_map": SIZES}))
 
-    kept = project / "class_maps" / "007-sizes.json"
-    assert f"--classes-file={kept}" in args_of(detail)
-    assert list(json.loads(kept.read_text())) == ["big_cat", "small_cat"]  # in class-ID order
-    assert json.loads(kept.read_text())["big_cat"] == SIZES["big_cat"]
+    [given] = [arg for arg in detail["args"] if arg.startswith("--class-map=")]
+    passed = json.loads(given.removeprefix("--class-map="))
+    assert passed == SIZES
+    assert list(passed) == ["big_cat", "small_cat"]  # in class-ID order
 
 
 @pytest.mark.parametrize(("body", "size", "status"), [
@@ -636,7 +635,6 @@ def test_train_with_a_class_map_is_refused_before_it_starts(project, commands, b
 
     assert response.status_code == status
     assert commands.list() == []
-    assert not (project / "class_maps").exists()
 
 
 def test_a_class_map_preview_counts_each_class_and_the_boxes_in_none(project, commands):

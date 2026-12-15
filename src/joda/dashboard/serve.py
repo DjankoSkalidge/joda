@@ -53,15 +53,13 @@ def serve(
     sorting = Sorting()
     annotating = Annotating()
     queue = Queue(project, commands)
-    if queue.state().paused:
-        print("The Train queue has runs waiting; it is paused until you resume it on the Dashboard.", file=sys.stderr)
     app = create_app(project, token, port, commands=commands, api_docs=api_docs, dev_page=page,
                      sorting=sorting, annotating=annotating, queue=queue)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     try:
         server.run(sockets=[sock])
     finally:
-        queue.close()  # no next run starts; the one running runs on, and the queue stays in its file
+        queue.close()  # no next run starts; the one running runs on
         commands.close()  # the commands it started keep running (ADR 0015)
         # Annotate and Sort Boxes write their log lines, and let go of the Pool (ADR 0047)
         annotating.close_all()

@@ -10,9 +10,6 @@ contents mean; this page is for reading the files yourself or writing a tool tha
 cats/
 ├── joda_project.json        marks the folder as a Project
 ├── joda_log.jsonl           the Project log
-├── joda_train_queue.json    the Train queue, while runs wait in it
-├── class_maps/              the Class map of each run the Dashboard started with one
-│   └── 004-yolo26m.json
 ├── pool/                    the Pool
 │   ├── 0001.jpg, 0002.jpg, …
 │   ├── joda_metadata.json   the Metadata file: Labels, Boxes, Attributes, the Test reserve
@@ -143,29 +140,6 @@ extra space and keeps the pixels the run was trained on. `joda_structure.json` r
 drawn: the seed, the options, the counts per Split, the Reserve draw, and `test_fingerprint`, a
 hash of the test Split's images and Boxes. Runs with the same fingerprint were tested on the same
 images.
-
-## `joda_train_queue.json`, the Train queue
-
-Written by `joda serve` while runs wait to be trained, and deleted when the queue is empty
-(ADR 0052). Each entry is a Train request as the Dashboard sends it, with the run's name chosen
-when it was queued:
-
-```json
-{"version": 1,
- "entries": [{"id": "3f2a9c1e", "name": "012-yolo26m", "queued": "2026-12-10T22:40:11", "refused": null,
-              "request": {"family": "yolo", "note": "epochs 200", "options": {"epochs": 200}}}]}
-```
-
-## `class_maps/<run>.json`, a Class map
-
-The classes a run trains on, each one Label's Boxes with some Attribute values (ADR 0051). The
-Dashboard writes one for each run it starts with a map; `joda train --classes-file` reads it.
-
-```json
-{"hand_left":  {"label": "hand", "values": {"orientation": "left"}},
- "hand_right": {"label": "hand", "values": {"orientation": "right"}},
- "dog":        {"label": "dog"}}
-```
 
 ## Lock files
 

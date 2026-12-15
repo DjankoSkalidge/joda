@@ -67,7 +67,21 @@ export const scenes = {
     await click("^List$"); await away(page);
     await shot("project-details", ".bottom");
   },
-  queue: async ({ page, shot, settle }) => { await openHex(page, settle, "models"); await shot("models-queue"); },
+  queue: async ({ page, shot, settle }) => {
+    await page.evaluate(async () => {
+      const post = async (path, body) => {
+        const answer = await fetch(path, {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Joda": "1" }, body: JSON.stringify(body),
+        });
+        if (!answer.ok) throw new Error(`${path}: ${await answer.text()}`);
+      };
+      await post("/api/queue/pause", {}); // so neither run starts
+      await post("/api/queue", { family: "yolo", model: "yolo26m", note: "medium model overnight", options: { epochs: 150 } });
+      await post("/api/queue", { family: "rt-detr", note: "try a transformer" });
+    });
+    await page.reload({ waitUntil: "networkidle0" });
+    await openHex(page, settle, "models"); await shot("models-queue");
+  },
   addAttribute: async ({ page, shot, click, settle }) => {
     await openHex(page, settle, "annotations"); await click("Add Attribute");
     await pick(page, "#attribute-label", "ball");

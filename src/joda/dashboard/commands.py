@@ -58,7 +58,6 @@ from joda.project_log import append_run_event, now
 from joda.quantize import int8_refusal
 from joda.sorting import sort_boxes_args as sort_command_args
 from joda.attribute_changes import ASKS, AttributeChange, log_attribute
-from joda.atomic import atomic_replace
 from joda.classes import choose_classes, class_map
 from joda.device.serve import LINK_PREFIX
 from joda.reshuffle import scored_runs
@@ -85,7 +84,6 @@ from joda.yolo_folder import check_yolo_folder
 JODA = [sys.executable, "-m", "joda"]
 PICK_FOLDER = [sys.executable, "-m", "joda.dashboard.pick_folder"]
 _TAIL_BYTES = 64 * 1024
-CLASS_MAPS_DIR = "class_maps"  # in the Project: the Class map each run started here trains on (ADR 0051)
 
 
 class Refused(JodaError):
@@ -488,13 +486,11 @@ def train_args(project: Path, request: TrainRequest, taken: Collection[str] = ()
             classes.check_sorted(pool, pool.images(), "train by it")
         except JodaError as e:
             raise Refused(str(e)) from None
-    map_file = None
     if request.class_map is not None:
         if only is not None or request.by_attribute:
             raise BadRequest("a Class map names the classes and their Labels; send it without only_labels or "
                              "by_attribute")
         _check_class_map(project, request.class_map)
-        map_file = project / CLASS_MAPS_DIR / f"{name}.json"
     try:  # checked as train will, so a bad value is refused before anything starts
         run_settings(family, request.options, model)
     except ValueError as e:
@@ -516,15 +512,12 @@ def train_args(project: Path, request: TrainRequest, taken: Collection[str] = ()
         *_opt("without-folders", ",".join(without) if without is not None else None),
         *_opt("classes", ",".join(f"{label}:{attribute}" for label, attribute in request.by_attribute.items())
               if request.by_attribute else None),
-        *_opt("classes-file", str(map_file) if map_file else None),
+        *_opt("class-map", json.dumps(class_map_json(request.class_map), ensure_ascii=False)
+              if request.class_map is not None else None),
         *options,
         "-y",  # nobody is at a terminal to answer (ADR 0013)
         "--", str(project),
     ]
-    if map_file is not None and request.class_map is not None:  # last: nothing is written for a refused run
-        map_file.parent.mkdir(exist_ok=True)
-        with atomic_replace(map_file) as tmp:
-            tmp.write_text(json.dumps(class_map_json(request.class_map), indent=2) + "\n")
     return args, name
 
 

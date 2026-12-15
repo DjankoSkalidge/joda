@@ -36,17 +36,8 @@ wait "$training"
 echo "Shooting …"
 (cd "$here" && node shoot.mjs "$project" "$shots" dashboard poolPanel annotationsPanel modelsPanel addToPool \
     annotateDialog annotateView trainDialog compare inspectDialog inspection exportDialog reshuffle terminology projectDetails)
-# A paused Train queue: joda serve starts with the queue it finds paused.
-cat >"$project/joda_train_queue.json" <<'QUEUE'
-{"version": 1, "entries": [
- {"id": "a1b2c3d4", "name": "004-yolo26m", "queued": "2026-12-15T22:40:11", "refused": null,
-  "request": {"family": "yolo", "model": "yolo26m", "note": "medium model overnight", "options": {"epochs": 150}}},
- {"id": "e5f6a7b8", "name": "005-rtdetr-l", "queued": "2026-12-15T22:41:02", "refused": null,
-  "request": {"family": "rt-detr", "note": "try a transformer", "options": {}}}
-]}
-QUEUE
+# On its own: the runs it queues are gone when its joda serve ends.
 (cd "$here" && node shoot.mjs "$project" "$shots" queue)
-rm "$project/joda_train_queue.json"
 (cd "$here" && node shoot.mjs "$project" "$shots" addAttribute sortBoxes annotationsAttribute)
 
 echo "Writing docs/images …"

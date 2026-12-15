@@ -47,7 +47,7 @@ export function TrainQueue(props: { queue?: Queue; onChanged: () => void }) {
         {queue.paused
           ? "No queued run starts until you resume. "
           : "The next run starts when no run is training or being tested. "}
-        Runs start only while joda serve runs; each trains on the Pool as it is when it starts.
+        The queue is lost when joda serve stops. Each run trains on the Pool as it is when it starts.
       </p>
       <ol className="train-queue-list">
         {queue.entries.map((entry, index) => (

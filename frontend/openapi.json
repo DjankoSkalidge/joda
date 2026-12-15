@@ -5159,7 +5159,7 @@
         "description": "The Train queue: runs started one after the other by joda serve, while it runs (ADR 0052).",
         "properties": {
           "entries": {
-            "description": "first to start first",
+            "description": "first to start first; kept only while joda serve runs",
             "items": {
               "$ref": "#/components/schemas/QueuedRun"
             },
@@ -5167,7 +5167,7 @@
             "type": "array"
           },
           "paused": {
-            "description": "no next run starts; a queue that waited when joda serve started is paused",
+            "description": "no next run starts until the queue is resumed",
             "title": "Paused",
             "type": "boolean"
           },
@@ -5230,7 +5230,7 @@
                 "type": "null"
               }
             ],
-            "description": "the classes to train on, by name in class-ID order, each a Label's Boxes with some values (train --classes-file, ADR 0051); not with only_labels or by_attribute. Null: none",
+            "description": "the classes to train on, by name in class-ID order, each a Label's Boxes with some values (train --class-map, ADR 0051); not with only_labels or by_attribute. Null: none",
             "title": "Class Map"
           },
           "count": {

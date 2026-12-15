@@ -27,7 +27,7 @@ from joda.project_log import now as log_now
 from joda.annotate_setup import AnnotateOptions, open_annotation
 from joda.annotation import AnnotationSession, Summary, log_annotate
 from joda.attribute_changes import ACTIONS
-from joda.classes import parse_by, read_class_map
+from joda.classes import parse_by, parse_class_map, read_class_map
 from joda.sorting import SortSession, log_sort
 from joda.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL, SPLITS, Plan, plan_training_set
 from joda.source_folders import BY_HAND
@@ -389,13 +389,18 @@ def _add_train(sub: argparse._SubParsersAction) -> None:
             "class of its own (hand_left, hand_right), and every Box of the Label must have it set "
             "(default: each Label is one class; ADR 0050)",
         )
-        pool.add_argument(
+        class_map = pool.add_mutually_exclusive_group()
+        class_map.add_argument(
             "--classes-file", type=Path, metavar="MAP.json",
             help="train on the classes this Class map names, in its order: each a Label's Boxes with some values, "
             'such as {"hand_left_adult": {"label": "hand", "values": {"orientation": "left", "maturity": '
             '"adult"}}}; a value may list several Choices, such as "maturity": ["baby", "kid"]. Only those '
             "Labels are trained on, and every Box of them must be in one class. Not with --classes or "
             "--only-labels (ADR 0051)",
+        )
+        class_map.add_argument(
+            "--class-map", metavar="JSON",
+            help="the Class map itself instead of a file that holds it; what the Dashboard starts a run with",
         )
         pool.add_argument(
             "--without-folders", type=_parse_folders, metavar="FOLDERS",
@@ -1027,7 +1032,8 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         raise JodaError(f"{folder} is neither a Pool (it has no {METADATA_FILENAME}; run 'joda annotate' "
                         f"on it first) nor a Training set (it has no {DATA_YAML})")
     pool_options = [f"--{name.replace('_', '-')}" for name in ("val", "backgrounds", "count", "seed", "only_labels",
-                                                                     "classes", "classes_file", "without_folders")
+                                                                     "classes", "classes_file", "class_map",
+                                                                     "without_folders")
                     if getattr(args, name) is not None]
     if not is_pool:
         if pool_options:
@@ -1035,6 +1041,11 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
                             f"{folder} has no {METADATA_FILENAME}")
         return None
     pool = Pool.open(folder)
+    classes = None
+    if args.classes_file is not None:
+        classes = read_class_map(args.classes_file, pool)
+    elif args.class_map is not None:
+        classes = parse_class_map(args.class_map, pool, "the --class-map")
     plan = plan_training_set(
         pool,
         val=DEFAULT_VAL if args.val is None else args.val,
@@ -1044,7 +1055,7 @@ def _plan_for_training(args: argparse.Namespace) -> Plan | None:
         only_labels=args.only_labels,
         without_folders=args.without_folders,
         by=parse_by(args.classes) if args.classes else None,
-        classes=read_class_map(args.classes_file, pool) if args.classes_file else None,
+        classes=classes,
     )
     for warning in plan.warnings:
         print(f"joda: warning: {warning}", file=sys.stderr)

@@ -561,7 +561,7 @@ ClassMap = dict[str, ClassSpec]  # class name -> its class, in class-ID order (A
 
 
 def class_map_json(classes: ClassMap) -> dict:
-    """The Class map as its JSON file holds it."""
+    """The Class map as JSON: what train --class-map and --classes-file take."""
     return {name: spec.model_dump(exclude_defaults=True) for name, spec in classes.items()}
 
 
@@ -614,7 +614,7 @@ class TrainRequest(BaseModel):
     )
     class_map: ClassMap | None = Field(
         default=None, description="the classes to train on, by name in class-ID order, each a Label's Boxes with "
-        "some values (train --classes-file, ADR 0051); not with only_labels or by_attribute. Null: none"
+        "some values (train --class-map, ADR 0051); not with only_labels or by_attribute. Null: none"
     )
     options: dict[str, int | float | str] = Field(
         default={},
@@ -639,9 +639,9 @@ class QueuedRun(BaseModel):
 class TrainQueue(BaseModel):
     """The Train queue: runs started one after the other by joda serve, while it runs (ADR 0052)."""
 
-    paused: bool = Field(description="no next run starts; a queue that waited when joda serve started is paused")
+    paused: bool = Field(description="no next run starts until the queue is resumed")
     running: str | None = Field(description="the run the queue started that is still running, or null")
-    entries: list[QueuedRun] = Field(description="first to start first")
+    entries: list[QueuedRun] = Field(description="first to start first; kept only while joda serve runs")
 
 
 class QueueOrderRequest(BaseModel):

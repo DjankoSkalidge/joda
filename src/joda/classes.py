@@ -227,10 +227,15 @@ def read_class_map(path: Path, pool: Pool) -> Classes:
         text = path.expanduser().read_text()
     except OSError as e:
         raise JodaError(f"cannot read the Class map {path}: {e.strerror or e}") from None
+    return parse_class_map(text, pool, f"the Class map {path}")
+
+
+def parse_class_map(text: str, pool: Pool, what: str = "the Class map") -> Classes:
+    """The classes of the Class map `text` holds as JSON, checked against `pool`; `what` names it in errors."""
     try:
         raw = json.loads(text, object_pairs_hook=_refuse_twice)
     except ValueError as e:
-        raise JodaError(f"the Class map {path} is not valid JSON: {e}") from None
+        raise JodaError(f"{what} is not valid JSON: {e}") from None
     return class_map(raw, pool)
 
 
