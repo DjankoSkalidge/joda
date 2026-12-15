@@ -143,7 +143,7 @@ A kind of detection model that `joda train` can train, such as YOLO or RT-DETR. 
 _Avoid_: Architecture, backend, framework
 
 **Quantized model** (`joda quantize`):
-A copy of a Training run's ONNX export with its numbers stored at a lower precision, such as FP16, to be smaller and faster where it runs. It belongs to its run, keeps its own Confidence thresholds, and is scored once, when it is made, against the export it came from (ADR 0048).
+A copy of a Training run's ONNX export with its numbers stored at a lower precision, FP16 or (for YOLO) INT8, to be smaller and faster where it runs. It belongs to its run, keeps its own Confidence thresholds, and is scored once, when it is made, against the export it came from (ADR 0048, 0054).
 _Avoid_: Compressed model, optimized model, variant, export (for the copy)
 
 **Weights cache**:
