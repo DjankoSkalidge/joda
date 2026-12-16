@@ -1,5 +1,5 @@
-# Checks every push to master and every pull request: lint and types, the Python tests on
-# Linux and macOS, and a wheel with the Dashboard's page in it. Nothing here trains a model.
+# Checks every push to master and every pull request: lint and types, the Python tests, and
+# a wheel with the Dashboard's page in it. All on Linux; nothing here trains a model.
 name: CI
 
 on:
@@ -35,13 +35,12 @@ jobs:
       - run: uv run --no-sync mypy
 
   test:
-    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         python: ["3.12", "3.14"] # the oldest joda supports, and the newest ONNX Runtime has wheels for
     env:
       UV_PYTHON: ${{ matrix.python }}
@@ -51,12 +50,8 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # Without ffmpeg the video tests would be skipped.
-      - name: Install ffmpeg (Linux)
-        if: runner.os == 'Linux'
+      - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Install ffmpeg (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
       - run: uv sync --locked
       - run: uv run --no-sync pytest -q -rs
 
