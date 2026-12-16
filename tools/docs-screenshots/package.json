@@ -1,9 +1,0 @@
-{
-  "name": "joda-docs-screenshots",
-  "private": true,
-  "type": "module",
-  "description": "Screenshots of the Dashboard for docs/images, taken with headless Chrome",
-  "dependencies": {
-    "puppeteer-core": "^26.1.0"
-  }
-}
