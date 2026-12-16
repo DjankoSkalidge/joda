@@ -44,7 +44,7 @@ Then follow the [guide](docs/README.md), starting with
 
 - [The guide](docs/README.md): the Dashboard, step by step
 - [GLOSSARY.md](GLOSSARY.md): the words joda uses
-- [Architecture overview](docs/architecture/overview.md) and [the Project folder](docs/architecture/project-format.md)
+- [How joda works](docs/architecture.html): the ideas, the Project folder and the locks (open it in a browser from your copy; GitHub shows it as code)
 - [Decisions](docs/adr/README.md): why joda works the way it does
 - [Develop](docs/development.md): tests and linting
 

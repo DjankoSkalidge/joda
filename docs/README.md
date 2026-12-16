@@ -15,10 +15,8 @@
 ## How joda works
 
 - **[GLOSSARY.md](../GLOSSARY.md)**: the words joda uses, each with one meaning.
-- **[Architecture overview](architecture/overview.md)**: the parts of joda and how they work
-  together.
-- **[The Project folder](architecture/project-format.md)**: every file joda writes, and what is in
-  it.
+- **[How joda works](architecture.html)**: the ideas it is built on, what is in a Project folder, and
+  what can run at the same time. GitHub shows this page as code; open it in a browser from your copy.
 - **[Decisions](adr/README.md)**: the architecture decision records, one per design choice.
 - **[Develop](development.md)**: tests, linting, and working on the Dashboard's page.
 

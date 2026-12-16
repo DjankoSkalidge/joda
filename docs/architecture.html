@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How joda works</title>
+<style>
+:root {
+  --bg: #f7f6f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #d9d6cc;
+  /* roles, each a stroke and a fill; a diagram box or a sequence head takes one with k-<role> */
+  --entry: #b0563f;    --entry-bg: #f8e4dd;     /* where a user comes in: CLI, button, request */
+  --core: #3f6fb0;     --core-bg: #e3ecf8;      /* the domain: the logic everything else serves */
+  --files: #8a6d3b;    --files-bg: #f3ead8;     /* files, folders, databases, anything stored */
+  --server: #b08a1f;   --server-bg: #f7efd2;    /* servers, APIs, processes that wait for requests */
+  --ui: #33808f;       --ui-bg: #dcf0f3;        /* browsers, pages, windows */
+  --external: #8a4fa8; --external-bg: #efe3f6;  /* third-party tools, other programs, GUI toolkits */
+  --accent: #a8406e;   --accent-bg: #f7e0ea;    /* one more role when a page needs it (e.g. training) */
+  --new: #2f8a6b;      --new-bg: #dff1e9;       /* new in a pull request */
+  --changed: #b08a1f;  --changed-bg: #f7efd2;   /* changed in a pull request */
+  --edge: #8f8c81; --hl: #d9480f;               /* lines between boxes; the one path to follow */
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171715; --panel: #21211e; --ink: #ecebe5; --muted: #a3a197; --line: #3a3934;
+    --entry: #ee9a84; --entry-bg: #43271f; --core: #8fb3e8; --core-bg: #1f2c40;
+    --files: #d9b47a; --files-bg: #3a3122; --server: #e6c768; --server-bg: #3b3218;
+    --ui: #84cfdc; --ui-bg: #1b3a40; --external: #cfa3e6; --external-bg: #35243f;
+    --accent: #f09cc0; --accent-bg: #42202f; --new: #7fd1b2; --new-bg: #1b3a30;
+    --changed: #e6c768; --changed-bg: #3b3218; --edge: #7a786f; --hl: #ff8a4c;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #171715; --panel: #21211e; --ink: #ecebe5; --muted: #a3a197; --line: #3a3934;
+  --entry: #ee9a84; --entry-bg: #43271f; --core: #8fb3e8; --core-bg: #1f2c40;
+  --files: #d9b47a; --files-bg: #3a3122; --server: #e6c768; --server-bg: #3b3218;
+  --ui: #84cfdc; --ui-bg: #1b3a40; --external: #cfa3e6; --external-bg: #35243f;
+  --accent: #f09cc0; --accent-bg: #42202f; --new: #7fd1b2; --new-bg: #1b3a30;
+  --changed: #e6c768; --changed-bg: #3b3218; --edge: #7a786f; --hl: #ff8a4c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 52px 0 6px; }
+h3 { font-size: 15px; margin: 0 0 8px; }
+p { max-width: 82ch; }
+.lede, .sub { color: var(--muted); margin: 0 0 16px; max-width: 82ch; }
+code, .mono { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+a { color: var(--core); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.card ul, .card ol { margin: 0; padding-left: 18px; } .card li { margin: 4px 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.callout { border-left: 3px solid var(--hl); padding: 8px 14px; background: var(--panel); border-radius: 0 8px 8px 0; margin: 14px 0; max-width: 82ch; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; }
+.tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-x: auto; }
+.diagram svg { display: block; margin: 0 auto; max-width: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid; }
+main > .card + .card, .tablewrap, .diagram, .tree, .grid2, .grid3 { margin-top: 14px; }
+.tree { font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow-x: auto; }
+.tree .note { color: var(--muted); font-family: system-ui, sans-serif; }
+
+/* --- hand-drawn diagrams: <rect class="box k-core is-new">, <text class="title">, <path class="edge"> --- */
+svg text { fill: var(--ink); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+svg .title { font-weight: 700; }
+svg .small { font-size: 11.5px; fill: var(--muted); }
+svg .mono { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.box { stroke-width: 1.3; }
+.k-core { fill: var(--core-bg); stroke: var(--core); }
+.k-files { fill: var(--files-bg); stroke: var(--files); }
+.k-ui { fill: var(--ui-bg); stroke: var(--ui); }
+.k-external { fill: var(--external-bg); stroke: var(--external); }
+.edge { stroke: var(--edge); stroke-width: 1.5; fill: none; }
+.edge.lazy { stroke-dasharray: 5 4; }
+.arrow { fill: var(--edge); }
+
+
+@media (max-width: 760px) {
+  .grid2, .grid3 { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>How joda works</h1>
+<p class="lede">joda takes your own pictures to a trained object-detection model, on your own machine.
+This page explains the few ideas it is built on. The words with a capital, such as Pool and Training
+run, are defined in the <a href="../GLOSSARY.md">glossary</a>.</p>
+
+<h2 id="ideas">Three things to remember</h2>
+<p class="sub">Most of joda follows from these.</p>
+<div class="grid3">
+  <div class="card">
+    <h3>1. The Project folder is the truth</h3>
+    <p>There is no database. All that joda knows about your Project is in ordinary files in one folder.
+    The Dashboard shows what is in those files, so it also sees what you do in a terminal.</p>
+  </div>
+  <div class="card">
+    <h3>2. Long work runs on its own</h3>
+    <p>When you press Start training, the Dashboard starts a separate <code>joda train</code>, the same
+    one you can start in a terminal. Close the browser or stop the Dashboard, and it trains on.</p>
+  </div>
+  <div class="card">
+    <h3>3. A tool is separate from its screen</h3>
+    <p>Annotating is one piece of joda; showing it is another. That is why it works the same over the
+    Dashboard, on a tablet and in a window.</p>
+  </div>
+</div>
+
+<h2 id="folder">The Project folder: your pictures, and what you trained on them</h2>
+<p class="sub">A Project has two halves. The Pool is what you collect and annotate; each Training run is
+one model made from it.</p>
+<div class="card tree">cats/
+├── joda_project.json         <span class="note">makes this folder a Project, and holds its name</span>
+├── joda_log.jsonl            <span class="note">what was done to the Project, and when</span>
+├── pool/
+│   ├── 0001.jpg, 0002.jpg …  <span class="note">your pictures, copied in and numbered</span>
+│   ├── joda_metadata.json    <span class="note">your work: Labels, Boxes, Attributes, the Test reserve</span>
+│   └── manifest.txt          <span class="note">where each picture came from</span>
+└── runs/
+    └── 001-yolo26m/          <span class="note">one Training run</span>
+        ├── joda_train.json   <span class="note">what was asked, its settings, its scores</span>
+        ├── training_set/     <span class="note">exactly the pictures and Boxes it trained on</span>
+        ├── weights/          <span class="note">the model, also as ONNX</span>
+        ├── tests/            <span class="note">later tests of the same model</span>
+        └── models/           <span class="note">smaller, Quantized copies of the model</span></div>
+<div class="grid2">
+  <div class="card">
+    <h3>A run keeps what it trained on</h3>
+    <p>You can go on annotating, and an old run still has its own Boxes and pictures. The pictures are
+    <em>hard links</em>: second names for the same files, so they take no extra space.</p>
+  </div>
+  <div class="card">
+    <h3>A run starts as a folder</h3>
+    <p>Adding a run to the Train queue makes its folder, with what you asked in it. It waits there until
+    it is its turn, so the queue is still there after a restart.</p>
+  </div>
+</div>
+<div class="callout">If you back up one thing, make it <code>pool/</code>: the pictures, and
+<code>joda_metadata.json</code> with every Box you drew. A model can be trained again.
+And choose the folder's place before you train: a run remembers the full path of its Training set, so after a move
+an older run can no longer be quantized, for example.</div>
+
+<h2 id="sessions">One session, three homes</h2>
+<p class="sub">Three screens on top, one tool underneath. The <em>session</em> knows which image is next, what
+you drew and what to save. It does not know which screen you are looking at.</p>
+<div class="diagram">
+<svg viewBox="0 0 900 310" width="900" role="img" aria-label="The Dashboard, a phone or tablet, and a window each show the same session, which saves to the Pool">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="arrow"/></marker></defs>
+  <g text-anchor="middle">
+    <rect class="box k-ui" x="10" y="10" width="270" height="66" rx="8"/>
+    <text x="145" y="39" class="title">Over the Dashboard</text>
+    <text x="145" y="58" class="small">in your browser</text>
+    <rect class="box k-ui" x="315" y="10" width="270" height="66" rx="8"/>
+    <text x="450" y="39" class="title">On a phone or tablet</text>
+    <text x="450" y="58" class="small">with a link or QR code, on your own network</text>
+    <rect class="box k-external" x="620" y="10" width="270" height="66" rx="8"/>
+    <text x="755" y="39" class="title">In a window</text>
+    <text x="755" y="58" class="small">started from a terminal</text>
+    <rect class="box k-core" x="10" y="130" width="880" height="66" rx="8"/>
+    <text x="450" y="159" class="title">The session</text>
+    <text x="450" y="178" class="small">which image is next · what you drew · what to save</text>
+    <rect class="box k-files" x="235" y="250" width="430" height="50" rx="8"/>
+    <text x="450" y="280" class="title">The Pool</text>
+  </g>
+  <path class="edge" d="M145 76V128" marker-end="url(#a)"/>
+  <path class="edge" d="M450 76V128" marker-end="url(#a)"/>
+  <path class="edge" d="M755 76V128" marker-end="url(#a)"/>
+  <path class="edge" d="M450 196V248" marker-end="url(#a)"/>
+</svg>
+</div>
+<div class="tablewrap"><table>
+<tr><th>Tool</th><th>Dashboard</th><th>Phone or tablet</th><th>Window</th></tr>
+<tr><td>Annotate</td><td>yes</td><td>yes</td><td>yes</td></tr>
+<tr><td>Sort Boxes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+<tr><td>Inspect</td><td>yes</td><td>no</td><td>yes</td></tr>
+</table></div>
+
+<h2 id="locks">Locks: two commands never get in each other's way</h2>
+<p class="sub">The Dashboard, a terminal and a tablet can all be busy with one Project. A command that needs
+something for itself locks it first. Read the picture from left to right, as time passes.</p>
+<div class="diagram">
+<svg viewBox="0 0 900 268" width="900" role="img" aria-label="Annotating holds the Pool's lock, so add-to-pool is refused until it ends; training holds its own lock and goes on meanwhile">
+  <text x="10" y="50" class="title">The Pool</text>
+  <text x="10" y="68" class="small">one command at a time</text>
+  <rect class="box k-core" x="180" y="30" width="330" height="44" rx="8"/>
+  <text x="345" y="57" text-anchor="middle">annotate holds the lock</text>
+  <rect class="box k-files" x="640" y="30" width="240" height="44" rx="8"/>
+  <text x="760" y="57" text-anchor="middle">add-to-pool holds the lock</text>
+  <path class="edge lazy" d="M390 130V78" marker-end="url(#a)"/>
+  <text x="390" y="148" text-anchor="middle" class="small">add-to-pool: refused,</text>
+  <text x="390" y="164" text-anchor="middle" class="small">“the Pool is open in joda annotate”</text>
+  <path class="edge lazy" d="M640 130V78" marker-end="url(#a)"/>
+  <text x="640" y="148" text-anchor="middle" class="small">started again:</text>
+  <text x="640" y="164" text-anchor="middle" class="small">now it may</text>
+  <text x="10" y="216" class="title">The Training runs</text>
+  <text x="10" y="234" class="small">one at a time, for the GPU</text>
+  <rect class="box k-external" x="250" y="196" width="630" height="44" rx="8"/>
+  <text x="565" y="223" text-anchor="middle">train holds its run's lock, and goes on meanwhile</text>
+</svg>
+</div>
+<div class="tablewrap"><table>
+<tr><th>Lock</th><th>Held while</th><th>So you cannot</th><th>But you can</th></tr>
+<tr><td><b>The Pool's</b><br><code>joda_pool.lock</code></td>
+  <td>you annotate, sort Boxes, add pictures, change Attributes or reshuffle</td>
+  <td>do a second of those at the same time</td>
+  <td>train, test and inspect</td></tr>
+<tr><td><b>A run's</b><br><code>joda_train.lock</code>, <code>joda_test.lock</code></td>
+  <td>that run trains, is tested or is quantized</td>
+  <td>train, test or quantize another run of the Project, or delete this one</td>
+  <td>annotate, add pictures and inspect</td></tr>
+</table></div>
+<div class="grid2">
+  <div class="card">
+    <h3>A crash leaves nothing locked</h3>
+    <p>The operating system keeps the lock, not the file. When a command ends, however it ends, its lock
+    is gone. A <code>.lock</code> file that was left behind is harmless.</p>
+  </div>
+  <div class="card">
+    <h3>The lock also says what is running</h3>
+    <p>A run is running when its lock is held. That is how the Dashboard knows, even for a run you started
+    in a terminal. A lock file that nobody holds means the run crashed.</p>
+  </div>
+</div>
+<p>Files are safe in another way too: the main ones are written beside the old file first, then take its place in
+one step. A power cut leaves the old file or the new one, never half of one.</p>
+<div class="callout">Keep a Project on a disk of the computer itself. On a network share (SMB) a lock may lock
+nothing.</div>
+
+<h2 id="more">Read more</h2>
+<ul>
+  <li><a href="README.md">The guide</a>: using joda, step by step</li>
+  <li><a href="../GLOSSARY.md">The glossary</a>: every word joda uses</li>
+  <li><a href="adr/README.md">The decisions</a>: why joda is built this way. For this page:
+    <a href="adr/0010-init-is-the-only-way-to-start-a-pool.md">the Project folder</a>,
+    
+    <a href="adr/0013-train-records-its-own-running-state.md">a run's lock</a>,
+    <a href="adr/0014-one-command-changes-a-pool-at-a-time.md">the Pool's lock</a>,
+    <a href="adr/0047-each-session-ui-has-three-homes.md">three homes</a>,
+    <a href="adr/0055-a-training-runs-folder-is-made-before-it-trains.md">a run starts as a folder</a></li>
+</ul>
+</main>
+</body>
+</html>
