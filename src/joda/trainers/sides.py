@@ -21,6 +21,10 @@ from joda.detector import Prediction
 from joda.errors import JodaError
 from joda.trainers.base import Attach, Predicted, run_process
 
+# Starts every tool's environment. uvx takes the newest Python it finds, and reads no `.python-version`:
+# a Python just released breaks training, as onnxruntime has no build for it yet (3.15, December 2026).
+UVX = ["uvx", "--python", "3.12"]
+
 
 def run_side(python: list[str], side: Path, args: dict, cwd: Path, attach: Attach) -> int:
     """Run `side` with `python` (a command that starts its tool's Python); returns its exit code."""

@@ -14,7 +14,7 @@ from pathlib import Path
 from joda.errors import JodaError
 from joda.scoring import MIN_CONFIDENCE
 from joda.trainers.base import Attach, Predicted, Trainer, nvidia_gpu, weights_cache
-from joda.trainers.sides import predicted, run_side, side_result
+from joda.trainers.sides import UVX, predicted, run_side, side_result
 from joda.training_run import Family
 
 # The Ultralytics class that loads each family's weights: RT-DETR has its own.
@@ -23,7 +23,7 @@ MODEL_CLASSES = {"yolo": "YOLO", "rt-detr": "RTDETR"}
 # One cached environment for every step. The export needs onnx and onnxslim, and
 # checks its result with onnxruntime (which it would otherwise install itself, slowly).
 ULTRALYTICS = [
-    "uvx", "--from", "ultralytics@latest", "--with", "onnx", "--with", "onnxslim", "--with", "onnxruntime",
+    *UVX, "--from", "ultralytics@latest", "--with", "onnx", "--with", "onnxslim", "--with", "onnxruntime",
     "python",
 ]
 SIDE = Path(__file__).with_name("ultralytics_side.py")  # runs in that environment, never imported here

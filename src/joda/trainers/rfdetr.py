@@ -14,12 +14,12 @@ from pathlib import Path
 from joda.errors import JodaError
 from joda.scoring import MIN_CONFIDENCE
 from joda.trainers.base import Attach, Predicted, Trainer, nvidia_gpu
-from joda.trainers.sides import predicted, run_side, side_result
+from joda.trainers.sides import UVX, predicted, run_side, side_result
 from joda.training_run import FAMILIES, Family, base_model
 from joda.yolo_folder import read_data_yaml
 
 RFDETR_VERSION = "1.12.1"  # taken on purpose: rfdetr's interface still changes between releases (ADR 0031)
-RFDETR_COMMAND = ["uvx", "--from", f"rfdetr[train,onnx]=={RFDETR_VERSION}", "python"]
+RFDETR_COMMAND = [*UVX, "--from", f"rfdetr[train,onnx]=={RFDETR_VERSION}", "python"]
 SIDE = Path(__file__).with_name("rfdetr_side.py")  # runs in rfdetr's environment, never imported here
 
 # The class that builds each pretrained model of the family.

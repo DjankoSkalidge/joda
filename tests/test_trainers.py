@@ -51,7 +51,7 @@ def test_ultralytics_runs_its_side_program_isolated_with_its_arguments_in_a_file
 
     result = Ultralytics().export(tmp_path / "best.pt", FAMILIES["yolo"], 640)
 
-    assert commands[0][:3] == ["uvx", "--from", "ultralytics@latest"]
+    assert commands[0][:5] == ["uvx", "--python", "3.12", "--from", "ultralytics@latest"]
     assert commands[0][-4:-1] == ["python", "-I", str(SIDE)] and SIDE.name == "ultralytics_side.py"
     assert result["args"]["action"] == "export" and result["args"]["imgsz"] == 640
 
@@ -101,9 +101,9 @@ def test_rfdetr_runs_pinned_and_isolated_through_uvx(tmp_path, monkeypatch):
     RFDETR().train("rf-detr-medium.pth", folder / "data.yaml", tmp_path / "run", "0", RF,
                    run_settings(RF, model="rf-detr-medium.pth"))
 
-    assert commands[0][:6] == ["uvx", "--from", f"rfdetr[train,onnx]=={RFDETR_VERSION}", "python", "-I",
-                               str(commands[0][5])]
-    assert commands[0][5].endswith("rfdetr_side.py")
+    assert commands[0][:7] == ["uvx", "--python", "3.12", "--from", f"rfdetr[train,onnx]=={RFDETR_VERSION}",
+                               "python", "-I"]
+    assert commands[0][7].endswith("rfdetr_side.py")
 
 
 @pytest.mark.parametrize("stopped", [False, True])
