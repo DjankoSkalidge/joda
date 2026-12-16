@@ -53,7 +53,7 @@ CALIBRATION_IMAGES = 200  # of the val Split, sampled with CALIBRATION_SEED (ADR
 CALIBRATION_SEED = 0
 PROGRESS_EVERY = 20  # images between two writes of joda_progress.json
 FORMAT_VERSION = 1  # of joda_model.json (ADR 0043)
-NEEDS = "joda quantize needs ONNX Runtime and onnx; install them with './install.sh --extra quantize'"
+NEEDS = "joda quantize cannot load ONNX Runtime or onnx; reinstall joda to repair them"
 
 
 @dataclass(frozen=True)

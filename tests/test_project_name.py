@@ -77,7 +77,6 @@ def test_a_name_edited_by_hand_that_is_not_a_short_line_is_not_shown(folder):
 
 
 def dashboard(folder):
-    pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
     from joda.dashboard.app import create_app

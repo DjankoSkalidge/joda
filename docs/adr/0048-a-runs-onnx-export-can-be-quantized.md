@@ -1,5 +1,7 @@
 # A run's ONNX export can be quantized
 
+Partly superseded by ADR 0056: `onnx` and ONNX Runtime are normal dependencies, and there is no `quantize` extra.
+
 A Training run's ONNX export stores its numbers as 32-bit floats (FP32). A copy at lower precision is smaller and, on the right hardware, faster: FP16 halves the file, INT8 quarters it. Each precision costs accuracy, and moves where each Label's Confidence threshold should be. A prototype on a yolo26x run (`demos/quantize_run.py`) showed how much: FP16 lost 0.001 mAP50-95 against the FP32 export, and its thresholds barely moved. INT8 with the Detect head's decoding kept in FP32 lost 0.005, and the shared threshold moved from 0.34 to 0.25. INT8 of the whole model found nothing at all. So joda makes the copy, scores it, and keeps it with its own thresholds. This ADR covers FP16. INT8 gets its own ADR, built on this one.
 
 - **`joda quantize PROJECT RUN`** makes a Quantized model from the run's ONNX export (`weights/best.onnx`, the file its record names under `onnx`). `--precision` chooses which one: only `fp16` for now, and the default. A run without an ONNX export is refused, with `joda train`'s export as the way out.

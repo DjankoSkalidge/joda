@@ -2,6 +2,21 @@
 
 # Develop
 
+## Install from a clone
+
+With [uv](https://docs.astral.sh/uv/) and Node.js 20.19 or newer:
+
+```bash
+git clone https://github.com/DjankoSkalidge/joda.git && cd joda
+./install.sh
+(cd frontend && npm ci && npm run build)
+```
+
+`./install.sh` links this clone's `joda` into `~/.local/bin`, so changes to the Python code work at
+once. The last line builds the Dashboard's page. Run both again after a `git pull`.
+
+## Check
+
 ```bash
 uv run pytest
 uv run ruff check     # lint: settings in pyproject.toml
@@ -35,3 +50,12 @@ uv run python -m joda.dashboard.schema > frontend/openapi.json
 uv run python -m joda.annotate_web.schema > frontend/openapi-annotate.json   # annotate --remote's page
 uv run python -m joda.sorting_web.schema > frontend/openapi-sort_boxes.json      # sort-boxes --remote's page
 ```
+
+## Release
+
+1. Set the version in `pyproject.toml`, run `uv lock`, and date its entry in `CHANGELOG.md`.
+2. To try it first, run the **Release** workflow by hand on GitHub: it publishes to TestPyPI.
+3. Push a tag with the same version, such as `v0.1.0`. The workflow checks, builds and publishes it
+   to PyPI.
+
+PyPI takes each version once, also after it is deleted: a mistake in 0.1.0 is fixed in 0.1.1.

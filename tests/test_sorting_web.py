@@ -1,14 +1,10 @@
 """The sort-boxes server (ADR 0050): one SortSession, shown to one device."""
 
-import pytest
+from fastapi.testclient import TestClient
 
-pytest.importorskip("fastapi")
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from joda.sorting import SortSession  # noqa: E402
-from joda.sorting_web.app import create_sort_app  # noqa: E402
-from test_sorting import with_orientation  # noqa: E402
+from joda.sorting import SortSession
+from joda.sorting_web.app import create_sort_app
+from test_sorting import with_orientation
 
 
 def a_session(tmp_path):

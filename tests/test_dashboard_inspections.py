@@ -6,20 +6,18 @@ import threading
 
 import pytest
 
-pytest.importorskip("fastapi")
+from conftest import make_image
+from fastapi.testclient import TestClient
+from PIL import Image
 
-from conftest import make_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from PIL import Image  # noqa: E402
-
-from joda.box import Box  # noqa: E402
-from joda.dashboard.app import create_app  # noqa: E402
-from joda.dashboard.commands import Commands  # noqa: E402
-from joda.dashboard.inspections import Inspections  # noqa: E402
-from joda.detector import ModelUnavailable, Prediction  # noqa: E402
-from joda.palette import label_color  # noqa: E402
-from joda.pool import Pool  # noqa: E402
-from joda.project import init_project  # noqa: E402
+from joda.box import Box
+from joda.dashboard.app import create_app
+from joda.dashboard.commands import Commands
+from joda.dashboard.inspections import Inspections
+from joda.detector import ModelUnavailable, Prediction
+from joda.palette import label_color
+from joda.pool import Pool
+from joda.project import init_project
 
 TOKEN = "s3cret"
 PORT = 8359
@@ -150,7 +148,7 @@ def test_it_is_refused_as_inspect_would_refuse_it(project):
 
 def test_a_model_that_cannot_load_is_refused_with_why(project):
     def refuse(model, min_score):
-        raise ModelUnavailable("ONNX Runtime is not installed: ./install.sh --extra inspect")
+        raise ModelUnavailable("ONNX Runtime cannot be loaded; reinstall joda")
 
     app = create_app(project, TOKEN, PORT, page=project / "no-page", inspections=Inspections(load_model=refuse))
     c = TestClient(app, base_url=ORIGIN)
@@ -159,7 +157,7 @@ def test_a_model_that_cannot_load_is_refused_with_why(project):
     answer = c.post("/api/inspections", json={"run": "001-yolo26m", "on": "pool"}, headers=CHANGE)
 
     assert answer.status_code == 409
-    assert "--extra inspect" in answer.json()["detail"]
+    assert "reinstall joda" in answer.json()["detail"]
     assert c.get("/api/inspections").json() == []
 
 

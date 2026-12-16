@@ -3,20 +3,16 @@
 import json
 
 import numpy as np
+import onnx
 import pytest
+from onnx import TensorProto, helper, numpy_helper
 
 from conftest import make_image
 from joda.cli import main
 from joda.errors import JodaError
 from joda.lock import hold
+from joda.quantize import quantize_run
 from joda.training_run import best_confidence, label_thresholds, run_of_model
-
-onnx = pytest.importorskip("onnx")
-pytest.importorskip("onnxruntime")
-
-from onnx import TensorProto, helper, numpy_helper  # noqa: E402
-
-from joda.quantize import quantize_run  # noqa: E402
 
 NAMES = {"names": "{0: 'cat', 1: 'dog'}", "task": "detect", "imgsz": "[64, 64]"}
 RUN = "001-yolo26n"

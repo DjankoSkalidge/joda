@@ -9,27 +9,37 @@ authors = [
     { name = "DjankoSkalidge", email = "7383266+DjankoSkalidge@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
+keywords = ["annotation", "object-detection", "computer-vision", "yolo", "rt-detr", "rf-detr", "onnx", "dataset"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Typing :: Typed",
+]
+# Everything joda does works from a plain install (ADR 0056).
 dependencies = [
-    "numpy>=2.5.5",
-    "pillow>=13.0.0",
-]
-
-[project.optional-dependencies]
-# joda inspect runs models with ONNX Runtime (ADR 0006).
-inspect = [
-    "onnxruntime>=1.20",
-]
-# joda quantize converts models with onnx and scores them with ONNX Runtime (ADR 0048).
-quantize = [
-    "onnx>=1.17",
-    "onnxruntime>=1.20",
-]
-# joda serve: the Dashboard's API (ADR 0012).
-dashboard = [
     "fastapi>=0.115",
-    "segno>=1.6",
+    "numpy>=2.5.5",
+    "onnx>=1.17",  # quantizing
+    "onnxruntime>=1.20",  # runs the models: inspect, Suggestions, quantizing
+    "pillow>=13.0.0",
+    "segno>=1.6",  # the QR code of a --remote link
     "uvicorn>=0.32",
 ]
+
+[project.urls]
+Repository = "https://github.com/DjankoSkalidge/joda"
+Documentation = "https://github.com/DjankoSkalidge/joda/blob/master/docs/README.md"
+Issues = "https://github.com/DjankoSkalidge/joda/issues"
+Changelog = "https://github.com/DjankoSkalidge/joda/blob/master/CHANGELOG.md"
 
 [project.scripts]
 joda = "joda.cli:main"
@@ -40,15 +50,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "fastapi>=0.115",
     "httpx>=0.28",
     "mypy>=2.4.1",
-    "onnx>=1.17",  # builds a tiny model for the detector tests
-    "onnxruntime>=1.20",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
-    "segno>=1.6",
-    "uvicorn>=0.32",
 ]
 
 [tool.pytest.ini_options]

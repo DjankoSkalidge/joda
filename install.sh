@@ -25,21 +25,6 @@ if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
     echo "  Install it with your package manager, e.g. 'sudo apt install ffmpeg'" >&2
 fi
 
-# 'joda inspect' runs models with ONNX Runtime, an optional extra (ADR 0006).
-if ! "$project/.venv/bin/python" -c "import onnxruntime" 2>/dev/null; then
-    echo "note: 'joda inspect' needs ONNX Runtime; install it with: $0 --extra inspect" >&2
-fi
-
-# 'joda quantize' converts models with onnx, an optional extra (ADR 0048).
-if ! "$project/.venv/bin/python" -c "import onnx, onnxruntime" 2>/dev/null; then
-    echo "note: 'joda quantize' needs onnx and ONNX Runtime; install them with: $0 --extra quantize" >&2
-fi
-
-# 'joda serve' runs the Dashboard on FastAPI and uvicorn, an optional extra (ADR 0012).
-if ! "$project/.venv/bin/python" -c "import fastapi, uvicorn" 2>/dev/null; then
-    echo "note: 'joda serve' needs FastAPI and uvicorn; install them with: $0 --extra dashboard" >&2
-fi
-
 # The annotation UI needs Tkinter. uv-managed Pythons ship it; a system Python
 # on Debian/Ubuntu often does not.
 if ! "$project/.venv/bin/python" -c "import tkinter" 2>/dev/null; then

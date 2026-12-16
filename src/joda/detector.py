@@ -46,10 +46,8 @@ _PAD_VALUE = 114  # grey that fills the padding around a letterboxed image, as i
 _PRECISION = 6  # decimals of normalised coordinates, as for drawn Boxes
 RFDETR_METADATA = "rfdetr_inference"  # the metadata key rfdetr writes into its exports
 
-INSTALL_HINT = (
-    "joda inspect needs ONNX Runtime; install it with './install.sh --extra inspect' "
-    "(or 'uv sync --extra inspect', or pip install 'joda[inspect]')"
-)
+# It comes with joda, but can be missing or broken after swapping it for another build, such as onnxruntime-gpu.
+INSTALL_HINT = "ONNX Runtime, which runs the models, cannot be loaded; reinstall joda to repair it"
 
 
 class ModelUnavailable(JodaError):

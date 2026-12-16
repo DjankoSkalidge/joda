@@ -94,14 +94,11 @@ def listen_from(host: str, port: int, warn: Callable[[str], None], command: str)
 
 
 def print_link(url: str, out: TextIO) -> None:
-    """The link, with a QR code to scan with the device's camera (left out when segno is missing)."""
+    """The link, with a QR code to scan with the device's camera."""
+    import segno
+
     print(f"{LINK_PREFIX}{url}", file=out)
-    try:
-        import segno
-    except ImportError:
-        pass
-    else:
-        segno.make(url, error="m").terminal(out=out, compact=True)
+    segno.make(url, error="m").terminal(out=out, compact=True)
     print("Scan the code with the phone or tablet's camera, or type the link into its browser.\n"
           "It must be on the same network as this computer. Finish on the page, or Ctrl+C here, ends the session.",
           file=out, flush=True)

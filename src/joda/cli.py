@@ -242,8 +242,7 @@ def _add_serve(sub: argparse._SubParsersAction) -> None:
         description=(
             "Serve the Dashboard for PROJECT on this machine only (127.0.0.1) and open it in the "
             "browser, until Ctrl+C. The link it prints holds a token that is new each time; other "
-            "websites cannot reach the Dashboard without it. Needs the dashboard extra: "
-            "./install.sh --extra dashboard"
+            "websites cannot reach the Dashboard without it."
         ),
     )
     serve.add_argument("project", type=Path, help="the Project, made with 'joda init'")
@@ -318,8 +317,7 @@ def _add_quantize(sub: argparse._SubParsersAction) -> None:
         "It is scored once, next to the export, on the run's own test Split, each Label at a threshold "
         "of its own chosen on val; inspect and annotate --suggest-from use those thresholds for it. "
         "joda test does not test it again (ADR 0048). INT8 is for YOLO runs only, calibrated on 200 "
-        "val images with the Detect head's decoding kept in FP32 (ADR 0054). Refuses while a run trains. "
-        "Needs ONNX Runtime and onnx: ./install.sh --extra quantize",
+        "val images with the Detect head's decoding kept in FP32 (ADR 0054). Refuses while a run trains.",
     )
     quantize.add_argument("project", type=Path, help="the Project, made with 'joda init'")
     quantize.add_argument("run", help="the Training run, by folder name (e.g. 003-yolo26m)")
@@ -481,8 +479,7 @@ def _add_inspect(sub: argparse._SubParsersAction) -> None:
         "shown alongside. "
         "Nothing in FOLDER is changed. When the window closes, the Marked images are printed on "
         "stdout, one per line (e.g. for annotate --redo), and where it stopped, with the command to "
-        "continue from there, on stderr. "
-        "Needs ONNX Runtime: ./install.sh --extra inspect",
+        "continue from there, on stderr.",
     )
     parser.add_argument("model", type=Path,
                         help="the model, exported to ONNX (a run's best.onnx, or rfdetr-medium.onnx for RF-DETR)")
@@ -762,13 +759,8 @@ def _init_example(args: argparse.Namespace, command_line: str) -> int:
     return 0
 
 
-def _remote(args: argparse.Namespace, remote_ui, command: str = "annotate") -> Callable[[Any], None]:
-    """The UI of `command` --remote; refuses a missing FastAPI or a bad address before the Pool is opened."""
-    try:
-        import fastapi  # noqa: F401
-        import uvicorn  # noqa: F401
-    except ImportError:
-        raise JodaError(f"{command} --remote needs the Dashboard's extras: pip install 'joda[dashboard]'") from None
+def _remote(args: argparse.Namespace, remote_ui) -> Callable[[Any], None]:
+    """The UI of --remote; refuses a bad address before the Pool is opened."""
     from joda.device.serve import choose_host
 
     host = choose_host(args.host)
@@ -857,7 +849,7 @@ def _sort_boxes(args: argparse.Namespace, ui: Callable[[SortSession], None],
     from joda.project import resolve_pool
 
     if args.remote:
-        ui = _remote(args, remote_ui, "sort-boxes")
+        ui = _remote(args, remote_ui)
     elif args.host is not None or args.port is not None:
         raise JodaError("--host and --port are for sort-boxes --remote")
     folder = resolve_pool(args.folder)
@@ -1020,13 +1012,8 @@ def _reshuffle(args: argparse.Namespace, command_line: str, ask: Callable[[str],
 
 
 def _serve(args: argparse.Namespace) -> int:
-    try:
-        from joda.dashboard.serve import serve
-    except ImportError as e:
-        raise JodaError(
-            f"joda serve needs FastAPI and uvicorn ({e.name} is missing); install them with "
-            "'./install.sh --extra dashboard' (or 'uv sync --extra dashboard', or pip install 'joda[dashboard]')"
-        ) from e
+    from joda.dashboard.serve import serve
+
     serve(args.project, args.port, open_browser=not args.no_browser, dev_page=args.dev_page,
           api_docs=args.api_docs)
     return 0

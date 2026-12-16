@@ -427,12 +427,10 @@ def remote_link(stdout: str) -> str | None:
     return None
 
 
-def qr_data_uri(text: str) -> str | None:
-    """`text` as a QR code, an SVG data URI; None without segno."""
-    try:
-        import segno
-    except ImportError:
-        return None
+def qr_data_uri(text: str) -> str:
+    """`text` as a QR code, an SVG data URI."""
+    import segno
+
     return segno.make(text, error="m").svg_data_uri(scale=6, border=2, dark="#000", light="#fff")
 
 

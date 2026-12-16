@@ -14,22 +14,20 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("fastapi")
+from conftest import make_image
+from fastapi.testclient import TestClient
 
-from conftest import make_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from joda.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD  # noqa: E402
-from joda.box import Box  # noqa: E402
-from joda.add_to_pool.tool import DEFAULT_MIN_SIZE  # noqa: E402
-from joda.dashboard.app import create_app  # noqa: E402
-from joda.dashboard.commands import Commands, is_joda_train  # noqa: E402
-from joda.inspection import DEFAULT_THRESHOLD, STATUSES  # noqa: E402
-from joda.lock import hold, hold_pool  # noqa: E402
-from joda.pool import DEFAULT_RESERVE_FRACTION, Pool  # noqa: E402
-from joda.project import init_project  # noqa: E402
-from joda.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL  # noqa: E402
-from joda.training_run import FAMILIES, SETTINGS, family_options  # noqa: E402
+from joda.add_to_pool.checks import DEFAULT_BLUR_THRESHOLD
+from joda.box import Box
+from joda.add_to_pool.tool import DEFAULT_MIN_SIZE
+from joda.dashboard.app import create_app
+from joda.dashboard.commands import Commands, is_joda_train
+from joda.inspection import DEFAULT_THRESHOLD, STATUSES
+from joda.lock import hold, hold_pool
+from joda.pool import DEFAULT_RESERVE_FRACTION, Pool
+from joda.project import init_project
+from joda.structure import DEFAULT_BACKGROUND_RATIO, DEFAULT_VAL
+from joda.training_run import FAMILIES, SETTINGS, family_options
 
 TOKEN = "s3cret"
 PORT = 8359

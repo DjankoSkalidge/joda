@@ -216,61 +216,40 @@ name = "joda"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "numpy" },
-    { name = "pillow" },
-]
-
-[package.optional-dependencies]
-dashboard = [
     { name = "fastapi" },
-    { name = "segno" },
-    { name = "uvicorn" },
-]
-inspect = [
-    { name = "onnxruntime" },
-]
-quantize = [
+    { name = "numpy" },
     { name = "onnx" },
     { name = "onnxruntime" },
+    { name = "pillow" },
+    { name = "segno" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "fastapi" },
     { name = "httpx" },
     { name = "mypy" },
-    { name = "onnx" },
-    { name = "onnxruntime" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "segno" },
-    { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", marker = "extra == 'dashboard'", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.115" },
     { name = "numpy", specifier = ">=2.5.5" },
-    { name = "onnx", marker = "extra == 'quantize'", specifier = ">=1.17" },
-    { name = "onnxruntime", marker = "extra == 'inspect'", specifier = ">=1.20" },
-    { name = "onnxruntime", marker = "extra == 'quantize'", specifier = ">=1.20" },
+    { name = "onnx", specifier = ">=1.17" },
+    { name = "onnxruntime", specifier = ">=1.20" },
     { name = "pillow", specifier = ">=13.0.0" },
-    { name = "segno", marker = "extra == 'dashboard'", specifier = ">=1.6" },
-    { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.32" },
+    { name = "segno", specifier = ">=1.6" },
+    { name = "uvicorn", specifier = ">=0.32" },
 ]
-provides-extras = ["inspect", "quantize", "dashboard"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "mypy", specifier = ">=2.4.1" },
-    { name = "onnx", specifier = ">=1.17" },
-    { name = "onnxruntime", specifier = ">=1.20" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "segno", specifier = ">=1.6" },
-    { name = "uvicorn", specifier = ">=0.32" },
 ]
 
 [[package]]

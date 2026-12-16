@@ -4,18 +4,16 @@ import json
 
 import pytest
 
-pytest.importorskip("fastapi")
+from conftest import make_image
+from fastapi.testclient import TestClient
 
-from conftest import make_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from joda.box import Box  # noqa: E402
-from joda.dashboard.annotating import HOLDER, Annotating  # noqa: E402
-from joda.dashboard.app import create_app  # noqa: E402
-from joda.dashboard.sorting import Sorting  # noqa: E402
-from joda.lock import POOL_LOCK_FILENAME, hold_pool, holder_of  # noqa: E402
-from joda.pool import Pool  # noqa: E402
-from joda.project import init_project  # noqa: E402
+from joda.box import Box
+from joda.dashboard.annotating import HOLDER, Annotating
+from joda.dashboard.app import create_app
+from joda.dashboard.sorting import Sorting
+from joda.lock import POOL_LOCK_FILENAME, hold_pool, holder_of
+from joda.pool import Pool
+from joda.project import init_project
 
 TOKEN = "s3cret"
 PORT = 8359

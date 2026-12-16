@@ -173,7 +173,6 @@ def test_a_log_that_cannot_be_written_is_only_a_warning(tmp_path, caplog):
 
 
 def test_the_dashboard_serves_the_log_with_wrong_fields_left_empty(tmp_path):
-    pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
     from joda.dashboard.app import create_app
@@ -215,7 +214,6 @@ def a_project_to_train(tmp_path):
 
 
 def dashboard_log(folder):
-    pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
     from joda.dashboard.app import create_app

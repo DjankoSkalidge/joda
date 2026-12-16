@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build the wheel with the Dashboard's page in it (ADR 0012).
+# Build the wheel and the source package with the Dashboard's page in them (ADR 0012).
 #
 # The page is built from frontend/ into src/joda/dashboard/static/, which is not in
-# git; uv build packs that folder into the wheel. Without this step the wheel
-# ships without a page, and `joda serve` shows only its placeholder.
+# git; uv build packs that folder into both. Without this step they ship without a
+# page, and `joda serve` shows only its placeholder.
 #
 # Usage: ./build_release.sh [uv build options]
 set -euo pipefail
@@ -16,11 +16,16 @@ uv run pytest -q tests/test_dashboard.py -k committed_schema
 test -f src/joda/dashboard/static/index.html
 
 rm -rf dist
-uv build --wheel "$@"
+uv build "$@"
 wheel=$(ls dist/joda-*.whl)
 # Not `unzip -l | grep -q`: grep stops at the first match, and pipefail then reports unzip's broken pipe.
 if ! unzip -l "$wheel" joda/dashboard/static/index.html >/dev/null; then
     echo "error: $wheel has no Dashboard page" >&2
     exit 1
 fi
-echo "Built $wheel, with the Dashboard page"
+sdist=$(ls dist/joda-*.tar.gz)
+if ! tar -tzf "$sdist" "$(basename "$sdist" .tar.gz)/src/joda/dashboard/static/index.html" >/dev/null; then
+    echo "error: $sdist has no Dashboard page" >&2
+    exit 1
+fi
+echo "Built $wheel and $sdist, with the Dashboard page"

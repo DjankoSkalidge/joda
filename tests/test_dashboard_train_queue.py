@@ -10,16 +10,14 @@ import time
 
 import pytest
 
-pytest.importorskip("fastapi")
+from conftest import make_image
+from fastapi.testclient import TestClient
 
-from conftest import make_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from joda.dashboard.app import create_app  # noqa: E402
-from joda.dashboard.commands import Commands  # noqa: E402
-from joda.dashboard.train_queue import Queue  # noqa: E402
-from joda.lock import hold  # noqa: E402
-from joda.project import init_project  # noqa: E402
+from joda.dashboard.app import create_app
+from joda.dashboard.commands import Commands
+from joda.dashboard.train_queue import Queue
+from joda.lock import hold
+from joda.project import init_project
 
 TOKEN = "s3cret"
 PORT = 8359

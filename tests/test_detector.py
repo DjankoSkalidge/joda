@@ -115,8 +115,7 @@ def test_a_pixel_box_becomes_a_normalised_prediction():
 # A tiny real ONNX model whose output is a fixed constant, with Ultralytics-style metadata.
 
 def tiny_model(path, output, metadata):
-    onnx = pytest.importorskip("onnx")
-    pytest.importorskip("onnxruntime")
+    import onnx
     from onnx import TensorProto, helper, numpy_helper
 
     output = np.asarray(output, dtype=np.float32)
@@ -189,7 +188,6 @@ def test_a_model_with_an_unreadable_output_is_refused_when_loaded(tmp_path):
 
 
 def test_a_file_that_is_not_a_model_is_refused(tmp_path):
-    pytest.importorskip("onnxruntime")
     model = tmp_path / "m.onnx"
     model.write_bytes(b"not a model")
     with pytest.raises(detector.ModelUnavailable, match="cannot load"):
@@ -201,7 +199,7 @@ def test_a_missing_model_file_is_refused(tmp_path):
         detector.load_detector(tmp_path / "missing.onnx", 0.05)
 
 
-def test_without_onnxruntime_the_error_says_how_to_install_it(tmp_path, monkeypatch):
+def test_without_onnxruntime_the_error_says_to_reinstall(tmp_path, monkeypatch):
     import builtins
 
     real_import = builtins.__import__
@@ -214,7 +212,7 @@ def test_without_onnxruntime_the_error_says_how_to_install_it(tmp_path, monkeypa
     monkeypatch.setattr(builtins, "__import__", no_onnxruntime)
     model = tmp_path / "m.onnx"
     model.write_bytes(b"anything")
-    with pytest.raises(JodaError, match="--extra inspect"):
+    with pytest.raises(JodaError, match="reinstall joda"):
         detector.load_detector(model, 0.05)
 
 
@@ -275,8 +273,7 @@ def tiny_rfdetr_model(path, boxes, logits, meta=RFDETR_META):
     """A tiny real ONNX model with rfdetr's two outputs, fixed, and its metadata."""
     import json
 
-    onnx = pytest.importorskip("onnx")
-    pytest.importorskip("onnxruntime")
+    import onnx
     from onnx import TensorProto, helper, numpy_helper
 
     boxes, logits = np.asarray(boxes, np.float32), np.asarray(logits, np.float32)

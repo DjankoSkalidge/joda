@@ -7,6 +7,7 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  workflow_call: # the Release workflow runs these checks first
 
 permissions:
   contents: read
@@ -76,7 +77,7 @@ jobs:
         run: |
           uv venv --python 3.12 "$RUNNER_TEMP/joda"
           wheel=$(ls "$PWD"/dist/joda-*.whl)
-          uv pip install --python "$RUNNER_TEMP/joda/bin/python" "${wheel}[dashboard,inspect,quantize]"
+          uv pip install --python "$RUNNER_TEMP/joda/bin/python" "$wheel"
           cd "$RUNNER_TEMP"
           joda/bin/joda --help
           joda/bin/joda init project --example ping_pong

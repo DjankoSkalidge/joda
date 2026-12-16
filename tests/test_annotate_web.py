@@ -5,19 +5,17 @@ import json
 
 import pytest
 
-pytest.importorskip("fastapi")
+from conftest import make_image
+from fastapi.testclient import TestClient
+from PIL import Image
 
-from conftest import make_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from PIL import Image  # noqa: E402
-
-from joda.annotation import AnnotationSession  # noqa: E402
-from joda.box import Box  # noqa: E402
-from joda.cli import main  # noqa: E402
-from joda.pool import Pool  # noqa: E402
-from joda.project import init_project  # noqa: E402
-from joda.annotate_web.app import create_remote_app  # noqa: E402
-from joda.web_images import MAX_SIDE  # noqa: E402
+from joda.annotation import AnnotationSession
+from joda.box import Box
+from joda.cli import main
+from joda.pool import Pool
+from joda.project import init_project
+from joda.annotate_web.app import create_remote_app
+from joda.web_images import MAX_SIDE
 
 HOST, PORT, TOKEN = "192.168.1.20", 8360, "t0ken"
 ORIGIN = f"http://{HOST}:{PORT}"

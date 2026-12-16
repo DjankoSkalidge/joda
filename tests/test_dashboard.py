@@ -6,20 +6,18 @@ import socket
 
 import pytest
 
-pytest.importorskip("fastapi")
+from conftest import make_image
+from fastapi.testclient import TestClient
 
-from conftest import make_image  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from joda.box import Box  # noqa: E402
-from joda.cli import main  # noqa: E402
-from joda.dashboard.app import create_app  # noqa: E402
-from joda.dashboard.serve import listen, listen_from, serve  # noqa: E402
-from joda.errors import JodaError  # noqa: E402
-from joda.lock import hold  # noqa: E402
-from joda.pool import Pool  # noqa: E402
-from joda.project import init_project  # noqa: E402
-from joda.structure import current_test_fingerprint  # noqa: E402
+from joda.box import Box
+from joda.cli import main
+from joda.dashboard.app import create_app
+from joda.dashboard.serve import listen, listen_from, serve
+from joda.errors import JodaError
+from joda.lock import hold
+from joda.pool import Pool
+from joda.project import init_project
+from joda.structure import current_test_fingerprint
 
 TOKEN = "s3cret"
 PORT = 8359
@@ -581,17 +579,6 @@ def test_the_server_listens_on_127_0_0_1_only(tmp_path):
         assert sock.getsockname()[0] == "127.0.0.1"
     finally:
         sock.close()
-
-
-def test_serve_without_the_dashboard_extra_says_how_to_install_it(tmp_path, capsys, monkeypatch):
-    import sys
-
-    monkeypatch.setitem(sys.modules, "joda.dashboard.serve", None)  # as if uvicorn were missing
-
-    code = main(["serve", str(project(tmp_path)), "--no-browser"])
-
-    assert code == 1
-    assert "--extra dashboard" in capsys.readouterr().err
 
 
 # --- files as they come ----------------------------------------------------------------------

@@ -1,5 +1,7 @@
 # The Dashboard is a React front end on a Python API
 
+Partly superseded by ADR 0056: FastAPI and uvicorn are normal dependencies, and there is no `dashboard` extra.
+
 The Dashboard is two parts in this repo. `joda serve PROJECT` runs a FastAPI app (`src/joda/dashboard/`) that reads the Project's files, using joda's own readers, and serves them as JSON. The page is a React app written in TypeScript and built with Vite, in a sidecar project at `frontend/` with its own `package.json`. Vite builds it into `src/joda/dashboard/static/`, and that output ships in the wheel, so installing `joda[dashboard]` needs no Node.js; only working on the front end does. The API's typed models produce an OpenAPI schema, and the front end's TypeScript types are generated from it, so a renamed field breaks the front-end build instead of failing quietly in the browser.
 
 The Dashboard stores nothing of its own: the Project folder stays the only source of truth, and annotate and inspect stay the Tkinter windows of ADR 0001. It shows what the Project's files already hold: the Pool from `joda_metadata.json`, and Training runs, their scores and their reasons (`train --note`) from `joda_train.json`, `joda_structure.json` and `results.csv`. Passes and `pass.json`, as proposed in `joda_cycle/`, are not part of it.
