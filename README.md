@@ -7,7 +7,7 @@
 
 # JODA
 
-**J Object Detection Application**: from your own photos and videos to an object-detection model
+**JODA Object Detection Application**: from your own photos and videos to an object-detection model
 you trained yourself, on your own machine.
 
 ![The joda Dashboard](docs/images/dashboard.webp)
